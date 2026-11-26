@@ -329,6 +329,111 @@ class RestrictedSecurityRegressions(unittest.TestCase):
                 self.deployment, PRED, 3, policy=PURE_POLICY,
             )
 
+    def test_unrelated_artifact_binding_substitution_rejects_and_recovers(self):
+        """An arbitrary admitted binding must be checked before VM entry."""
+        source = self.deployment._target.state
+        root = _definition_of(source.values[PRED]).body
+        entry_key = (root, source.values[root].version_id)
+        store = self.deployment._artifact_set
+        unrelated = next(
+            (key for key in store._artifacts if key != entry_key),
+            None,
+        )
+        self.assertIsNotNone(unrelated)
+        authentic = store._artifacts[unrelated]
+
+        try:
+            store._artifacts[unrelated] = object()
+            with mock.patch.object(
+                machine,
+                "run",
+                side_effect=AssertionError("unauthorized VM entry"),
+            ):
+                with self.assertRaises(AdmissionRejected):
+                    self.executor.run(
+                        self.deployment, PRED, 3,
+                        policy=PURE_POLICY,
+                    )
+        finally:
+            store._artifacts[unrelated] = authentic
+
+        self.assertIs(store._artifacts[unrelated], authentic)
+        self.assertEqual(
+            self.executor.run(
+                self.deployment, PRED, 3,
+                policy=PURE_POLICY,
+            ),
+            "satisfied",
+        )
+
+    def test_poisoned_decoded_definition_rejects_before_vm(self):
+        """A malformed decoded definition cannot supply authority."""
+        value = self.source.values[PRED]
+        authentic = _definition_of(value)
+        self.assertIsNotNone(authentic)
+
+        poisoned = replace(
+            authentic,
+            links={**authentic.links, "poison": (PURE,)},
+        )
+        object.__setattr__(value, "_definition", poisoned)
+
+        try:
+            with mock.patch.object(
+                machine,
+                "run",
+                side_effect=AssertionError("unauthorized VM entry"),
+            ):
+                with self.assertRaises(AdmissionRejected):
+                    self.executor.run(
+                        self.deployment, PRED, 3,
+                        policy=PURE_POLICY,
+                    )
+        finally:
+            object.__setattr__(value, "_definition", authentic)
+
+        self.assertEqual(
+            self.executor.run(
+                self.deployment, PRED, 3,
+                policy=PURE_POLICY,
+            ),
+            "satisfied",
+        )
+
+    def test_vm_openings_use_original_admitted_chunk_objects(self):
+        """Authenticated code must execute the published chunk objects."""
+        observed = []
+        original_chunk_for = machine._chunk_for
+
+        def observe(version, entity, owner):
+            chunk = original_chunk_for(version, entity, owner)
+            self.assertIs(
+                version,
+                self.deployment._target.runtime.active,
+            )
+            value = version.state.values[entity]
+            key = (entity, value.version_id)
+            self.assertIn(key, self.deployment.artifacts)
+            self.assertIs(
+                chunk,
+                self.deployment.artifacts[key].chunk,
+            )
+            observed.append(key)
+            return chunk
+
+        with mock.patch.object(
+            machine, "_chunk_for", side_effect=observe,
+        ):
+            self.assertEqual(
+                self.executor.run(
+                    self.deployment, PRED, 3,
+                    policy=PURE_POLICY,
+                ),
+                "satisfied",
+            )
+
+        self.assertTrue(observed, "no admitted code node was opened")
+
     def test_production_and_admission_are_separate_authorities(self):
         """Matching IDs and one true predicate do not replace both events."""
         root = _definition_of(self.source.values[PRED]).body
