@@ -343,6 +343,12 @@ class SemanticPreparationCacheTests(unittest.TestCase):
         runs = []
         preflights = []
         openings = []
+        checked = []
+        original_check = RestrictedExecutor._check_deployment
+
+        def traced_check(executor, deployment):
+            original_check(executor, deployment)
+            checked.append((len(runs), executor, deployment))
 
         def traced_run(executor, deployment, entry, *args, **kwargs):
             runs.append((executor, deployment, entry, args))
@@ -367,6 +373,7 @@ class SemanticPreparationCacheTests(unittest.TestCase):
         with (
             patch.object(RestrictedExecutor, "run", traced_run),
             patch.object(restricted, "preflight", traced_preflight),
+            patch.object(RestrictedExecutor, "_check_deployment", traced_check),
             patch.object(machine, "_open", traced_open),
         ):
             self.assertEqual(
@@ -416,9 +423,12 @@ class SemanticPreparationCacheTests(unittest.TestCase):
             [run[3][3] for run in runs],
             [()] * 4,
         )
-        self.assertEqual(
-            preflights, [candidate.REGISTERED_ENTRY] * 4,
-        )
+        self.assertEqual(preflights, [candidate.REGISTERED_ENTRY])
+        # Fresh issuance rechecks before publication. Every hit must pass
+        # live authentication on the exact same issuer and deployment.
+        self.assertEqual(checked, [
+            (index, runs[0][0], runs[0][1]) for index in (1, 1, 2, 3, 4)
+        ])
         self.assertEqual(
             openings, [candidate.REGISTERED_ENTRY] * 4,
         )
@@ -636,11 +646,13 @@ class SemanticPreparationCacheTests(unittest.TestCase):
         )
         for stage in (
             "normalize", "cache_lookup", "authenticate",
-            "preflight", "machine",
+            "machine",
         ):
             self.assertEqual(
                 len(timings[stage]), repeats, stage
             )
+        # Preparation above issued the proof. A warm preflight is redundant.
+        self.assertEqual(timings["preflight"], [])
         self.assertGreater(len(timings["resolver"]), 0)
         self.assertGreater(verified[0], 0)
 

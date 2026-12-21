@@ -199,8 +199,8 @@ class RestrictedExecutor:
 
         # Proofs are private to this executor and exact deployment.
         # Neither the proof nor its bucket contains the deployment object.
-        # Complete preflight remains mandatory on every invocation during
-        # this integration stage.
+        # The complete graph is preflighted once per authorization.
+        # All backing bindings are checked on every invocation.
         self._proofs: WeakKeyDictionary[
             RestrictedDeployment,
             dict[tuple[Version, EntityID, RestrictionPolicy], ExecutionProof],
@@ -415,9 +415,12 @@ class RestrictedExecutor:
         deployment: RestrictedDeployment,
         entry: EntityID,
         policy: RestrictionPolicy,
-        allowed: frozenset[tuple[EntityID, VersionID]],
     ) -> ExecutionProof:
-        """Called under _proof_lock after live authentication and preflight."""
+        """Called under _proof_lock after full live binding validation."""
+        if not isinstance(policy, RestrictionPolicy):
+            raise TypeError("expected RestrictionPolicy")
+        if not isinstance(entry, EntityID):
+            raise AdmissionRejected("restricted entry must be an EntityID")
         version = deployment._target.runtime.active
         key = (version, entry, policy)
         bucket = self._proofs.get(deployment)
@@ -429,7 +432,7 @@ class RestrictedExecutor:
                 or existing.version is not version
                 or existing.entry != entry
                 or existing.policy != policy
-                or existing.permitted != allowed
+                or existing.producing_generation is not self._issued[deployment].generation
             ):
                 raise AdmissionRejected(
                     "execution proof differs from current authorization"
@@ -444,6 +447,7 @@ class RestrictedExecutor:
                 "producing compiler generation is invalid"
             )
 
+        allowed = preflight(version.state, deployment.artifacts, entry, policy)
         proof = issue_execution_proof(
             issuer=self._identity,
             version=version,
@@ -492,15 +496,7 @@ class RestrictedExecutor:
             with self._proof_lock:
                 self._check_deployment(deployment)
                 authenticated = True
-                allowed = preflight(
-                    deployment._target.state,
-                    deployment.artifacts,
-                    entry,
-                    selected,
-                )
-                proof = self._execution_proof(
-                    deployment, entry, selected, allowed,
-                )
+                proof = self._execution_proof(deployment, entry, selected)
 
             invocation = _INVOCATION.get()
             if (
@@ -512,7 +508,7 @@ class RestrictedExecutor:
                 invocation.proof = proof
             artifact = proof.root_artifact
             resolver = _PinnedResolver(
-                deployment, allowed, selected, executor=self, proof=proof,
+                deployment, proof.permitted, selected, executor=self, proof=proof,
             )
             result = machine.run(
                 deployment._target.runtime,

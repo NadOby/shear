@@ -8,7 +8,7 @@ from weakref import ref
 from shear import machine
 from shear.hosted_bootstrap import AdmissionRejected, restricted
 from tests.test_restricted_execution import (
-    PRED, PURE, PURE_CALL, PURE_POLICY, evaluator_source,
+    PRED, PURE, PURE_CALL, PURE_POLICY, READ, READ_POLICY, evaluator_source,
 )
 
 
@@ -21,6 +21,26 @@ class ExecutionProofTests(unittest.TestCase):
 
     def invoke(self):
         return self.executor.run(self.deployment, PURE_CALL, 4, policy=PURE_POLICY)
+
+    def test_preflight_is_scoped_to_each_entry_and_policy(self):
+        def run(entry, policy, *args):
+            return self.executor.run(self.deployment, entry, *args, policy=policy)
+
+        with patch.object(restricted, "preflight", wraps=restricted.preflight) as check:
+            for _ in range(2):
+                self.assertEqual(self.invoke(), 21)
+                self.assertEqual(run(PURE_CALL, READ_POLICY, 4), 21)
+                self.assertEqual(run(READ, READ_POLICY), 7)
+            with patch.object(machine, "run") as vm:
+                for _ in range(2):
+                    with self.assertRaises(AdmissionRejected):
+                        run(READ, PURE_POLICY)
+                vm.assert_not_called()
+            self.assertEqual(run(READ, READ_POLICY), 7)
+        self.assertEqual([call.args[2:] for call in check.call_args_list], [
+            (PURE_CALL, PURE_POLICY), (PURE_CALL, READ_POLICY),
+            (READ, READ_POLICY), (READ, PURE_POLICY), (READ, PURE_POLICY),
+        ])
 
     def test_vm_opens_only_proved_definitions(self):
         opened = []
