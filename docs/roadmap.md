@@ -19,33 +19,15 @@ No background agents.
 The owner starts or resumes a role with "Plan task N", "Execute task N",
 "Review task N", "Resolve task N" or "Publish task N". For unnumbered
 issues, the same roles accept "Plan issue #123" and equivalent commands.
-Every participating context verifies the checkout and reads CLAUDE.md,
+Every participating context verifies the checkout and reads AGENTS.md,
 this Workflow, the authoritative task issue, and `handoff.md`. The active
 roadmap supplies priorities and dependencies when relevant. A handoff
 records material decisions, state and next actions, not empty role
 transitions. `handoff.md` is a checkpoint of claims, not evidence.
 
-### Local development
-
-Use Python 3.14 and the checked-out task branch. Verify the branch, HEAD
-and working tree before editing. Fetch when checking remote status or
-preparing integration. Record any unavailable remote checks separately.
-
-1. Reproduce the issue locally or identify the experiment's decisive
-   observation. Run the smallest relevant test after each edit, including
-   rejection and recovery cases for authority changes.
-2. Run affected modules or lanes, inspect the diff and commit coherent
-   changes locally. Continue within the approved Plan without a separate
-   handoff, push or CI wait for every edit.
-3. At integration checkpoints run the ordinary suite, probes and golden
-   comparison described in CLAUDE.md. Run applicable frozen acceptance,
-   mutation and resource checks at their specified gates. Record the
-   tested revision, commands, results and unresolved failures.
-4. Batch verified commits for branch CI. Independent Review can inspect
-   local commits. Distinguish local evidence from hosted runs and verify
-   required remote checks on the applicable revision before Publish.
-
-### Responsibilities and evidence
+Run the local checks in [AGENTS.md](../AGENTS.md) while iterating.
+Batch commits for CI at integration checkpoints. Review can inspect local
+commits. Verify required hosted checks before publication.
 
 **Decided.** No role may assume write access to GitHub or to the repository.
 A role states in its reply what it needs to write, and when it lacks the
@@ -64,7 +46,7 @@ The active roadmap holds current priorities and dependencies. This
 file retains Workflow, decisions and historical task definitions;
 specifications hold design, `CHANGES.md` the log and `handoff.md`
 the checkpoint between chats. Commits and PRs name their issue as
-CLAUDE.md describes.
+AGENTS.md describes.
 
 **Decided.** A Plan that already contains the full proposed deliverable
 may go directly to independent Review, then Publish. State briefly why
@@ -155,7 +137,7 @@ not silently introduce workaround mechanisms or change semantics.
    - Inspect the current repository rather than relying on earlier context;
      read `roadmap_active.md` for unfinished work, the historical roadmap
      entry when relevant, the task issue, applicable specifications,
-     CLAUDE.md and `handoff.md`.
+     AGENTS.md and `handoff.md`.
    - Start with the architectural question, falsifiable decision criteria
      and the shortest high-information experiment. Minimize time and
      implementation to a decision, not merely task size. Prefer decisive
@@ -335,7 +317,7 @@ not silently introduce workaround mechanisms or change semantics.
 The owner merges, or pushes back, and says so.
 
 A chat whose context grows heavy records the material state needed for
-continuation in `handoff.md`. The next context starts from CLAUDE.md,
+continuation in `handoff.md`. The next context starts from AGENTS.md,
 this section and `handoff.md`. No handoff update is required merely
 because a role label changes. Mutation campaigns run in CI, not in a chat.
 
