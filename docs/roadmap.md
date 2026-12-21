@@ -14,16 +14,17 @@ is required when Review findings need correction. Publish can be performed
 in the same context as Execute or Plan, or by the owner, once independent
 Review accepts the final deliverable. A fresh, independent Review is
 mandatory; the context that produced a deliverable cannot certify it.
-No background agents.
+See AGENTS.md for model guidance and delegation limits.
 
 The owner starts or resumes a role with "Plan task N", "Execute task N",
 "Review task N", "Resolve task N" or "Publish task N". For unnumbered
 issues, the same roles accept "Plan issue #123" and equivalent commands.
-Every participating context verifies the checkout and reads AGENTS.md,
-this Workflow, the authoritative task issue, and `handoff.md`. The active
-roadmap supplies priorities and dependencies when relevant. A handoff
+Every context verifies the checkout and reads the task issue and relevant
+instructions. Read other files on demand. A fresh context gets a minimal
+brief with current SHA, scope, invariants and required verification. The
+active roadmap supplies priorities and dependencies when relevant. A handoff
 records material decisions, state and next actions, not empty role
-transitions. `handoff.md` is a checkpoint of claims, not evidence.
+transitions; it is a checkpoint of claims, not evidence.
 
 Run the local checks in [AGENTS.md](../AGENTS.md) while iterating.
 Batch commits for CI at integration checkpoints. Review can inspect local
@@ -132,8 +133,8 @@ unless the Plan explicitly makes obtaining it the experiment.
 Execute must return material contradictions to Plan and the owner,
 not silently introduce workaround mechanisms or change semantics.
 
-1. **Plan** (`Plan task N`). A fresh context, preferably with the strongest
-   reasoning model available. No production changes.
+1. **Plan** (`Plan task N`). A fresh context, preferably using a strong
+   reasoning model. No production changes.
    - Inspect the current repository rather than relying on earlier context;
      read `roadmap_active.md` for unfinished work, the historical roadmap
      entry when relevant, the task issue, applicable specifications,
@@ -200,8 +201,7 @@ not silently introduce workaround mechanisms or change semantics.
      and the claims Review must verify.
    - Execute does not certify its own implementation as correct.
 3. **Review** (`Review task N`). A fresh context independent of the
-   deliverable's preparer, whether Plan or Execute; a different model
-   when useful. Adversarial and read-only for the deliverable.
+   deliverable's preparer. Adversarial and read-only for the deliverable.
    - Fetch the current repository before judging anything. Read
      `handoff.md` as claims to check, not as evidence.
    - Verify the important claims independently against code, tests, docs,

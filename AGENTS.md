@@ -1,25 +1,18 @@
 # Repository Guidelines
 
-SHEAR’s Python reference model lives in `shear/`. The immutable semantic
-graph defines the program. Keep state production separate from activation.
+SHEAR’s Python reference model lives in `shear/`. The immutable graph defines the program. Keep state production separate from activation.
 
-## Develop locally
+## Work efficiently
 
-- Check `git status -sb` and the task issue. Verify handoff claims against HEAD.
-- Use Python 3.14 and the standard library. Match nearby code. Use frozen
-  dataclasses for semantic records.
-- Reproduce the problem, make a focused change and test failure and recovery.
-  Keep specs, tests and code aligned. Explain changes to existing test
-  expectations and keep unrelated follow-ups separate.
-- Preserve frozen acceptance tests, golden records and thresholds.
+- Verify `git status -sb`, HEAD and the issue. Check handoff claims. Read relevant sections on demand. Filter logs and diffs. Save raw evidence outside chat.
+- Use `gpt-6.3-astra` (high) for planning, design and independent read-only review. Delegate bounded implementation and fixes to `gpt-6-luna` (low). Use comparable available models if necessary.
+- Start workers and reviewers without inherited history. Pass SHA, scope, invariants and required checks. Avoid recursive delegation. Checkpoint only material changes.
 
-## Verify
+## Verify locally
 
-Run from the repository root. Start with the affected module, for example
-`python3 -m unittest tests.test_restricted_execution_lifecycle`.
-Register each new `tests/test_*.py` in one lane in `tests/lanes.py`.
+Use Python 3.14 and the standard library. Match nearby code. Keep specs and tests aligned. Test failure and recovery first. Register new test modules in one `tests/lanes.py` lane. Preserve frozen tests, thresholds and golden records.
 
-At integration checkpoints run the ordinary branch checks.
+Run affected tests first. Reuse valid evidence for unchanged inputs. At integration run these checks and [task-specific gates](docs/contributor_reference.md#testing).
 
 ```sh
 python3 -m tests.lanes --all
@@ -27,11 +20,6 @@ python3 -m unittest discover -s tests -t . -p 'constraint_function_*_probe.py' -
 python3 -m tests.golden --against origin/main
 ```
 
-See [testing details](docs/contributor_reference.md#testing) for task-specific gates.
-
 ## Deliver
 
-Inspect the diff. Commit coherent steps as `GH-<n> <imperative summary>`.
-Batch pushes. Report local results and remote CI separately.
-Follow the [workflow](docs/roadmap.md#workflow) for independent review and
-publication. Update `CHANGES.md` and include `Closes #<n>` in the PR.
+Review the diff. Commit as `GH-<n> <imperative summary>`. Batch pushes. Distinguish local results from CI. Follow the [workflow](docs/roadmap.md#workflow) for independent review and publication. Update `CHANGES.md` and include `Closes #<n>` in the PR.
