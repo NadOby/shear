@@ -49,6 +49,28 @@ python3 -m tests.constraint_functions_specialization_benchmark \
 
 The measured run’s raw block timings, per-process environment and setup metadata, and summaries are in `/tmp/gh123-2c49b61-specialization`. The exploratory runner-cleanup run at `/tmp/gh123-73a0592-specialization` used uncommitted changes and served as a cross-check.
 
+## Fused artifact encoding experiment
+
+The `--fused` run at clean revision `8adccd04a7200ab202a094a686b1e9ea827e8c70` completed all 480 blocks with the same four paths, workloads, and sampling protocol. Each worker ran the admitted VM entry, differential verdict, and budget guard-visitation checks with the original verifier during preparation. Before installing the test-only encoding patch, each worker checked canonical byte equality and matching artifact IDs for all 675 artifacts across five prepared deployments. The three timed VM paths still ran the live deployment verifier through `RestrictedExecutor.run` under the patch, and each timed call's verdict was checked after its batch.
+
+| Workload | Python (µs) | Generic VM (ms) | Handwritten VM (ms) | Generated VM (ms) | Generic / Python | Handwritten / Python | Generated / Python |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `int_kind` | 2.80 / 5.36 | 21.34 / 44.15 | 1.20 / 2.31 | 1.14 / 2.45 | 7,617 / 8,239 | 428 / 431 | 406 / 458 |
+| `pair_short` | 2.93 / 4.49 | 24.25 / 35.20 | 1.77 / 2.61 | 1.87 / 3.11 | 8,280 / 7,845 | 606 / 582 | 640 / 694 |
+| `pair_three` | 5.00 / 7.19 | 32.39 / 45.14 | 2.35 / 3.50 | 2.89 / 4.34 | 6,471 / 6,282 | 469 / 487 | 578 / 603 |
+| `pair_two` | 4.31 / 5.57 | 31.51 / 41.79 | 2.16 / 2.92 | 2.40 / 3.24 | 7,318 / 7,500 | 501 / 524 | 557 / 581 |
+
+Each cell reports median / p95. The prepared generic VM exceeded both 1,000× ceilings on every workload, with a smallest 95% bootstrap lower bound of 5,633×. The handwritten and generated VM bodies met both ceilings across the four workloads, with largest 95% bootstrap upper bounds of 656× and 779×, respectively. Generated median latency improved 11.19–18.76× over the prepared generic path in the same run.
+
+The test-only patch combines fused encoding with a warmed 1,024-entry text cache. This result covers prepared warm execution. The encoding equivalence checks cover the sampled deployments, and the admitted-entry and guard-visitation witnesses ran before patching. Production approval, broader semantic and encoding coverage, and full resource qualification remain open.
+
+```sh
+python3 -m tests.constraint_functions_specialization_benchmark --fused \
+  --output-dir /tmp/gh123-8adccd0-fused-rerun
+```
+
+Raw blocks, worker metadata, and the full bootstrap summaries are in `/tmp/gh123-8adccd0-fused`.
+
 ## Where warm calls spend time
 
 Two single-process diagnostics used the production and workload code at
@@ -84,6 +106,28 @@ median shares across workloads were 69.4–69.9% for canonical serialization,
 (excluding final hex conversion). Parent times include timer overhead.
 These measurements identify where to investigate and do not predict savings.
 
-Prioritize a byte-for-byte equivalent encoding experiment. Keep both live
-verification sites and test temporary substitution and restoration before
-considering any production change.
+## Generic snapshot diagnostic
+
+Run `PYTHONHASHSEED=0 python3 -m tests.constraint_functions_snapshot_experiment`
+in an isolated process. This separate experiment uses the original encoder
+during preparation and builds a temporary reference from the 571 verified
+generic artifacts. For supported plain tuples and immutable leaves, it
+checks field identity and nested identifier types and payload identities at
+both verification sites. Unsupported shapes use the original verifier.
+The full live backing-map scan remains. Equal replacement objects can fail
+the stricter identity checks.
+
+The probe rejected a changed nested ID, a Boolean substituted for the producer
+generation, a copied chunk and a copied backing artifact before VM entry.
+It also rejected a producer change during node opening. Each restoration
+allowed another successful invocation. These witnesses cover a subset of
+the authority contract. The temporary reference does not demonstrate atomic
+issuance or reclamation in production.
+
+One process measured 40 alternating pairs per workload with 2,048 incumbent
+calls and one generic call per block. Median ratios were 1,359× for
+`int_kind`, 1,853× for `pair_short`, 1,769× for `pair_three` and 1,989×
+for `pair_two` (raw file `/tmp/gh123-snapshot-3.jsonl`). All miss the median
+ceiling. This is exploratory evidence without calibrated batches, multiple
+processes or confidence intervals. The next discriminator is whether cheaper
+per-node resolution can close the gap while preserving every live check.
