@@ -214,11 +214,18 @@ class ProjectionClosureTests(unittest.TestCase):
             canonical_bytes([2, 3]),
         )
 
-    def test_cache_hits_preserve_preflight_and_machine_entry(self):
+    def test_projection_preflights_once_and_authenticates_every_vm_entry(self):
         original_run = RestrictedExecutor.run
         original_preflight = restricted.preflight
         original_open = machine._open
         runs = []
+        checked = []
+        check = RestrictedExecutor._check_deployment
+
+        def observe_check(executor, deployment):
+            check(executor, deployment)
+            checked.append((len(runs), executor, deployment))
+
         preflights = []
         openings = []
 
@@ -245,6 +252,7 @@ class ProjectionClosureTests(unittest.TestCase):
         with (
             patch.object(RestrictedExecutor, "run", observe_run),
             patch.object(restricted, "preflight", observe_preflight),
+            patch.object(RestrictedExecutor, "_check_deployment", observe_check),
             patch.object(machine, "_open", observe_open),
         ):
             for _ in range(2):
@@ -260,9 +268,10 @@ class ProjectionClosureTests(unittest.TestCase):
         self.assertEqual(len(runs), 2)
         self.assertIs(runs[0][0], runs[1][0])
         self.assertIs(runs[0][1], runs[1][1])
-        self.assertEqual(
-            preflights, [candidate.PROJECT_SELECT] * 2
-        )
+        self.assertEqual(preflights, [candidate.PROJECT_SELECT])
+        self.assertEqual(checked, [
+            (index, runs[0][0], runs[0][1]) for index in (1, 1, 2)
+        ])
         self.assertEqual(
             candidate._projection_deployment.cache_info().hits, 1
         )

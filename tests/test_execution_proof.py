@@ -42,6 +42,33 @@ class ExecutionProofTests(unittest.TestCase):
             (READ, READ_POLICY), (READ, PURE_POLICY), (READ, PURE_POLICY),
         ])
 
+    def test_changed_verifier_cannot_publish_or_retain_deployment(self):
+        original = restricted.preflight
+
+        def change_during_preflight(*args):
+            restricted.preflight = original
+            return original(*args)
+
+        with (
+            patch.object(restricted, "preflight", change_during_preflight),
+            patch.object(machine, "run") as vm,
+        ):
+            with self.assertRaises(AdmissionRejected):
+                self.invoke()
+            vm.assert_not_called()
+        self.assertNotIn(self.deployment, self.executor._proofs)
+
+        def observing_verifier(*args, deployment=self.deployment):
+            self.assertIs(args[1], deployment.artifacts)
+            return original(*args)
+
+        with patch.object(restricted, "preflight", observing_verifier):
+            self.assertEqual(self.invoke(), 21)
+        weak = ref(self.deployment)
+        del observing_verifier, self.deployment
+        gc.collect()
+        self.assertIsNone(weak())
+
     def test_vm_opens_only_proved_definitions(self):
         opened = []
         original = machine._definition_for

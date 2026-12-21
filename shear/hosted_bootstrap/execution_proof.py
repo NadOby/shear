@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from types import MappingProxyType
-from typing import Mapping
+from typing import Callable, Mapping
+from weakref import ReferenceType, ref
 
 from ..identity import EntityID, StateID, VersionID
 from ..lang import LanguageError, _Definition, _definition_of
@@ -35,6 +36,7 @@ class ExecutionProof:
     """
 
     issuer: object
+    verifier: ReferenceType[Callable]
     version: Version
     source_state_id: StateID
     compiler_generation: int
@@ -92,6 +94,7 @@ def _authenticated_definitions(state: State) -> Mapping[EntityID, _Definition]:
 def issue_execution_proof(
     *,
     issuer: object,
+    verifier: Callable,
     version: Version,
     compiler_generation: int,
     producing_generation: object,
@@ -160,6 +163,8 @@ def issue_execution_proof(
 
     return ExecutionProof(
         issuer=issuer,
+        # A verifier closure may capture a deployment. Never keep it alive.
+        verifier=ref(verifier),
         version=version,
         source_state_id=source.id,
         compiler_generation=compiler_generation,

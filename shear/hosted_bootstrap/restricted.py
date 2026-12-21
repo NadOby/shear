@@ -426,7 +426,10 @@ class RestrictedExecutor:
         bucket = self._proofs.get(deployment)
         existing = None if bucket is None else bucket.get(key)
 
-        if existing is not None:
+        # A replacement verifier can impose new restrictions. Its decision
+        # must precede any VM entry, even for an otherwise identical key.
+        verifier = preflight
+        if existing is not None and existing.verifier() is verifier:
             if (
                 existing.issuer is not self._identity
                 or existing.version is not version
@@ -447,8 +450,9 @@ class RestrictedExecutor:
                 "producing compiler generation is invalid"
             )
 
-        allowed = preflight(version.state, deployment.artifacts, entry, policy)
+        allowed = verifier(version.state, deployment.artifacts, entry, policy)
         proof = issue_execution_proof(
+            verifier=verifier,
             issuer=self._identity,
             version=version,
             compiler_generation=deployment.compiler_generation,
@@ -463,7 +467,8 @@ class RestrictedExecutor:
         # compiler generation and original backing bindings.
         self._check_deployment(deployment)
         if (
-            deployment._target.runtime.active is not version
+            preflight is not verifier
+            or deployment._target.runtime.active is not version
             or deployment._session._chain._sets.get(
                 deployment.compiler_generation
             ) is not generation
