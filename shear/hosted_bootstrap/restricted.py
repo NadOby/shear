@@ -20,7 +20,7 @@ from .. import machine
 from ..canonical import canonicalize
 from ..constraints import ConstraintResult, EvaluationContext, Evaluator
 from ..identity import EntityID, StateID, VersionID
-from ..lang import _definition_of
+from ..lang import _Definition, _definition_of
 from ..relations import relation_of
 from ..runtime import Runtime, Version
 from ..state import State
@@ -63,44 +63,74 @@ class _PinnedResolver:
         deployment: RestrictedDeployment,
         permitted: frozenset[tuple[EntityID, VersionID]],
         policy: RestrictionPolicy,
+        *,
+        executor: RestrictedExecutor | None = None,
+        proof: ExecutionProof | None = None,
     ) -> None:
+        self._executor = executor
+        self._proof = proof
         self._deployment = deployment
-        self._permitted = permitted
-        self._policy = policy
+        if proof is not None and (
+            proof.permitted != permitted or proof.policy != policy
+        ):
+            raise AdmissionRejected("resolver differs from proof scope")
         self._resolver = deployment._artifact_set.resolver()
 
     def __call__(self, state: State, entity: EntityID, owner: EntityID) -> tuple:
         raise AdmissionRejected("restricted execution requires a pinned version")
 
-    def for_version(
-        self, version: object, entity: EntityID, owner: EntityID,
-    ) -> tuple:
-        deployment = self._deployment
-        if version is not deployment._target.runtime.active:
-            raise AdmissionRejected("restricted invocation changed its version")
-        if not deployment._artifact_set.valid:
-            raise AdmissionRejected("restricted deployment was invalidated")
+    def _live(self, version: object) -> ExecutionProof:
+        proof = self._proof
+        executor = self._executor
+        if proof is None or executor is None or version is not proof.version:
+            raise AdmissionRejected("restricted opening lacks a pinned proof")
+        executor._check_lifetime(self._deployment)
+        if (
+            proof.issuer is not executor._identity
+            or version is not self._deployment._target.runtime.active
+            or self._deployment._session._chain._sets.get(
+                proof.compiler_generation
+            ) is not proof.producing_generation
+        ):
+            raise AdmissionRejected("restricted opening lost proof authority")
+        return proof
 
+    def for_definition(self, version: Version, entity: EntityID) -> _Definition:
+        proof = self._live(version)
+        definition = proof.definitions.get(entity)
+        if definition is None:
+            raise AdmissionRejected("function has no authenticated definition")
+        root = definition.body
+        key = (root, version.state.values[root].version_id)
+        if key not in proof.permitted or proof.artifacts[key].owner != entity:
+            raise AdmissionRejected("function outside restricted call graph")
+        return definition
+
+    def for_version(
+        self, version: Version, entity: EntityID, owner: EntityID,
+    ) -> tuple:
+        proof = self._live(version)
+        deployment = self._deployment
         value = version.state.values.get(entity)
         if value is None:
             raise AdmissionRejected("restricted code node is absent")
 
         key = (entity, value.version_id)
-        if key not in self._permitted:
+        if key not in proof.permitted:
             raise AdmissionRejected("restricted call graph was not preflighted")
 
-        expected = deployment.artifacts.get(key)
+        expected = proof.artifacts.get(key)
         if expected is None or expected.owner != owner:
             raise AdmissionRejected("restricted artifact owner mismatch")
 
         actual = deployment._artifact_set.get(*key)
-        if actual is not expected:
+        if actual is not expected or actual.chunk is not proof.chunks[key]:
             raise AdmissionRejected("restricted artifact admission was replaced")
 
         actual.verify()
         validate_chunk(version.state, entity, owner, actual.chunk)
         if any(
-            not _permit_instruction(i[0], self._policy)
+            not _permit_instruction(i[0], proof.policy)
             for i in actual.chunk
         ):
             raise AdmissionRejected("restricted instruction is not permitted")
@@ -269,7 +299,7 @@ class RestrictedExecutor:
                 artifact_set.invalidate()
             raise
 
-    def _check_deployment(
+    def _check_lifetime(
         self, deployment: RestrictedDeployment,
     ) -> None:
         if not isinstance(deployment, RestrictedDeployment):
@@ -313,7 +343,10 @@ class RestrictedExecutor:
                 "producing compiler generation is invalid"
             )
 
-        current = artifact_set.artifacts()
+    def _check_deployment(self, deployment: RestrictedDeployment) -> None:
+        self._check_lifetime(deployment)
+        authenticated = deployment.artifacts
+        current = deployment._artifact_set.artifacts()
         if len(current) != len(authenticated):
             raise AdmissionRejected("restricted artifact set changed")
 
@@ -416,28 +449,10 @@ class RestrictedExecutor:
                     deployment, entry, selected, allowed,
                 )
 
-            # Entry/root resolution remains compatible with the original
-            # runner. The proof must agree with the selected root.
-            definition = _definition_of(
-                deployment._target.state.values[entry]
+            artifact = proof.root_artifact
+            resolver = _PinnedResolver(
+                deployment, allowed, selected, executor=self, proof=proof,
             )
-            root = definition.body
-            if root != proof.root:
-                raise AdmissionRejected(
-                    "entry root differs from authenticated execution proof"
-                )
-
-            key = (
-                root,
-                deployment._target.state.values[root].version_id,
-            )
-            artifact = deployment.artifacts[key]
-            if artifact is not proof.root_artifact:
-                raise AdmissionRejected(
-                    "entry artifact differs from authenticated proof"
-                )
-
-            resolver = _PinnedResolver(deployment, allowed, selected)
             result = machine.run(
                 deployment._target.runtime,
                 entry,
