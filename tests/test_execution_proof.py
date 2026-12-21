@@ -37,6 +37,21 @@ class ExecutionProofTests(unittest.TestCase):
             self.assertEqual(self.invoke(), 21)
         self.assertEqual(opened, [PURE_CALL, PURE])
 
+    def test_openings_ignore_decoded_memos_after_issuance(self):
+        original = machine.run
+        value = self.deployment._target.state.values[PURE]
+        definition = restricted._definition_of(value)
+
+        def poison(*args, **kwargs):
+            object.__setattr__(value, "_definition", None)
+            return original(*args, **kwargs)
+
+        try:
+            with patch.object(machine, "run", poison):
+                self.assertEqual(self.invoke(), 21)
+        finally:
+            object.__setattr__(value, "_definition", definition)
+
     def test_generation_revoked_before_nested_definition(self):
         original = machine._definition_for
 
@@ -100,6 +115,62 @@ class ExecutionProofTests(unittest.TestCase):
             registry._evaluate("policy", 3)
         self.assertIs(caught.exception, failure)
 
+    def test_warm_binding_changes_reject_before_vm_and_recover(self):
+        self.assertEqual(self.invoke(), 21)
+        deployment = self.deployment
+        runtime = deployment._target.runtime
+        proof, = self.executor._proofs[deployment].values()
+        other = next(
+            artifact for key, artifact in deployment.artifacts.items()
+            if key not in proof.permitted
+        )
+        generation = deployment._session._chain._sets[1]
+        cases = (
+            (runtime, "_active", type(runtime.active)(runtime.active.state, {})),
+            (deployment, "_owner", object()),
+            (other, "chunk", tuple(list(other.chunk))),
+        )
+        for obj, field, replacement in cases:
+            with self.subTest(field=field):
+                original = getattr(obj, field)
+                self.assertIsNot(original, replacement)
+                try:
+                    object.__setattr__(obj, field, replacement)
+                    with patch.object(machine, "run") as vm:
+                        with self.assertRaises(AdmissionRejected):
+                            self.invoke()
+                        vm.assert_not_called()
+                finally:
+                    object.__setattr__(obj, field, original)
+                self.assertEqual(self.invoke(), 21)
+
+        chain = deployment._session._chain
+        try:
+            chain._sets[1] = deployment._artifact_set
+            with patch.object(machine, "run") as vm:
+                with self.assertRaises(AdmissionRejected):
+                    self.invoke()
+                vm.assert_not_called()
+        finally:
+            chain._sets[1] = generation
+        self.assertEqual(self.invoke(), 21)
+
+    def test_code_opening_rechecks_live_generation(self):
+        original = restricted._PinnedResolver.for_version
+        count = 0
+
+        def revoke(resolver, version, entity, owner):
+            nonlocal count
+            count += 1
+            if count == 2:
+                self.deployment._session._chain._sets[1].invalidate()
+            return original(resolver, version, entity, owner)
+
+        with patch.object(restricted._PinnedResolver, "for_version", revoke):
+            with self.assertRaises(AdmissionRejected):
+                self.invoke()
+        self.assertEqual(count, 2)
+
     def test_cache_releases_last_owner(self):
         self.assertEqual(self.invoke(), 21)
         proof, = self.executor._proofs[self.deployment].values()
@@ -112,6 +183,39 @@ class ExecutionProofTests(unittest.TestCase):
         self.assertEqual(len(self.executor._issued), 0)
         for weak in refs:
             self.assertIsNone(weak())
+
+
+class ExternalResumptionTests(unittest.TestCase):
+    def test_callback_revocation_blocks_warm_resume_without_replay(self):
+        from shear import ConstraintResult, External
+        from tests import constraint_functions_complete_candidate as candidate
+
+        constraint = External("revoke")
+        prepare = candidate._private_dynamic_preparation
+        self.addCleanup(prepare.cache_clear)
+        executor, deployment, _ = prepare(
+            constraint, 1, candidate._PRIVATE_COMPILER_GENERATION,
+            candidate._PRIVATE_SEMANTIC_AUTHORITY,
+        )
+        calls = []
+
+        def callback(subject):
+            calls.append(subject)
+            if len(calls) == 2:
+                executor.invalidate(deployment)
+            return ConstraintResult.SATISFIED
+
+        def evaluate():
+            return candidate._run_external_continuation(
+                constraint, 5, 1, {"revoke": callback},
+            ).outcome
+
+        self.assertEqual(evaluate(), "satisfied")
+        with patch.object(machine, "run", wraps=machine.run) as vm:
+            with self.assertRaises(AdmissionRejected):
+                evaluate()
+            self.assertEqual(vm.call_count, 1)
+        self.assertEqual(calls, [5, 5])
 
 
 if __name__ == "__main__":

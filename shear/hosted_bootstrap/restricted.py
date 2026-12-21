@@ -55,6 +55,20 @@ class RestrictedDeployment:
     _owner: object = field(repr=False)
 
 
+@dataclass(frozen=True)
+class _Admission:
+    """Independent bindings retained from genuine production and admission."""
+
+    session: HostedSession
+    target: HostedTarget
+    store: ArtifactSet
+    artifacts: Mapping[tuple[EntityID, VersionID], Artifact]
+    version: Version
+    runtime: Runtime
+    generation: ArtifactSet
+    bindings: Mapping[tuple[EntityID, VersionID], tuple[str, tuple]]
+
+
 @dataclass
 class _Invocation:
     """One registry call, scoped across the public runner, including errors."""
@@ -102,12 +116,12 @@ class _PinnedResolver:
     def __call__(self, state: State, entity: EntityID, owner: EntityID) -> tuple:
         raise AdmissionRejected("restricted execution requires a pinned version")
 
-    def _live(self, version: object) -> ExecutionProof:
+    def _live(self, version: object) -> tuple[ExecutionProof, _Admission]:
         proof = self._proof
         executor = self._executor
         if proof is None or executor is None or version is not proof.version:
             raise AdmissionRejected("restricted opening lacks a pinned proof")
-        executor._check_lifetime(self._deployment)
+        admission = executor._check_lifetime(self._deployment)
         if (
             proof.issuer is not executor._identity
             or version is not self._deployment._target.runtime.active
@@ -116,10 +130,10 @@ class _PinnedResolver:
             ) is not proof.producing_generation
         ):
             raise AdmissionRejected("restricted opening lost proof authority")
-        return proof
+        return proof, admission
 
     def for_definition(self, version: Version, entity: EntityID) -> _Definition:
-        proof = self._live(version)
+        proof, _ = self._live(version)
         definition = proof.definitions.get(entity)
         if definition is None:
             raise AdmissionRejected("function has no authenticated definition")
@@ -132,7 +146,7 @@ class _PinnedResolver:
     def for_version(
         self, version: Version, entity: EntityID, owner: EntityID,
     ) -> tuple:
-        proof = self._live(version)
+        proof, admission = self._live(version)
         deployment = self._deployment
         value = version.state.values.get(entity)
         if value is None:
@@ -147,18 +161,26 @@ class _PinnedResolver:
             raise AdmissionRejected("restricted artifact owner mismatch")
 
         actual = deployment._artifact_set.get(*key)
-        if actual is not expected or actual.chunk is not proof.chunks[key]:
+        if (
+            actual is not expected
+            or actual.chunk is not proof.chunks[key]
+            or actual.artifact_id != admission.bindings[key][0]
+        ):
             raise AdmissionRejected("restricted artifact admission was replaced")
 
+        # Admission and preflight validated structure against source. Verify
+        # the same admitted bytes without reopening mutable decoded memos.
         actual.verify()
-        validate_chunk(version.state, entity, owner, actual.chunk)
         if any(
             not _permit_instruction(i[0], proof.policy)
             for i in actual.chunk
         ):
             raise AdmissionRejected("restricted instruction is not permitted")
 
-        return self._resolver(version.state, entity, owner)
+        chunk = self._resolver(version.state, entity, owner)
+        if chunk is not proof.chunks[key]:
+            raise AdmissionRejected("resolver returned an unproved chunk")
+        return chunk
 
 
 class RestrictedExecutor:
@@ -172,14 +194,7 @@ class RestrictedExecutor:
         # The issuance record is authoritative. Its stored value must not
         # refer back to the deployment key.
         self._issued: WeakKeyDictionary[
-            RestrictedDeployment,
-            tuple[
-                HostedSession,
-                HostedTarget,
-                ArtifactSet,
-                Mapping[tuple[EntityID, VersionID], Artifact],
-                Version,
-            ],
+            RestrictedDeployment, _Admission,
         ] = WeakKeyDictionary()
 
         # Proofs are private to this executor and exact deployment.
@@ -309,9 +324,13 @@ class RestrictedExecutor:
             )
 
             with self._proof_lock:
-                self._issued[deployment] = (
-                    session, target, target._artifacts,
-                    authenticated, version,
+                self._issued[deployment] = _Admission(
+                    session, target, target._artifacts, authenticated,
+                    version, runtime, session._chain._sets[compiler_generation],
+                    MappingProxyType({
+                        key: (artifact.artifact_id, artifact.chunk)
+                        for key, artifact in authenticated.items()
+                    }),
                 )
 
             for event in session.trace():
@@ -324,7 +343,7 @@ class RestrictedExecutor:
 
     def _check_lifetime(
         self, deployment: RestrictedDeployment,
-    ) -> None:
+    ) -> _Admission:
         if not isinstance(deployment, RestrictedDeployment):
             raise AdmissionRejected("unknown restricted deployment")
 
@@ -334,12 +353,16 @@ class RestrictedExecutor:
                 "restricted deployment was not issued here"
             )
 
-        session, target, artifact_set, authenticated, version = issued
+        session, target = issued.session, issued.target
+        artifact_set, version = issued.store, issued.version
         if (
             deployment._session is not session
             or deployment._target is not target
             or deployment._artifact_set is not artifact_set
-            or deployment.artifacts is not authenticated
+            or deployment.artifacts is not issued.artifacts
+            or target.runtime is not issued.runtime
+            or target.state is not version.state
+            or target._chain is not session._chain
             or target._artifacts is not artifact_set
             or target.runtime.active is not version
             or target._sets.get(version) is not artifact_set
@@ -361,20 +384,27 @@ class RestrictedExecutor:
 
         chain = session._chain
         source_generation = chain._sets.get(deployment.compiler_generation)
-        if source_generation is None or not source_generation.valid:
+        if source_generation is not issued.generation or not source_generation.valid:
             raise AdmissionRejected(
                 "producing compiler generation is invalid"
             )
 
+        return issued
+
     def _check_deployment(self, deployment: RestrictedDeployment) -> None:
-        self._check_lifetime(deployment)
+        issued = self._check_lifetime(deployment)
         authenticated = deployment.artifacts
         current = deployment._artifact_set.artifacts()
         if len(current) != len(authenticated):
             raise AdmissionRejected("restricted artifact set changed")
 
         for key, expected in authenticated.items():
-            if current.get(key) is not expected:
+            artifact_id, chunk = issued.bindings[key]
+            if (
+                current.get(key) is not expected
+                or expected.artifact_id != artifact_id
+                or expected.chunk is not chunk
+            ):
                 raise AdmissionRejected(
                     "restricted admitted artifact was replaced"
                 )
