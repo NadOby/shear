@@ -48,3 +48,42 @@ python3 -m tests.constraint_functions_specialization_benchmark \
 ```
 
 The measured run’s raw block timings, per-process environment and setup metadata, and summaries are in `/tmp/gh123-2c49b61-specialization`. The exploratory runner-cleanup run at `/tmp/gh123-73a0592-specialization` used uncommitted changes and served as a cross-check.
+
+## Where warm calls spend time
+
+Two single-process diagnostics used the production and workload code at
+`64139d3` with an added test-only profiler. Reproduce in separate processes.
+
+```sh
+PYTHONHASHSEED=0 python3 -m tests.constraint_functions_specialization_profile > stages.jsonl
+PYTHONHASHSEED=0 python3 -m tests.constraint_functions_specialization_profile --identity > identity.jsonl
+```
+
+The first probe paired 24 instrumented calls per case with ordinary controls,
+alternating which ran first. Across 288 pairs the median instrumented/control
+wall-time ratio was 1.046. Each column below is the median of per-call shares
+for generated bodies. Combined verification sums both durations before taking
+each share. The VM remainder includes dispatch and computation inside
+`_execute` after subtracting nested resolver work. Other costs include proof
+lookup, binding checks, resolver overhead, argument preparation and tracing.
+
+| Workload | Deployment verify | Node verify | Combined verify | VM remainder | Node openings |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| int_kind | 43.1% | 38.4% | 81.7% | 3.8% | 12 |
+| pair_short | 62.8% | 24.5% | 87.5% | 2.3% | 16 |
+| pair_three | 45.4% | 39.9% | 85.1% | 3.1% | 35 |
+| pair_two | 58.4% | 28.5% | 87.2% | 2.4% | 20 |
+
+Combined `Artifact.verify` shares ranged from 82.2–86.4% for handwritten
+bodies and 88.2–93.6% for the generic evaluator.
+
+The second probe timed direct calls from the artifacts module over 16
+generated executions per workload. Relative to inclusive `artifact_id` time,
+median shares across workloads were 69.4–69.9% for canonical serialization,
+19.3–19.5% for canonicalization and 4.3–4.4% for the SHA-256 constructor
+(excluding final hex conversion). Parent times include timer overhead.
+These measurements identify where to investigate and do not predict savings.
+
+Prioritize a byte-for-byte equivalent encoding experiment. Keep both live
+verification sites and test temporary substitution and restoration before
+considering any production change.
