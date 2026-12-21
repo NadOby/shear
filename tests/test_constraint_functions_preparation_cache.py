@@ -549,10 +549,7 @@ class SemanticPreparationCacheTests(unittest.TestCase):
         self.assertIsInstance(executor, RestrictedExecutor)
         self.assertEqual(entry, candidate.REGISTERED_ENTRY)
         artifact_count = len(deployment.artifacts)
-        hits_before = (
-            candidate._private_semantic_preparation.cache_info().hits
-        )
-
+        cache_info = candidate._private_semantic_preparation.cache_info
         timings = defaultdict(list)
         verified = [0]
         normalization_depth = [0]
@@ -622,6 +619,16 @@ class SemanticPreparationCacheTests(unittest.TestCase):
                     Artifact, "verify", counted_verify
                 )
             )
+
+            # Installing the timing wrapper changes verifier identity. Measure
+            # that transition separately from the eight warm invocations.
+            self.assertEqual(self.evaluate(expression, budget), "satisfied")
+            self.assertEqual(len(timings["preflight"]), 1)
+            self.assertEqual(len(timings["authenticate"]), 2)
+            self.assertEqual(len(timings["machine"]), 1)
+            timings.clear()
+            verified[0] = 0
+            hits_before = cache_info().hits
 
             for index in range(repeats):
                 subject = 5 if index % 2 == 0 else True
