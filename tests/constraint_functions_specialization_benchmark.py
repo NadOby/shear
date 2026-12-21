@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -95,18 +96,23 @@ def _measure_workload(row: dict, worker: int, head: str, randomizer: random.Rand
             )
 
 
-def _worker(output: Path, worker: int, head: str) -> None:
+def _worker(output: Path, worker: int, head: str, fused=False) -> None:
     if b._git_head() != head:
         raise RuntimeError("HEAD changed between controller and worker")
     seed = SEED + worker
     randomizer = random.Random(seed)
-    with (output / f"blocks-process-{worker}.jsonl").open("x", encoding="utf-8") as sink:
+    with (output / f"blocks-process-{worker}.jsonl").open("x", encoding="utf-8") as sink, ExitStack() as stack:
         name = None
         try:
             from tests.constraint_functions_specialization_cases import prepare
 
             rows, setup = prepare()
+            if fused:
+                from tests.constraint_functions_encoding_experiment import fused_verifier
+
+                stack.enter_context(fused_verifier(rows))
             environment = dict(
+                fused_encoding=fused,
                 worker=worker, pid=os.getpid(), head=head, setup=setup,
                 platform=platform.platform(), python=sys.version,
                 hash_seed=os.getenv("PYTHONHASHSEED"), seed=seed,
@@ -173,11 +179,12 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--worker", type=int, choices=range(WORKERS))
     parser.add_argument("--head")
+    parser.add_argument("--fused", action="store_true")
     args = parser.parse_args()
     if args.worker is not None:
         if args.head is None:
             parser.error("--worker requires --head")
-        _worker(args.output_dir, args.worker, args.head)
+        _worker(args.output_dir, args.worker, args.head, args.fused)
         return 0
 
     try:
@@ -188,11 +195,12 @@ def main() -> int:
     for worker in range(WORKERS):
         subprocess.run(
             [sys.executable, "-m", "tests.constraint_functions_specialization_benchmark",
-             "--output-dir", str(args.output_dir), "--worker", str(worker), "--head", head],
+             "--output-dir", str(args.output_dir), "--worker", str(worker), "--head", head,
+             *(["--fused"] if args.fused else [])],
             check=True, env={**os.environ, "PYTHONHASHSEED": "0"},
         )
     summaries = _aggregate(args.output_dir, head)
-    with (args.output_dir / "summary.json").open("x", encoding="utf-8") as sink:
+    with (args.output_dir / "summary.json").open("x", encoding="utf-8") as sink, ExitStack() as stack:
         sink.write(json.dumps(summaries, indent=2, sort_keys=True) + "\n")
     return 0
 
