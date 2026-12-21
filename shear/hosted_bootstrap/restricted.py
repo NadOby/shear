@@ -1,4 +1,3 @@
-
 """Authenticated restricted invocation of ordinary hosted SHEAR functions.
 
 Deployments are host metadata, separate from canonical External identity. The
@@ -332,70 +331,62 @@ class RestrictedExecutor:
         policy: RestrictionPolicy,
         allowed: frozenset[tuple[EntityID, VersionID]],
     ) -> ExecutionProof:
-        """Issue or retrieve proof metadata without skipping live checks.
+        """Called under _proof_lock after live authentication and preflight."""
+        version = deployment._target.runtime.active
+        key = (version, entry, policy)
+        bucket = self._proofs.get(deployment)
+        existing = None if bucket is None else bucket.get(key)
 
-        Preflight is deliberately performed by run() for every invocation
-        during this stage. Only its authenticated metadata is cached.
-        Managed invalidation cannot race with publication.
-        """
-        with self._proof_lock:
-            self._check_deployment(deployment)
-
-            version = deployment._target.runtime.active
-            key = (version, entry, policy)
-            bucket = self._proofs.get(deployment)
-            existing = None if bucket is None else bucket.get(key)
-
-            if existing is not None:
-                if (
-                    existing.issuer is not self._identity
-                    or existing.version is not version
-                    or existing.entry != entry
-                    or existing.policy != policy
-                    or existing.permitted != allowed
-                ):
-                    raise AdmissionRejected(
-                        "execution proof differs from current authorization"
-                    )
-                return existing
-
-            generation = deployment._session._chain._sets.get(
-                deployment.compiler_generation
-            )
-            if generation is None or not generation.valid:
-                raise AdmissionRejected(
-                    "producing compiler generation is invalid"
-                )
-
-            proof = issue_execution_proof(
-                issuer=self._identity,
-                version=version,
-                compiler_generation=deployment.compiler_generation,
-                producing_generation=generation,
-                entry=entry,
-                policy=policy,
-                permitted=allowed,
-                artifacts=deployment.artifacts,
-            )
-
-            # Publication must observe the same live issuer, Version,
-            # compiler generation and original backing bindings.
-            self._check_deployment(deployment)
+        if existing is not None:
             if (
-                deployment._target.runtime.active is not version
-                or deployment._session._chain._sets.get(
-                    deployment.compiler_generation
-                ) is not generation
+                existing.issuer is not self._identity
+                or existing.version is not version
+                or existing.entry != entry
+                or existing.policy != policy
+                or existing.permitted != allowed
             ):
                 raise AdmissionRejected(
-                    "execution-proof authority changed during issuance"
+                    "execution proof differs from current authorization"
                 )
+            return existing
 
-            if bucket is None:
-                bucket = {}
-                self._proofs[deployment] = bucket
-            bucket[key] = proof
-            return proof
+        generation = deployment._session._chain._sets.get(
+            deployment.compiler_generation
+        )
+        if generation is None or not generation.valid:
+            raise AdmissionRejected(
+                "producing compiler generation is invalid"
+            )
+
+        proof = issue_execution_proof(
+            issuer=self._identity,
+            version=version,
+            compiler_generation=deployment.compiler_generation,
+            producing_generation=generation,
+            entry=entry,
+            policy=policy,
+            permitted=allowed,
+            artifacts=deployment.artifacts,
+        )
+
+        # Publication must observe the same live issuer, Version,
+        # compiler generation and original backing bindings.
+        self._check_deployment(deployment)
+        if (
+            deployment._target.runtime.active is not version
+            or deployment._session._chain._sets.get(
+                deployment.compiler_generation
+            ) is not generation
+        ):
+            raise AdmissionRejected(
+                "execution-proof authority changed during issuance"
+            )
+
+        if bucket is None:
+            bucket = {}
+            self._proofs[deployment] = bucket
+        bucket[key] = proof
+        return proof
 
     def run(
         self,
@@ -405,22 +396,25 @@ class RestrictedExecutor:
         policy: RestrictionPolicy | None = None,
     ) -> Any:
         """Run normal SHEAR bytecode over a proven, pinned admitted view."""
-        self._check_deployment(deployment)
         selected = policy if policy is not None else RestrictionPolicy()
         artifact = None
+        authenticated = False
 
         try:
-            # Retained until proof-backed definition and opening consumers
-            # have independently passed their authority regressions.
-            allowed = preflight(
-                deployment._target.state,
-                deployment.artifacts,
-                entry,
-                selected,
-            )
-            proof = self._execution_proof(
-                deployment, entry, selected, allowed,
-            )
+            # Serialize authentication through publication with invalidate().
+            # A fresh proof still revalidates after construction.
+            with self._proof_lock:
+                self._check_deployment(deployment)
+                authenticated = True
+                allowed = preflight(
+                    deployment._target.state,
+                    deployment.artifacts,
+                    entry,
+                    selected,
+                )
+                proof = self._execution_proof(
+                    deployment, entry, selected, allowed,
+                )
 
             # Entry/root resolution remains compatible with the original
             # runner. The proof must agree with the selected root.
@@ -452,6 +446,8 @@ class RestrictedExecutor:
                 may_activate=False,
             )
         except BaseException as exc:
+            if not authenticated:
+                raise  # Never trace untrusted deployment metadata.
             self._trace.emit(
                 RESTRICTED_FAILURE,
                 ADMITTED_HOST,
