@@ -4,7 +4,7 @@ Tested revision `2fe5daaf61545ca4103054e2cafca6fb6690a206` on `task/123-complete
 
 Authorization A covers replacement of obsolete non-frozen preflight counts with issuance and live checks. Authorization B allows work while the historical inspection-scaling failure stays open.
 
-Warm sampling is complete for two workloads. Paired warm candidate medians are 60–64 ms. Separate exploratory independent-validation measurements across ten cold contexts had a median near 51 ms per workload. These measurements are distinct and exploratory. Warm median ratios are 29,955x (`int_kind`) and 29,661x (`range_outside`). P95 ratios are 28,179x and 27,428x. Both exceed the 1000x ceilings. The full performance protocol remains outstanding.
+Warm sampling is complete for all 15 representative workloads at measured revision `d9294aa49379d94e3da38f878a7f1215e1406528`. All exceeded both 1000x ceilings, with median-ratio 95% bootstrap lower bounds above threshold, across 1,800 completed paired blocks. The separate exploratory cold independent-validation measurement remains the ten-context run at `2fe5daa` with a median near 51 ms per workload. See [GH-123 constraint-function warm latency baseline](docs/experimental/GH-123-CONSTRAINT-BASELINE.md) for the full results and limits.
 
 The next proposed decision is whether to investigate the per-invocation cost of full admitted artifact validation without weakening live checks. Do not pursue #130 as part of this work.
 
