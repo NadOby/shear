@@ -65,13 +65,10 @@ holds one spec per concept; `CHANGES.md` is the architectural log.
   it delivers its output in its reply (findings, `handoff.md` text, issue or
   PR text) for the owner or a write-capable role to record, and never says
   something is recorded, opened or pushed unless it checked.
-- For mobile-only editing, minimize the number and size of file edits.
-  Prefer complete replacement of files under roughly 300 lines. For
-  larger files, exact line-numbered edits applied bottom-to-top against
-  a verified commit are an equally valid alternative. Prefer append-only
-  changes to historical logs. Provide clickable edit links, copyable
-  commit messages and content without leading or trailing empty lines.
-  Make one commit at a time and verify it before proceeding.
+- Follow the local development loop in `docs/roadmap.md`. Edit the
+  checkout directly, reproduce failures locally, test focused changes and
+  commit reviewable steps. Batch pushes at integration checkpoints.
+  Leave unrelated working-tree changes alone.
 - Work is tracked in GitHub issues: every roadmap task and every other change
   has an issue before work starts, and a follow-up found while working becomes
   a `follow-up` issue, not a note in a file or a chat. The roadmap's Workflow
@@ -128,9 +125,24 @@ holds one spec per concept; `CHANGES.md` is the architectural log.
 
 ## Testing
 
-- Run the complete local suite with:
+- Start with a focused test, for example
+  `python3 -m unittest tests.test_restricted_execution_lifecycle`.
+  Use `python3 -m unittest discover` for standard discovery.
+- Reproduce the ordinary branch CI job locally from the repository root
+  with Python 3.14 and a current `origin/main`:
 
-      python3 -m unittest discover
+      python3 -m tests.lanes --all
+      python3 -m unittest discover -s tests -t . -p 'constraint_function_*_probe.py' -v
+      python3 -m tests.golden --against origin/main
+
+  The golden comparison creates a temporary Git worktree. For GH-123
+  frozen acceptance, run the following command for each shard 0 through 7
+  and retain each result separately:
+
+      python3 -m tests.test_constraint_functions_complete --shard 0 --shards 8
+
+  Run resource qualification separately on an idle machine after the
+  semantic and security gates. Keep failed and unrun checks visible.
 
 - The deterministic test modules are partitioned into semantic lanes defined
   by `tests/lanes.py`. Run one lane with:
