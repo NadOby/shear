@@ -8,7 +8,7 @@ from weakref import ref
 from shear import machine
 from shear.hosted_bootstrap import AdmissionRejected, restricted
 from tests.test_restricted_execution import (
-    PURE, PURE_CALL, PURE_POLICY, evaluator_source,
+    PRED, PURE, PURE_CALL, PURE_POLICY, evaluator_source,
 )
 
 
@@ -65,6 +65,40 @@ class ExecutionProofTests(unittest.TestCase):
             with self.assertRaises(AdmissionRejected):
                 self.invoke()
         self.assertNotIn(self.deployment, self.executor._proofs)
+
+    def test_operation_uses_proof_even_if_entry_memo_changes(self):
+        registry = self.executor.registry({"policy": (self.deployment, PRED)})
+        value = self.deployment._target.state.values[PRED]
+        original = machine.run
+        definition = restricted._definition_of(value)
+
+        def poison_after_vm(*args, **kwargs):
+            result = original(*args, **kwargs)
+            object.__setattr__(value, "_definition", None)
+            return result
+
+        try:
+            with registry.operation_scope(self.deployment.source_state_id, "write"):
+                with patch.object(machine, "run", poison_after_vm):
+                    registry._evaluate("policy", 3)
+        finally:
+            object.__setattr__(value, "_definition", definition)
+        proof, = self.executor._proofs[self.deployment].values()
+        event = self.executor.trace()[-1]
+        self.assertIn("write: External(policy)", event.detail)
+        self.assertEqual(event.artifact_id, proof.root_artifact.artifact_id)
+
+    def test_trace_failures_do_not_mask_primary_host_failure(self):
+        registry = self.executor.registry({"policy": (self.deployment, PRED)})
+        failure = AdmissionRejected("primary failure")
+        with (
+            registry.operation_scope(self.deployment.source_state_id, "write"),
+            patch.object(machine, "run", side_effect=failure),
+            patch.object(self.executor._trace, "emit", side_effect=ValueError),
+            self.assertRaises(AdmissionRejected) as caught,
+        ):
+            registry._evaluate("policy", 3)
+        self.assertIs(caught.exception, failure)
 
     def test_cache_releases_last_owner(self):
         self.assertEqual(self.invoke(), 21)

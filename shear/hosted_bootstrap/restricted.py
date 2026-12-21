@@ -55,6 +55,29 @@ class RestrictedDeployment:
     _owner: object = field(repr=False)
 
 
+@dataclass
+class _Invocation:
+    """One registry call, scoped across the public runner, including errors."""
+
+    deployment: RestrictedDeployment
+    entry: EntityID
+    proof: ExecutionProof | None = None
+
+
+_INVOCATION: ContextVar[_Invocation | None] = ContextVar(
+    "restricted_registry_invocation", default=None,
+)
+
+
+@contextmanager
+def _failure_trace(primary: BaseException) -> Iterator[None]:
+    """Failure reporting cannot replace the original host exception."""
+    try:
+        yield
+    except BaseException as secondary:
+        primary.add_note(f"Restricted trace failed: {type(secondary).__name__}")
+
+
 class _PinnedResolver:
     """Resolve original admitted chunks under the current restriction policy."""
 
@@ -449,6 +472,14 @@ class RestrictedExecutor:
                     deployment, entry, selected, allowed,
                 )
 
+            invocation = _INVOCATION.get()
+            if (
+                invocation is not None
+                and invocation.deployment is deployment
+                and invocation.entry == entry
+                and invocation.proof is None
+            ):
+                invocation.proof = proof
             artifact = proof.root_artifact
             resolver = _PinnedResolver(
                 deployment, allowed, selected, executor=self, proof=proof,
@@ -463,22 +494,23 @@ class RestrictedExecutor:
         except BaseException as exc:
             if not authenticated:
                 raise  # Never trace untrusted deployment metadata.
-            self._trace.emit(
-                RESTRICTED_FAILURE,
-                ADMITTED_HOST,
-                entity=entry if isinstance(entry, EntityID) else None,
-                version=artifact.version if artifact is not None else None,
-                artifact_id=(
-                    artifact.artifact_id if artifact is not None else None
-                ),
-                compiler_generation=deployment.compiler_generation,
-                target_state_id=deployment.source_state_id,
-                detail=(
-                    "restricted invocation failed or was refused; "
-                    f"evaluator_source={deployment.source_state_id.value}; "
-                    f"failure={type(exc).__name__}"
-                ),
-            )
+            with _failure_trace(exc):
+                self._trace.emit(
+                    RESTRICTED_FAILURE,
+                    ADMITTED_HOST,
+                    entity=entry if isinstance(entry, EntityID) else None,
+                    version=artifact.version if artifact is not None else None,
+                    artifact_id=(
+                        artifact.artifact_id if artifact is not None else None
+                    ),
+                    compiler_generation=deployment.compiler_generation,
+                    target_state_id=deployment.source_state_id,
+                    detail=(
+                        "restricted invocation failed or was refused; "
+                        f"evaluator_source={deployment.source_state_id.value}; "
+                        f"failure={type(exc).__name__}"
+                    ),
+                )
             raise
 
         self._trace.emit(
@@ -633,33 +665,27 @@ class RestrictedRegistry:
     def _record_operation(
         self,
         name: str,
-        deployment: RestrictedDeployment,
-        entry: EntityID,
+        invocation: _Invocation,
         operation: _OperationSelection,
         outcome: str,
     ) -> None:
-        """Associate a result or failure with its target operation.
-
-        An exceptional outcome does not prove that bytecode executed.
-        """
-        source = deployment._target.state
-        root = _definition_of(source.values[entry]).body
-        artifact = deployment.artifacts[
-            (root, source.values[root].version_id)
-        ]
-
+        """Only attribute an artifact when this invocation obtained a proof."""
+        proof = invocation.proof
+        if proof is None and outcome == "success":
+            raise AdmissionRejected("missing registry execution provenance")
+        artifact = proof.root_artifact if proof else None
+        source = proof.source_state_id.value if proof else "unverified"
         self._executor._trace.emit(
             EXECUTE if outcome == "success" else RESTRICTED_FAILURE,
             ADMITTED_HOST,
-            entity=entry,
-            version=artifact.version,
-            artifact_id=artifact.artifact_id,
-            compiler_generation=deployment.compiler_generation,
+            entity=invocation.entry,
+            version=artifact.version if artifact else None,
+            artifact_id=artifact.artifact_id if artifact else None,
+            compiler_generation=proof.compiler_generation if proof else None,
             target_state_id=operation.target_state_id,
             detail=(
                 f"{operation.operation}: External({name}); "
-                f"evaluator_source={deployment.source_state_id.value}; "
-                f"outcome={outcome}"
+                f"evaluator_source={source}; outcome={outcome}"
             ),
         )
 
@@ -671,6 +697,8 @@ class RestrictedRegistry:
             else operation.bindings
         )
         deployment, entry = selected[name]
+        invocation = _Invocation(deployment, entry)
+        token = _INVOCATION.set(invocation)
 
         try:
             result = self._executor.run(
@@ -686,17 +714,14 @@ class RestrictedRegistry:
             converted = ConstraintResult(result)
         except BaseException as exc:
             if operation is not None:
-                self._record_operation(
-                    name,
-                    deployment,
-                    entry,
-                    operation,
-                    f"failure:{type(exc).__name__}",
-                )
+                with _failure_trace(exc):
+                    self._record_operation(
+                        name, invocation, operation, f"failure:{type(exc).__name__}",
+                    )
             raise
+        finally:
+            _INVOCATION.reset(token)
 
         if operation is not None:
-            self._record_operation(
-                name, deployment, entry, operation, "success",
-            )
+            self._record_operation(name, invocation, operation, "success")
         return converted
