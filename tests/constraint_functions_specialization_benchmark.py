@@ -43,7 +43,9 @@ def _time_batch(function, count: int, expected: str) -> tuple[int, int]:
     cpu_ns = process_time_ns() - cpu_start
     for outcome in outcomes:
         if outcome != expected:
-            raise RuntimeError(f"semantic mismatch: expected {expected!r}, got {outcome!r}")
+            raise RuntimeError(
+                f"semantic mismatch: expected {expected!r}, got {outcome!r}"
+            )
     return wall_ns, cpu_ns
 
 
@@ -54,7 +56,9 @@ def _calibrate(function, expected: str) -> tuple[int, int]:
         if wall_ns >= TARGET_NS:
             return count, wall_ns
         if count >= MAX_BATCH:
-            raise RuntimeError("timing resolution unavailable: maximum batch too short")
+            raise RuntimeError(
+                "timing resolution unavailable: maximum batch too short"
+            )
         count = min(MAX_BATCH, count * 2)
 
 
@@ -92,8 +96,6 @@ def _measure_workload(row: dict, worker: int, head: str, randomizer: random.Rand
 
 
 def _worker(output: Path, worker: int, head: str) -> None:
-    from tests.constraint_functions_specialization_cases import prepare
-
     if b._git_head() != head:
         raise RuntimeError("HEAD changed between controller and worker")
     seed = SEED + worker
@@ -101,6 +103,8 @@ def _worker(output: Path, worker: int, head: str) -> None:
     with (output / f"blocks-process-{worker}.jsonl").open("x", encoding="utf-8") as sink:
         name = None
         try:
+            from tests.constraint_functions_specialization_cases import prepare
+
             rows, setup = prepare()
             environment = dict(
                 worker=worker, pid=os.getpid(), head=head, setup=setup,
@@ -110,7 +114,8 @@ def _worker(output: Path, worker: int, head: str) -> None:
                 warmups=WARMUPS, target_ns=TARGET_NS, max_batch=MAX_BATCH,
                 bootstrap_replicates=BOOTSTRAP_REPLICATES, bootstrap_seed=SEED,
             )
-            with (output / f"environment-{worker}.json").open("x", encoding="utf-8") as metadata:
+            metadata_file = output / f"environment-{worker}.json"
+            with metadata_file.open("x", encoding="utf-8") as metadata:
                 metadata.write(json.dumps(environment, indent=2, sort_keys=True) + "\n")
             for row in rows:
                 name = row["name"]
@@ -130,7 +135,8 @@ def _worker(output: Path, worker: int, head: str) -> None:
 def _aggregate(output: Path, head: str) -> dict:
     groups = defaultdict(list)
     for worker in range(WORKERS):
-        with (output / f"blocks-process-{worker}.jsonl").open(encoding="utf-8") as source:
+        blocks_file = output / f"blocks-process-{worker}.jsonl"
+        with blocks_file.open(encoding="utf-8") as source:
             for line in source:
                 row = json.loads(line)
                 if row.get("kind") == "failure":
@@ -143,7 +149,9 @@ def _aggregate(output: Path, head: str) -> dict:
     if set(groups) != WORKLOADS:
         raise RuntimeError(f"unexpected workload names: {set(groups)}")
 
-    expected_pairs = {(worker, block) for worker in range(WORKERS) for block in range(BLOCKS)}
+    expected_pairs = {
+        (worker, block) for worker in range(WORKERS) for block in range(BLOCKS)
+    }
     summaries = {}
     for name, entries in groups.items():
         pairs = {(row["process"], row["block"]) for row in entries}
@@ -154,7 +162,9 @@ def _aggregate(output: Path, head: str) -> dict:
         summaries[name] = {}
         for path in PATHS[1:]:
             paired = [dict(row, candidate=row[path]) for row in entries]
-            summaries[name][path] = b._summary(paired, BOOTSTRAP_REPLICATES, SEED, True)
+            summaries[name][path] = b._summary(
+                paired, BOOTSTRAP_REPLICATES, SEED, True
+            )
     return summaries
 
 
