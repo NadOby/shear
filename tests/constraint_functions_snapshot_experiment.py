@@ -122,11 +122,11 @@ def _witnesses(row, deployment, records):
     recover()
 
 
-def main():
+def run(context=snapshots):
     rows, _ = prepare()
     deployment = rows[0]["calls"]["generic"].args[0]
     rng = random.Random(123)
-    with snapshots(deployment) as records:
+    with context(deployment) as records:
         if len(records) != len(deployment.artifacts):
             raise RuntimeError("unsupported artifact")
         for row in rows:
@@ -147,6 +147,10 @@ def main():
                     elapsed, _ = _time_batch(call, count, row["expected"])
                     sample[path] = elapsed / count
                 print(json.dumps(sample))
+
+
+def main():
+    run()
 
 
 if __name__ == "__main__":

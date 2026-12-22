@@ -131,3 +131,49 @@ for `pair_two` (raw file `/tmp/gh123-snapshot-3.jsonl`). All miss the median
 ceiling. This is exploratory evidence without calibrated batches, multiple
 processes or confidence intervals. The next discriminator is whether cheaper
 per-node resolution can close the gap while preserving every live check.
+
+## Shared evaluator with indexed lookups
+
+The next diagnostic preindexes the admitted bindings and the permitted
+nodes of one prepared proof. It keeps the full backing scan, per-opening
+lifetime and policy checks, snapshot verification and original resolver.
+The compact SHEAR evaluator charges the budget in the dispatch function.
+It shares 549 artifacts across declarations within a registration scope.
+Subject, constraint, budget and registrations remain runtime operands.
+
+```sh
+PYTHONHASHSEED=0 python3 -m tests.constraint_functions_compact_experiment --representative
+PYTHONHASHSEED=0 python3 -m tests.constraint_functions_compact_experiment
+```
+
+Both commands first check 104 fixed vectors across all nine forms with
+indexed checks and the admitted-entry guard active. The representative
+command measures the full adapter on 15 pinned workloads, alternating
+24 pairs of batches per case with 2,048 incumbent calls and one VM call.
+The other command repeats the five snapshot rejection and recovery probes
+and measures 40 pairs on each of four prepared workloads. Both runs passed
+the verdict checks. No indexed resolver fallback was recorded.
+
+| Adapter workload | Median ratio | Adapter workload | Median ratio |
+| --- | ---: | --- | ---: |
+| int_kind | 1,085× | external_absent | 1,846× |
+| range_outside | 1,194× | external_satisfied | 1,155× |
+| length_codepoints | 1,287× | not_two | 1,380× |
+| one_of_present | 718× | pair_three | 1,442× |
+| role_present | 485× | pair_two | 1,610× |
+| empty_and_one | 1,469× | empty_or_one | 1,547× |
+| deduplicated_and | 1,685× | and_short_circuit_first | 1,329× |
+| or_late_satisfaction_exhausted | 1,523× | | |
+
+The prepared medians were 1,044× for int_kind, 1,390× for pair_short,
+1,370× for pair_three and 1,473× for pair_two. These single-process
+measurements have no qualification intervals or calibrated batches.
+Raw files are local to the measuring host at
+`/tmp/gh123-compact-final.jsonl` and `/tmp/gh123-compact-final4.jsonl`.
+
+A separate 20-call-per-case probe using the stage profiler on the compact
+indexed adapter found median deployment-check shares of 62.6% for int_kind
+and 28.1% for pair_three. Opening nodes and definitions accounted for
+24.8% and 52.4%, respectively. Timer overhead is included. Both validation
+sites remain important. This experiment provides no production approval
+or evidence that the resource ceiling is unattainable.
