@@ -3,13 +3,18 @@
 Python constructs semantic declarations and admitted programs, but never
 computes semantic verdicts, equality or inspection results.
 
-Ordinary and registered constraints use shared generic authenticated code.
+Ordinary and registered constraints default to shared generic authenticated
+code. An explicit scope enables declaration-specialized deployments.
 Dynamic callbacks suspend SHEAR and resume its authenticated continuation.
 """
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
+from threading import RLock
+from types import MappingProxyType
 from typing import Callable, Mapping
 
 from shear import (
@@ -28,6 +33,7 @@ from shear import (
     Role,
     StateID,
     VersionID,
+    canonical_serialize,
     canonicalize,
 )
 from shear.closures import Closure
@@ -73,6 +79,7 @@ REGISTERED_ANY = EntityID("constraint.registered.any")
 REGISTERED_ROLE = EntityID("constraint.registered.role")
 REGISTERED_FIND = EntityID("constraint.registered.find")
 REGISTERED_LOOKUP = EntityID("constraint.registered.lookup")
+SPECIALIZED_ENTRY = EntityID("constraint.specialized.entry")
 
 EVALUATOR_ENTRIES = frozenset({
     BOUND_ENTRY,
@@ -80,6 +87,7 @@ EVALUATOR_ENTRIES = frozenset({
     CONTINUATION_RESUME,
     RECONSTRUCT_ENTRY,
     REGISTERED_ENTRY,
+    SPECIALIZED_ENTRY,
     PROJECT_INSPECT,
     PROJECT_EQUAL,
     PROJECT_SELECT,
@@ -459,6 +467,73 @@ _PRIVATE_SEMANTIC_AUTHORITY = object()
 _PRIVATE_COMPILER_GENERATION = 1
 
 
+class _SpecializationCache:
+    def __init__(self, max_entries: int) -> None:
+        self.max_entries = max_entries
+        self.deployments = {}
+        self.lock = RLock()
+        self.closed = False
+
+
+_SPECIALIZATION_SCOPE: ContextVar[_SpecializationCache | None] = ContextVar(
+    "constraint_specialization_scope", default=None,
+)
+
+
+@contextmanager
+def specialization_scope(*, max_entries: int = 128):
+    """Opt in to bounded specialization and expose a read-only cache view."""
+    if type(max_entries) is not int or max_entries < 1:
+        raise ValueError("specialization capacity must be a positive integer")
+    cache = _SpecializationCache(max_entries)
+    token = _SPECIALIZATION_SCOPE.set(cache)
+    try:
+        yield MappingProxyType(cache.deployments)
+    finally:
+        with cache.lock:
+            cache.closed = True
+            cache.deployments.clear()
+        _SPECIALIZATION_SCOPE.reset(token)
+
+
+def _run_scoped_specialized(
+    constraint: Constraint,
+    subject: object,
+    budget: int | None,
+    registrations: tuple[tuple[str, str], ...],
+    compiler_generation: int,
+    authority: object,
+) -> Observation | None:
+    cache = _SPECIALIZATION_SCOPE.get()
+    if cache is None:
+        return None
+    if authority is not _PRIVATE_SEMANTIC_AUTHORITY:
+        raise ValueError("incompatible semantic authority")
+    if type(compiler_generation) is not int or compiler_generation < 1:
+        raise ValueError("compiler generation must be positive")
+    subject = canonicalize(_materialize_subject(subject))
+    declaration = canonical_serialize(canonicalize(constraint))
+    key = declaration, registrations, compiler_generation, authority
+    with cache.lock:
+        if cache.closed:
+            raise RuntimeError("specialization scope is closed")
+        prepared = cache.deployments.get(key)
+        if prepared is None:
+            if len(cache.deployments) >= cache.max_entries:
+                raise RuntimeError("specialization cache capacity exceeded")
+            from tests.constraint_functions_specialized_source import entities
+
+            source = load(program(entities(constraint)))
+            executor = RestrictedExecutor()
+            deployment = executor.deploy(source, compiler_generation=compiler_generation)
+            prepared = executor, deployment, SPECIALIZED_ENTRY
+            cache.deployments[key] = prepared
+    executor, deployment, entry = prepared
+    return _observation(executor.run(
+        deployment, entry, subject, budget, registrations,
+    ))
+
+
 @lru_cache(maxsize=None)
 def _generic_ordinary_deployment(
     compiler_generation: int,
@@ -571,12 +646,21 @@ def semantic(case: CandidateInput) -> Observation:
         constraint = _constraint(case.expression)
         _validate_budget(case.budget)
 
-        if case.externals:
-            _validate_registrations(tuple(case.externals))
+        registrations = tuple(case.externals)
+        if registrations:
+            _validate_registrations(registrations)
+        specialized = _run_scoped_specialized(
+            constraint, case.subject, case.budget, registrations,
+            _PRIVATE_COMPILER_GENERATION, _PRIVATE_SEMANTIC_AUTHORITY,
+        )
+        if specialized is not None:
+            return specialized
+
+        if registrations:
             executor, deployment, entry = _private_registered_preparation(
                 constraint,
                 case.budget,
-                tuple(case.externals),
+                registrations,
                 _PRIVATE_COMPILER_GENERATION,
                 _PRIVATE_SEMANTIC_AUTHORITY,
             )

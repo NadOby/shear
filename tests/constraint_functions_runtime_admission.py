@@ -52,15 +52,21 @@ class CandidateAdmissionContext(EvaluationContext):
                 constraint, subject, self.budget, callbacks,
             ).outcome
         else:
-            executor, deployment, entry = (
-                candidate._generic_ordinary_deployment(
+            specialized = candidate._run_scoped_specialized(
+                constraint, subject, self.budget, (),
+                candidate._PRIVATE_COMPILER_GENERATION,
+                candidate._PRIVATE_SEMANTIC_AUTHORITY,
+            )
+            if specialized is not None:
+                verdict = specialized.outcome
+            else:
+                executor, deployment, entry = candidate._generic_ordinary_deployment(
                     candidate._PRIVATE_COMPILER_GENERATION,
                     candidate._PRIVATE_SEMANTIC_AUTHORITY,
                 )
-            )
-            verdict = executor.run(
-                deployment, entry, subject, constraint, self.budget, (),
-            )
+                verdict = executor.run(
+                    deployment, entry, subject, constraint, self.budget, (),
+                )
 
         if type(verdict) is not str or verdict not in candidate._VERDICTS:
             raise TypeError("authenticated evaluator returned invalid verdict")

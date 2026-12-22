@@ -1,0 +1,210 @@
+"""Opt-in integration checks for the GH-123 specialization scope."""
+
+import unittest
+from unittest.mock import patch
+
+from shear import (
+    CellDeclaration, ConstraintResult, EntityID, EvaluationContext, IntRange,
+    IsKind, Relation, RelationConstraintRejected, Role, canonicalize, machine,
+)
+from shear.examples._support import program
+from shear.hosted_bootstrap import AdmissionRejected
+from tests import constraint_functions_complete_candidate as candidate
+from tests.constraint_function_acceptance import CandidateInput
+from tests.constraint_functions_complete_acceptance import (
+    EvaluatorMachineFault, candidate_execution_guard,
+)
+from tests.constraint_functions_specialized_source import ENTRY
+
+
+INT = ("is_kind", "int")
+RANGE = ("int_range", 0, 10)
+PAIR = ("all_of", INT, RANGE)
+
+
+def _semantic(expression=PAIR, subject=5, budget=3, registrations=()):
+    return candidate.semantic(
+        CandidateInput(expression, subject, budget, registrations),
+    ).outcome
+
+
+class SpecializedScopeChecks(unittest.TestCase):
+    def test_normalized_constraint_reuses_deployment(self):
+        with (
+            candidate.specialization_scope() as cache,
+            candidate_execution_guard({ENTRY}) as opened,
+        ):
+            self.assertEqual(_semantic(), "satisfied")
+            self.assertEqual(len(cache), 1)
+            issued = next(iter(cache.values()))
+            self.assertEqual(_semantic(subject=11), "violated")
+            self.assertEqual(_semantic(budget=2), "unknown")
+            self.assertEqual(
+                _semantic(("all_of", RANGE, INT, RANGE)), "satisfied",
+            )
+            self.assertEqual(len(cache), 1)
+            self.assertIs(next(iter(cache.values())), issued)
+            self.assertEqual(len(opened), 4)
+            self.assertEqual(
+                {record[0] for record in opened}, {issued[1].source_state_id},
+            )
+
+    def test_capacity_does_not_evict_or_reissue(self):
+        with candidate.specialization_scope(max_entries=1) as cache:
+            self.assertEqual(_semantic(), "satisfied")
+            issued = next(iter(cache.values()))
+            with self.assertRaisesRegex(RuntimeError, "capacity"):
+                _semantic(INT)
+            self.assertEqual(_semantic(subject=11), "violated")
+            self.assertIs(next(iter(cache.values())), issued)
+
+    def test_typed_keys_survive_membership_compilation(self):
+        shaped = ("__type__", "bytes", "61")
+        both = {b"a": 1, shaped: 2}
+        expression = ("one_of", (both,))
+        with candidate.specialization_scope():
+            self.assertEqual(_semantic(expression, both), "satisfied")
+            self.assertEqual(_semantic(expression, {b"a": 1}), "violated")
+            self.assertEqual(_semantic(expression, {shaped: 2}), "violated")
+
+    def test_registered_authorities_partition_the_cache(self):
+        expression = ("external", "policy")
+        positive = (("policy", "satisfied"),)
+        negative = (("policy", "violated"),)
+        with (
+            candidate.specialization_scope() as cache,
+            candidate_execution_guard({ENTRY}) as opened,
+        ):
+            self.assertEqual(_semantic(expression, registrations=positive), "satisfied")
+            self.assertEqual(_semantic(expression, registrations=negative), "violated")
+            self.assertEqual(_semantic(expression), "unknown")
+            self.assertEqual(
+                _semantic(expression, subject=True, budget=1, registrations=positive),
+                "satisfied",
+            )
+            self.assertEqual(len(cache), 3)
+            self.assertEqual(len({id(record[1]) for record in cache.values()}), 3)
+            self.assertEqual(len(opened), 4)
+
+    def test_malformed_inputs_are_rejected_before_preparation(self):
+        with (
+            candidate.specialization_scope() as cache,
+            candidate_execution_guard({ENTRY}) as opened,
+        ):
+            malformed = (
+                {"expression": ("missing_form",)},
+                {"subject": candidate.KindSample("unsupported")},
+                {"subject": object()},
+                {"budget": True},
+                {"budget": -1},
+                {"registrations": (("policy", "other"),)},
+                {"registrations": (("policy", "satisfied"), ("policy", "violated"))},
+            )
+            for kwargs in malformed:
+                with self.subTest(kwargs=kwargs), self.assertRaises((TypeError, ValueError)):
+                    _semantic(**kwargs)
+            self.assertEqual(len(cache), 0)
+            self.assertEqual(opened, [])
+
+    def test_warm_invocation_uses_machine_result_and_propagates_fault(self):
+        with candidate.specialization_scope() as cache:
+            self.assertEqual(_semantic(), "satisfied")
+            with candidate_execution_guard({ENTRY}, forced="unknown") as opened:
+                self.assertEqual(_semantic(), "unknown")
+            self.assertEqual(len(opened), 1)
+            with (
+                candidate_execution_guard({ENTRY}, fault=True) as opened,
+                self.assertRaises(EvaluatorMachineFault),
+            ):
+                _semantic()
+            self.assertEqual(len(opened), 1)
+            self.assertEqual(len(cache), 1)
+            self.assertEqual(_semantic(), "satisfied")
+
+    def test_warm_invalidation_fails_before_machine_entry(self):
+        with candidate.specialization_scope() as cache:
+            self.assertEqual(_semantic(), "satisfied")
+            executor, deployment, entry = next(iter(cache.values()))
+            self.assertEqual(entry, ENTRY)
+            executor.invalidate(deployment)
+            with patch.object(machine, "run") as vm:
+                with self.assertRaises(AdmissionRejected):
+                    _semantic()
+                vm.assert_not_called()
+            self.assertEqual(len(cache), 1)
+
+    def test_scope_release_restores_generic_route(self):
+        with candidate.specialization_scope() as cache:
+            self.assertEqual(_semantic(), "satisfied")
+            _, issued, _ = next(iter(cache.values()))
+        self.assertEqual(len(cache), 0)
+        with candidate_execution_guard({candidate.REGISTERED_ENTRY}) as opened:
+            self.assertEqual(_semantic(), "satisfied")
+        self.assertTrue(opened)
+        with candidate.specialization_scope() as new_cache:
+            self.assertEqual(len(new_cache), 0)
+            self.assertEqual(_semantic(), "satisfied")
+            _, replacement, _ = next(iter(new_cache.values()))
+            self.assertIsNot(issued, replacement)
+
+    def test_runtime_initial_admission_and_write_rollback(self):
+        cell = EntityID("checked.cell")
+        relation = EntityID("checked.relation")
+        state = program({
+            cell: CellDeclaration(IsKind("int"), 5),
+            relation: Relation(
+                "checked", {"item": cell}, Role("item", IntRange(0, 10)),
+            ),
+        })
+        with (
+            candidate.specialization_scope() as cache,
+            candidate_execution_guard({ENTRY}) as opened,
+        ):
+            runtime = candidate.open_corpus_runtime(state, EvaluationContext())
+            self.assertEqual(runtime.read(cell), 5)
+            self.assertEqual(len(cache), 2)
+            self.assertGreaterEqual(len(opened), 2)
+            active = runtime.active
+            prior_opens = len(opened)
+            with self.assertRaises(RelationConstraintRejected):
+                runtime.write(cell, 11)
+            self.assertIs(runtime.active, active)
+            self.assertEqual(runtime.read(cell), 5)
+            self.assertGreater(len(opened), prior_opens)
+            runtime.write(cell, 7)
+            self.assertEqual(runtime.read(cell), 7)
+            self.assertEqual(len(cache), 2)
+
+    def test_dynamic_callbacks_reenter_continuation_and_keep_canonical_subject(self):
+        subject = {"payload": [1, True]}
+        calls = []
+
+        def observe(value):
+            calls.append(value)
+            return ConstraintResult.SATISFIED
+
+        with (
+            candidate.specialization_scope() as cache,
+            candidate_execution_guard({
+                candidate.CONTINUATION_START, candidate.CONTINUATION_RESUME,
+            }) as opened,
+        ):
+            self.assertEqual(
+                candidate.evaluate_external("dynamic", subject, 0, observe).outcome,
+                "unknown",
+            )
+            self.assertEqual(calls, [])
+            self.assertEqual(
+                candidate.evaluate_external("dynamic", subject, 1, observe).outcome,
+                "satisfied",
+            )
+            self.assertEqual(calls, [canonicalize(subject)])
+            self.assertEqual(
+                {record[1] for record in opened},
+                {candidate.CONTINUATION_START, candidate.CONTINUATION_RESUME},
+            )
+            self.assertEqual(len(cache), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
