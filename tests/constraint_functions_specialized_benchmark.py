@@ -1,0 +1,220 @@
+"""One-process exploratory comparison of declaration-specialized VM evaluation.
+
+Run as a fresh Python process and redirect stdout to retain the JSONL records.
+The default timed VM path uses the test-only fused artifact encoder.
+"""
+
+import argparse
+from contextlib import nullcontext
+from functools import partial
+from hashlib import sha256
+import json
+import os
+import platform
+import sys
+from time import perf_counter_ns
+from unittest.mock import patch
+
+from shear import canonical_serialize, canonicalize
+from shear.examples._support import program
+from shear.hosted_bootstrap import artifacts
+from shear.hosted_bootstrap.restricted import RestrictedExecutor
+from shear.lang import load
+from tests import constraint_functions_comparative_benchmark as b
+from tests import constraint_functions_complete_candidate as candidate
+from tests.constraint_functions_complete_acceptance import candidate_execution_guard
+from tests.constraint_functions_encoding_experiment import _identity, check_encodings
+from tests.constraint_functions_specialization_benchmark import _time_batch
+from tests.constraint_functions_snapshot_experiment import snapshots
+
+BLOCKS = 24
+BATCHES = {"incumbent": 2048, "candidate": 1}
+BOOTSTRAP_REPLICATES = 2000
+SEED = 123
+
+
+def _emit(kind, **fields):
+    print(json.dumps(dict(kind=kind, **fields), sort_keys=True), flush=True)
+
+
+def _incumbent(constraint, subject, context):
+    return constraint.evaluate(subject, context).value
+
+
+def _prepare(cases, entities, entry):
+    deployments = {}
+    prepared = []
+    for case in cases:
+        constraint = candidate._constraint(case["expression"])
+        declaration = canonical_serialize(canonicalize(constraint))
+        declaration_digest = sha256(declaration).hexdigest()
+        if declaration not in deployments:
+            start = perf_counter_ns()
+            executor = RestrictedExecutor()
+            deployment = executor.deploy(load(program(entities(constraint))))
+            preparation_ns = perf_counter_ns() - start
+            deployments[declaration] = executor, deployment
+            _emit(
+                "deployment", workload=case["name"],
+                declaration_digest=declaration_digest,
+                state=deployment.source_state_id.value,
+                artifact_count=len(deployment.artifacts),
+                cold_preparation_ns=preparation_ns,
+            )
+        executor, deployment = deployments[declaration]
+
+        subject = candidate._materialize_subject(case["subject"])
+        budget = case["budget"]
+        registrations = case["externals"]
+        context = b._context(registrations, budget)
+        prepared.append(dict(
+            workload=case["name"], expected=case["expected"],
+            declaration_digest=declaration_digest,
+            input_digest=b._digest((constraint, subject, budget, registrations)),
+            calls={
+                "incumbent": partial(_incumbent, constraint, subject, context),
+                "candidate": partial(
+                    executor.run, deployment, entry, subject, budget, registrations,
+                ),
+            },
+        ))
+    return prepared
+
+
+def _check_candidate(row, entry, verifier):
+    call = row["calls"]["candidate"]
+    executor = call.func.__self__
+    with candidate_execution_guard({entry}) as opened:
+        # Bind inside the guard so the traced RestrictedExecutor.run is used.
+        live_call = partial(executor.run, *call.args)
+        b._checked_call(live_call, row["expected"])
+    if not opened:
+        raise RuntimeError(f"{row['workload']} failed admitted VM witness under {verifier}")
+
+
+def _measure(row):
+    metadata = {key: value for key, value in row.items() if key != "calls"}
+    pairs = []
+    for block in range(BLOCKS):
+        order = tuple(BATCHES)
+        if block % 2:
+            order = order[::-1]
+        pair = dict(process=0, block=block, order=order, **metadata)
+        for path in order:
+            batch = BATCHES[path]
+            wall_ns, cpu_ns = _time_batch(row["calls"][path], batch, row["expected"])
+            pair[path] = dict(
+                batch=batch, wall_ns=wall_ns, cpu_ns=cpu_ns,
+                wall_per_call_ns=wall_ns / batch, cpu_per_call_ns=cpu_ns / batch,
+            )
+        pairs.append(pair)
+        _emit("paired_block", **pair)
+    summary = b._summary(pairs, BOOTSTRAP_REPLICATES, SEED, False)
+    _emit("summary", **metadata, **summary)
+
+
+def _scope_measurement(cases, entry, verifier):
+    rows = []
+    with candidate.specialization_scope() as cache:
+        for case in cases:
+            incumbent, challenger = b._prepare(case)
+            expected = case["expected"]
+            b._checked_call(incumbent, expected)
+            prior = len(cache)
+            with candidate_execution_guard({entry}) as opened:
+                start = perf_counter_ns()
+                b._checked_call(challenger, expected)
+                elapsed = perf_counter_ns() - start
+            if not opened:
+                raise RuntimeError(case["name"])
+            if len(cache) > prior:
+                _, deployment, _ = next(reversed(cache.values()))
+                _emit("deployment", workload=case["name"],
+                      state=deployment.source_state_id.value,
+                      artifact_count=len(deployment.artifacts),
+                      guarded_first_call_ns=elapsed)
+            rows.append(dict(workload=case["name"], expected=expected,
+                             input_digest=case["canonical_input_digest"],
+                             calls=dict(incumbent=incumbent, candidate=challenger)))
+
+        issued = dict(cache)
+        check_encodings(
+            ({"calls": {"vm": partial(executor.run, deployment, entry)}}, "vm")
+            for executor, deployment, entry in cache.values()
+        )
+        for row, case in zip(rows, cases, strict=True):
+            constraint = candidate._constraint(case["expression"])
+            key = (canonical_serialize(canonicalize(constraint)), case["externals"],
+                   candidate._PRIVATE_COMPILER_GENERATION,
+                   candidate._PRIVATE_SEMANTIC_AUTHORITY)
+            _, deployment, _ = issued[key]
+            if verifier == "snapshot":
+                context = snapshots(deployment)
+            elif verifier == "fused":
+                context = patch.object(artifacts, "artifact_id", _identity)
+            else:
+                context = nullcontext()
+            with context:
+                with candidate_execution_guard({entry}) as opened:
+                    b._checked_call(row["calls"]["candidate"], row["expected"])
+                    if not opened or opened[-1][0] != deployment.source_state_id:
+                        raise RuntimeError(row["workload"])
+                _measure(row)
+            if len(cache) != len(issued) or any(
+                cache.get(k) is not v for k, v in issued.items()
+            ):
+                raise RuntimeError("specialized deployments changed during timing")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verifier", choices=("fused", "snapshot", "original"),
+                        default="fused", help="select a scoped verification experiment")
+    parser.add_argument("--scope", action="store_true", help="time the candidate adapter")
+    parser.add_argument("--full", action="store_true", help="use all frozen fixed vectors")
+    parser.add_argument(
+        "--check-only", action="store_true", help="verify all frozen fixed vectors without timing",
+    )
+    args = parser.parse_args(argv)
+    if not args.scope and args.verifier != "fused":
+        parser.error("--verifier requires --scope")
+    if args.scope and args.check_only:
+        parser.error("--scope requires timing")
+    from tests.constraint_functions_specialized_source import ENTRY, entities
+
+    suite = "full" if args.full or args.check_only else "representative"
+    cases = [
+        row for row in b._cases(suite)
+        if row["origin"] == "Task24 frozen fixed vector"
+    ]
+    _emit(
+        "environment", head=b._git_head(), pid=os.getpid(), python=sys.version,
+        platform=platform.platform(), hash_seed=os.getenv("PYTHONHASHSEED"),
+        scope=args.scope, suite=suite, workloads=len(cases), check_only=args.check_only,
+        blocks=0 if args.check_only else BLOCKS, batches=BATCHES,
+        timing_verifier=args.verifier, bootstrap_seed=SEED,
+        timing_method="Preallocate outcomes, time calls and stores, then check every verdict.",
+    )
+    if args.scope:
+        _scope_measurement(cases, ENTRY, args.verifier)
+        _emit("complete", workloads=len(cases), check_only=False)
+        return 0
+    rows = _prepare(cases, entities, ENTRY)
+    for row in rows:
+        b._checked_call(row["calls"]["incumbent"], row["expected"])
+        _check_candidate(row, ENTRY, "original")
+    check_encodings((row, "candidate") for row in rows)
+    with patch.object(artifacts, "artifact_id", _identity):
+        for row in rows:
+            _check_candidate(row, ENTRY, "fused")
+            metadata = {key: value for key, value in row.items() if key != "calls"}
+            _emit("checked", **metadata, verifiers=("original", "fused"))
+        if not args.check_only:
+            for row in rows:
+                _measure(row)
+    _emit("complete", workloads=len(rows), check_only=args.check_only)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
