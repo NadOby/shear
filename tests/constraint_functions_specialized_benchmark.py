@@ -10,7 +10,9 @@ from functools import partial
 from hashlib import sha256
 import json
 import os
+from pathlib import Path
 import platform
+import subprocess
 import sys
 from time import perf_counter_ns
 from unittest.mock import patch
@@ -24,7 +26,7 @@ from tests import constraint_functions_comparative_benchmark as b
 from tests import constraint_functions_complete_candidate as candidate
 from tests.constraint_functions_complete_acceptance import candidate_execution_guard
 from tests.constraint_functions_encoding_experiment import _identity, check_encodings
-from tests.constraint_functions_specialization_benchmark import _time_batch
+from tests.constraint_functions_specialization_benchmark import _calibrate, _time_batch
 from tests.constraint_functions_snapshot_experiment import snapshots
 
 BLOCKS = 24
@@ -92,16 +94,27 @@ def _check_candidate(row, entry, verifier):
         raise RuntimeError(f"{row['workload']} failed admitted VM witness under {verifier}")
 
 
-def _measure(row):
+def _measure(row, worker=None):
     metadata = {key: value for key, value in row.items() if key != "calls"}
     pairs = []
-    for block in range(BLOCKS):
-        order = tuple(BATCHES)
-        if block % 2:
+    batches = BATCHES
+    blocks = BLOCKS
+    if worker is not None:
+        blocks = 40
+        batches = {}
+        for path, call in row["calls"].items():
+            for _ in range(30):
+                b._checked_call(call, row["expected"])
+            batches[path], elapsed = _calibrate(call, row["expected"])
+            _emit("calibration", process=worker, workload=row["workload"],
+                  path=path, elapsed_ns=elapsed, batch=batches[path])
+    for block in range(blocks):
+        order = tuple(batches)
+        if (block + (worker or 0)) % 2:
             order = order[::-1]
-        pair = dict(process=0, block=block, order=order, **metadata)
+        pair = dict(process=worker or 0, block=block, order=order, **metadata)
         for path in order:
-            batch = BATCHES[path]
+            batch = batches[path]
             wall_ns, cpu_ns = _time_batch(row["calls"][path], batch, row["expected"])
             pair[path] = dict(
                 batch=batch, wall_ns=wall_ns, cpu_ns=cpu_ns,
@@ -109,11 +122,13 @@ def _measure(row):
             )
         pairs.append(pair)
         _emit("paired_block", **pair)
+    if worker is not None:
+        return
     summary = b._summary(pairs, BOOTSTRAP_REPLICATES, SEED, False)
     _emit("summary", **metadata, **summary)
 
 
-def _scope_measurement(cases, entry, verifier):
+def _scope_measurement(cases, entry, verifier, worker=None):
     rows = []
     with candidate.specialization_scope() as cache:
         for case in cases:
@@ -159,11 +174,40 @@ def _scope_measurement(cases, entry, verifier):
                     b._checked_call(row["calls"]["candidate"], row["expected"])
                     if not opened or opened[-1][0] != deployment.source_state_id:
                         raise RuntimeError(row["workload"])
-                _measure(row)
+                _measure(row, worker)
             if len(cache) != len(issued) or any(
                 cache.get(k) is not v for k, v in issued.items()
             ):
                 raise RuntimeError("specialized deployments changed during timing")
+
+
+def _repeat(destination, verifier):
+    destination.mkdir(parents=True)
+    head = b._git_head()
+    groups = {name: [] for name in b.REPRESENTATIVE}
+    for worker in range(3):
+        path = destination / f"worker-{worker}.jsonl"
+        with path.open("x", encoding="utf-8") as sink:
+            subprocess.run(
+                [sys.executable, "-m", "tests.constraint_functions_specialized_benchmark",
+                 "--scope", "--verifier", verifier, "--worker", str(worker)],
+                stdout=sink, check=True, env={**os.environ, "PYTHONHASHSEED": "0"},
+            )
+        records = [json.loads(line) for line in path.read_text().splitlines()]
+        if (records[0]["head"] != head or records[-1]["kind"] != "complete"
+                or records[0]["timing_verifier"] != verifier):
+            raise RuntimeError("inconsistent worker evidence")
+        for record in records:
+            if record["kind"] == "paired_block":
+                groups[record["workload"]].append(record)
+    summaries = {}
+    for name, pairs in groups.items():
+        if ([(r["process"], r["block"]) for r in pairs]
+                != [(w, i) for w in range(3) for i in range(40)]
+                or len({(r["input_digest"], r["expected"]) for r in pairs}) != 1):
+            raise RuntimeError(name)
+        summaries[name] = b._summary(pairs, BOOTSTRAP_REPLICATES, SEED, False)
+    (destination / "summary.json").write_text(json.dumps(summaries, indent=2) + "\n")
 
 
 def main(argv=None):
@@ -175,7 +219,15 @@ def main(argv=None):
     parser.add_argument(
         "--check-only", action="store_true", help="verify all frozen fixed vectors without timing",
     )
+    parser.add_argument("--repeat", type=Path, help="three calibrated representative workers")
+    parser.add_argument("--worker", type=int, choices=range(3), help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.repeat or args.worker is not None:
+        if not args.scope or args.check_only or args.full:
+            parser.error("calibrated runs require --scope on the representative suite")
+        if args.repeat:
+            _repeat(args.repeat, args.verifier)
+            return 0
     if not args.scope and args.verifier != "fused":
         parser.error("--verifier requires --scope")
     if args.scope and args.check_only:
@@ -191,12 +243,13 @@ def main(argv=None):
         "environment", head=b._git_head(), pid=os.getpid(), python=sys.version,
         platform=platform.platform(), hash_seed=os.getenv("PYTHONHASHSEED"),
         scope=args.scope, suite=suite, workloads=len(cases), check_only=args.check_only,
-        blocks=0 if args.check_only else BLOCKS, batches=BATCHES,
+        blocks=40 if args.worker is not None else (0 if args.check_only else BLOCKS),
+        batches=BATCHES if args.worker is None else "calibrated", worker=args.worker,
         timing_verifier=args.verifier, bootstrap_seed=SEED,
         timing_method="Preallocate outcomes, time calls and stores, then check every verdict.",
     )
     if args.scope:
-        _scope_measurement(cases, ENTRY, args.verifier)
+        _scope_measurement(cases, ENTRY, args.verifier, args.worker)
         _emit("complete", workloads=len(cases), check_only=False)
         return 0
     rows = _prepare(cases, entities, ENTRY)
@@ -211,7 +264,7 @@ def main(argv=None):
             _emit("checked", **metadata, verifiers=("original", "fused"))
         if not args.check_only:
             for row in rows:
-                _measure(row)
+                _measure(row, worker)
     _emit("complete", workloads=len(rows), check_only=args.check_only)
     return 0
 
