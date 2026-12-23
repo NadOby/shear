@@ -126,3 +126,23 @@ IntRange leaves. Each input uses subject 5 and an unbounded budget.
 ```sh
 python3 -m tests.constraint_functions_specialized_benchmark --scope --verifier native --scaling --repeat /tmp/gh123-scaling
 ```
+
+### Exploratory scaling results at `09f6cfc`
+
+Three fresh processes collected 40 alternating paired blocks each per
+graph. Ratios compare the candidate to the public incumbent. Brackets
+show stratified 95% bootstrap intervals (2,000 replicates, seed 123).
+Local tests ran concurrently, so these results cannot establish isolated
+performance or qualify the candidate.
+
+| Nodes | Admitted artifacts | Warm median × | Warm p95 × |
+| ---: | ---: | ---: | ---: |
+| 8 | 202 | 508.2 [477.7–532.7] | 523.1 [334.0–677.7] |
+| 64 | 1,798 | 605.0 [560.3–686.6] | 456.1 [326.0–771.9] |
+| 256 | 7,270 | 547.1 [521.7–575.7] | 446.9 [313.9–543.7] |
+
+All six point estimates were below 1,000×. Preparation remains costly.
+A separate single 256-node first call took 91 seconds including deployment.
+The worker logs include guarded first calls, which include instrumentation
+and cannot substitute for separate cold-stage measurements. Local raw
+records are in `/tmp/gh123-scale-09f6cfc/`.
