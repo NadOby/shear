@@ -146,3 +146,22 @@ A separate single 256-node first call took 91 seconds including deployment.
 The worker logs include guarded first calls, which include instrumentation
 and cannot substitute for separate cold-stage measurements. Local raw
 records are in `/tmp/gh123-scale-09f6cfc/`.
+
+### Cold ownership diagnostic at `571a064`
+
+Each graph ran once per revision in a fresh Python process with hash
+seed 0. Timings cover the first scoped candidate call including source,
+deployment, proof issuance and execution. They exclude interpreter
+startup. These single observations under variable load are exploratory.
+
+| Nodes | First call before (fbfbeb5) | First call with index |
+| ---: | ---: | ---: |
+| 8 | 1.57 s | 1.60 s |
+| 64 | 5.41 s | 4.80 s |
+| 256 | 52.03 s | 16.76 s |
+
+A separate instrumented 256-node run counted 38,246 direct owner queries
+in both revisions. Cumulative lookup time fell from 36.56 s to 0.26 s.
+State now retains the validated parent dictionary, costing one entry per
+owned entity. The 7,270 production and admission calls remain. Full cold
+qualification still requires repeated observations and memory accounting.
