@@ -11,6 +11,28 @@ from shear import (
 
 
 class OwnershipTests(unittest.TestCase):
+    def test_parent_index_tracks_each_immutable_state(self) -> None:
+        from shear.ownership import normalize_ownership, owner_of
+
+        a, b, c = map(EntityID, ("a", "b", "c"))
+        values = {entity: Value.create(entity, 0) for entity in (a, b, c)}
+        edges = {a: [b, b], b: [c]}
+        first = State.create(values, edges)
+        edges.clear()
+        second = State.create(values, {c: (b,)})
+        self.assertEqual(first.owner_of(c), b)
+        self.assertEqual(first.owner_of(b), a)
+        self.assertEqual(second.owner_of(b), c)
+        self.assertIsNone(second.owner_of(c))
+        for state in (first, second):
+            self.assertEqual(normalize_ownership(state.ownership), state.ownership)
+            for entity in values:
+                self.assertEqual(state.owner_of(entity), owner_of(state.ownership, entity))
+            with self.assertRaises(KeyError):
+                state.owner_of(EntityID("missing"))
+            with self.assertRaises(TypeError):
+                state._parents[b] = b
+
     def test_ownership_has_single_owner(self) -> None:
         root = EntityID("root")
         left = EntityID("left")

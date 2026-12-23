@@ -26,6 +26,13 @@ def normalize_ownership(
     the same ownership relation and therefore have the same canonical form.
     """
 
+    return _ownership_indexes(ownership)[0]
+
+
+def _ownership_indexes(
+    ownership: OwnershipMap,
+) -> tuple[dict[EntityID, tuple[EntityID, ...]], dict[EntityID, EntityID]]:
+    """Build both directions of the same validated ownership forest."""
     normalized = {
         owner: tuple(sorted(set(children)))
         for owner, children in ownership.items()
@@ -82,7 +89,7 @@ def normalize_ownership(
         for visited in path:
             status[visited] = 2
 
-    return normalized
+    return normalized, parents
 
 
 def owner_of(

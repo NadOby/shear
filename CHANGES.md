@@ -2079,3 +2079,4 @@ negative and inconclusive experiments.
 - Added optional exact artifact snapshots with verification at admission, deployment checks and node openings. Unsupported shapes retain full verification.
 - Recorded representative warm results and remaining qualification limits in the [specialization report](docs/experimental/GH-123-AUTOMATIC-SPECIALIZATION.md).
 - Split long flat conjunctions and disjunctions of determinate leaves into linked functions with absolute budget positions. Added exact-node scaling workloads to the scoped benchmark.
+- Retain the immutable child-to-owner index built during state validation. Direct owner lookups now use the index without changing canonical state content.
