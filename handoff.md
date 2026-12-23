@@ -11,3 +11,5 @@ The original-verifier experiment at `2c49b61` exceeded both 1,000× ceilings on 
 Authority and integration plan: [GH-123 execution proof authority](docs/experimental/GH-123-EXECUTION-PROOF-AUTHORITY.md) and [GH-123 execution proof integration plan](docs/experimental/GH-123-EXECUTION-PROOF-INTEGRATION-PLAN.md).
 
 The shared evaluator diagnostic in the [indexed lookup results](docs/experimental/GH-123-CONSTRAINT-SPECIALIZATION.md#shared-evaluator-with-indexed-lookups) passed 104 fixed vectors and five mutation/recovery checks. Thirteen of 15 adapter medians exceeded 1,000×. Both the full live scan and per-node checks remain material. Keep test-only patches out of production pending authority review and qualification.
+
+The [native specialization run](docs/experimental/GH-123-AUTOMATIC-SPECIALIZATION.md) at `5df55bb` completed 1,800 pairs. All 15 representative workloads met the median and p95 point thresholds. One p95 interval crossed 1,000×. The shared evaluator is still the default. Complete full qualification before any acceptance decision.

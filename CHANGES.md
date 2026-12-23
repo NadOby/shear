@@ -2070,3 +2070,11 @@ negative and inconclusive experiments.
 - Reject sampled, skipped or post-merge evidence as insufficient.
 - Ordinary PR testing is unchanged. No new mutation infrastructure,
   production semantics, tests or golden records were added.
+
+## 2026-12-23
+
+### Scoped constraint specialization (GH-123)
+
+- Added an opt-in candidate that compiles canonical declarations into ordinary SHEAR functions and reuses admitted code across subjects and budgets.
+- Added optional exact artifact snapshots with verification at admission, deployment checks and node openings. Unsupported shapes retain full verification.
+- Recorded representative warm results and remaining qualification limits in the [specialization report](docs/experimental/GH-123-AUTOMATIC-SPECIALIZATION.md).

@@ -65,3 +65,46 @@ The repeat command requires a new output directory. It records per-worker
 metadata, input digests, calibration, order, invocation counts, CPU and wall
 times, ratios and uncertainty. Local evidence is in
 `/tmp/gh123-1829491-snapshot` and `/tmp/gh123-c77feb9-*.jsonl`.
+
+## Integrated admission snapshots
+
+Revision `5df55bb` enables exact artifact snapshots within the optional
+specialization scope. Default restricted executors keep full verification.
+Capture binds the producer-authenticated ID and original chunk. Publication
+rechecks the backing tables. Each invocation checks all current artifact
+bindings and each node opening checks the current artifact. Supported shapes
+retain field identities and nested identifier types and payloads. Unsupported
+shapes use the original verifier. Each worker captured 862 of 863 artifacts.
+
+The native run uses the same calibrated protocol without patching verification.
+All 1,800 paired blocks completed. Ratios below show point estimates and
+95% intervals rounded to one decimal place.
+
+| Workload | Median × | P95 × |
+| --- | ---: | ---: |
+| int_kind | 195.5 [188.4–201.3] | 218.3 [180.8–238.7] |
+| range_outside | 275.3 [258.6–290.4] | 244.6 [184.3–284.1] |
+| length_codepoints | 510.6 [481.1–531.3] | 486.2 [411.3–571.7] |
+| one_of_present | 526.6 [515.9–538.7] | 498.7 [457.5–580.5] |
+| role_present | 263.8 [256.5–277.8] | 235.6 [212.8–285.8] |
+| external_absent | 350.3 [336.2–367.3] | 357.7 [313.6–394.5] |
+| external_satisfied | 287.7 [280.6–301.0] | 319.4 [275.3–365.0] |
+| not_two | 640.1 [618.1–681.8] | 655.5 [595.7–751.0] |
+| pair_three | 282.4 [272.2–297.8] | 247.3 [205.9–344.2] |
+| pair_two | 272.7 [257.8–284.9] | 242.4 [230.2–322.8] |
+| empty_and_one | 146.2 [136.4–153.1] | 150.6 [98.7–162.8] |
+| empty_or_one | 145.1 [139.6–151.1] | 152.9 [129.8–175.6] |
+| deduplicated_and | 237.8 [229.9–246.4] | 235.7 [221.1–282.1] |
+| and_short_circuit_first | 721.1 [689.7–765.6] | 798.7 [531.1–1005.2] |
+| or_late_satisfaction_exhausted | 950.5 [900.0–991.2] | 851.7 [735.0–1000.5] |
+
+All point estimates met the initial ceilings. The p95 interval for
+`or_late_satisfaction_exhausted` crosses 1,000×. This remains a representative
+warm diagnostic. Cold and retained costs, runtime and callback workloads,
+8/64/256 scaling, mechanism accounting and terminal acceptance remain open.
+
+```sh
+python3 -m tests.constraint_functions_specialized_benchmark --scope --verifier native --repeat /tmp/gh123-native-rerun
+```
+
+Local evidence is in `/tmp/gh123-5df55bb-native`.
