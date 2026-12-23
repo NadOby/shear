@@ -49,6 +49,17 @@ class SpecializedScopeChecks(unittest.TestCase):
                 {record[0] for record in opened}, {issued[1].source_state_id},
             )
 
+    def test_warm_generation_requires_exact_positive_integer(self):
+        with candidate.specialization_scope() as cache:
+            self.assertEqual(_semantic(INT), "satisfied")
+            for generation in (True, 1.0, 0, -1):
+                with self.subTest(generation=generation), self.assertRaises(ValueError):
+                    candidate._run_scoped_specialized(
+                        IsKind("int"), 5, 3, (), generation,
+                        candidate._PRIVATE_SEMANTIC_AUTHORITY,
+                    )
+            self.assertEqual(len(cache), 1)
+
     def test_capacity_does_not_evict_or_reissue(self):
         with candidate.specialization_scope(max_entries=1) as cache:
             self.assertEqual(_semantic(), "satisfied")

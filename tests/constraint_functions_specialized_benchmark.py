@@ -130,7 +130,9 @@ def _measure(row, worker=None):
 
 def _scope_measurement(cases, entry, verifier, worker=None):
     rows = []
-    with candidate.specialization_scope() as cache:
+    with candidate.specialization_scope(
+        exact_artifact_snapshots=verifier == "native",
+    ) as cache:
         for case in cases:
             incumbent, challenger = b._prepare(case)
             expected = case["expected"]
@@ -143,10 +145,14 @@ def _scope_measurement(cases, entry, verifier, worker=None):
             if not opened:
                 raise RuntimeError(case["name"])
             if len(cache) > prior:
-                _, deployment, _ = next(reversed(cache.values()))
+                executor, deployment, _ = next(reversed(cache.values()))
+                native = executor._issued[deployment].snapshots
+                if (native is not None) != (verifier == "native"):
+                    raise RuntimeError("unexpected verifier selected")
                 _emit("deployment", workload=case["name"],
                       state=deployment.source_state_id.value,
                       artifact_count=len(deployment.artifacts),
+                      native_snapshots=len(native or ()),
                       guarded_first_call_ns=elapsed)
             rows.append(dict(workload=case["name"], expected=expected,
                              input_digest=case["canonical_input_digest"],
@@ -212,7 +218,7 @@ def _repeat(destination, verifier):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verifier", choices=("fused", "snapshot", "original"),
+    parser.add_argument("--verifier", choices=("fused", "snapshot", "original", "native"),
                         default="fused", help="select a scoped verification experiment")
     parser.add_argument("--scope", action="store_true", help="time the candidate adapter")
     parser.add_argument("--full", action="store_true", help="use all frozen fixed vectors")
@@ -264,7 +270,7 @@ def main(argv=None):
             _emit("checked", **metadata, verifiers=("original", "fused"))
         if not args.check_only:
             for row in rows:
-                _measure(row, worker)
+                _measure(row)
     _emit("complete", workloads=len(rows), check_only=args.check_only)
     return 0
 

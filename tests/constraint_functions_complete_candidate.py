@@ -468,8 +468,9 @@ _PRIVATE_COMPILER_GENERATION = 1
 
 
 class _SpecializationCache:
-    def __init__(self, max_entries: int) -> None:
+    def __init__(self, max_entries: int, exact_artifact_snapshots: bool) -> None:
         self.max_entries = max_entries
+        self.exact_artifact_snapshots = exact_artifact_snapshots
         self.deployments = {}
         self.lock = RLock()
         self.closed = False
@@ -481,11 +482,15 @@ _SPECIALIZATION_SCOPE: ContextVar[_SpecializationCache | None] = ContextVar(
 
 
 @contextmanager
-def specialization_scope(*, max_entries: int = 128):
+def specialization_scope(
+    *, max_entries: int = 128, exact_artifact_snapshots: bool = True,
+):
     """Opt in to bounded specialization and expose a read-only cache view."""
     if type(max_entries) is not int or max_entries < 1:
         raise ValueError("specialization capacity must be a positive integer")
-    cache = _SpecializationCache(max_entries)
+    if type(exact_artifact_snapshots) is not bool:
+        raise TypeError("exact_artifact_snapshots must be a bool")
+    cache = _SpecializationCache(max_entries, exact_artifact_snapshots)
     token = _SPECIALIZATION_SCOPE.set(cache)
     try:
         yield MappingProxyType(cache.deployments)
@@ -524,7 +529,9 @@ def _run_scoped_specialized(
             from tests.constraint_functions_specialized_source import entities
 
             source = load(program(entities(constraint)))
-            executor = RestrictedExecutor()
+            executor = RestrictedExecutor(
+                exact_artifact_snapshots=cache.exact_artifact_snapshots,
+            )
             deployment = executor.deploy(source, compiler_generation=compiler_generation)
             prepared = executor, deployment, SPECIALIZED_ENTRY
             cache.deployments[key] = prepared

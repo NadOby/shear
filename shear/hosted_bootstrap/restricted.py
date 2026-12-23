@@ -55,6 +55,80 @@ class RestrictedDeployment:
     _owner: object = field(repr=False)
 
 
+def _identifier_payload(identifier: EntityID | StateID | VersionID) -> str:
+    payload = getattr(identifier, "value", None)
+    if type(payload) is not str:
+        raise AdmissionRejected("restricted artifact identifier is malformed")
+    return payload
+
+
+def _check_artifact_key(key: tuple[EntityID, VersionID]) -> None:
+    _identifier_payload(key[0])
+    _identifier_payload(key[1])
+
+
+def _capture_identifiers(
+    value: object,
+    identifiers: list[tuple[EntityID | StateID | VersionID, type, str]],
+) -> bool:
+    kind = type(value)
+    if kind is tuple:
+        return all(_capture_identifiers(item, identifiers) for item in value)
+    if kind is EntityID or kind is StateID or kind is VersionID:
+        identifiers.append((value, kind, _identifier_payload(value)))
+        return True
+    return value is None or kind is str or kind is int or kind is bool or kind is bytes
+
+
+@dataclass(frozen=True, slots=True)
+class _ArtifactSnapshot:
+    artifact: Artifact
+    fields: tuple[object, ...]
+    identifiers: tuple[tuple[EntityID | StateID | VersionID, type, str], ...]
+
+    @classmethod
+    def capture(cls, artifact: Artifact) -> _ArtifactSnapshot | None:
+        if type(artifact) is not Artifact:
+            return None
+        fields = (
+            artifact.domain, artifact.state_id, artifact.entity,
+            artifact.version, artifact.owner, artifact.chunk,
+            artifact.generation, artifact.produced_by, artifact.artifact_id,
+            artifact.reused_from,
+        )
+        identifiers = []
+        if not _capture_identifiers(fields, identifiers):
+            return None
+        snapshot = cls(artifact, fields, tuple(identifiers))
+        # Verify the authentic bytes before publishing the identity evidence.
+        artifact.verify()
+        snapshot.verify(artifact)
+        return snapshot
+
+    def verify(self, artifact: Artifact) -> None:
+        fields = self.fields
+        try:
+            if (
+                artifact is not self.artifact or type(artifact) is not Artifact
+                or artifact.domain is not fields[0]
+                or artifact.state_id is not fields[1]
+                or artifact.entity is not fields[2]
+                or artifact.version is not fields[3]
+                or artifact.owner is not fields[4]
+                or artifact.chunk is not fields[5]
+                or artifact.generation is not fields[6]
+                or artifact.produced_by is not fields[7]
+                or artifact.artifact_id is not fields[8]
+                or artifact.reused_from is not fields[9]
+            ):
+                raise AdmissionRejected("restricted artifact field changed")
+            for identifier, kind, payload in self.identifiers:
+                if type(identifier) is not kind or identifier.value is not payload:
+                    raise AdmissionRejected("restricted artifact identifier changed")
+        except AttributeError as exc:
+            raise AdmissionRejected("restricted artifact field missing") from exc
+
+
 @dataclass(frozen=True)
 class _Admission:
     """Independent bindings retained from genuine production and admission."""
@@ -67,6 +141,42 @@ class _Admission:
     runtime: Runtime
     generation: ArtifactSet
     bindings: Mapping[tuple[EntityID, VersionID], tuple[str, tuple]]
+    snapshots: Mapping[int, _ArtifactSnapshot] | None
+
+    def verify_live(self, artifact: Artifact) -> None:
+        snapshot = None if self.snapshots is None else self.snapshots.get(id(artifact))
+        if snapshot is None:
+            try:
+                artifact.verify()
+            except (TypeError, AttributeError) as exc:
+                if self.snapshots is None:
+                    raise
+                raise AdmissionRejected("restricted artifact is malformed") from exc
+        else:
+            snapshot.verify(artifact)
+
+    def check_bindings(self, *, publishing: bool = False) -> None:
+        current = self.store.artifacts()
+        chunks = self.store.chunks() if publishing else None
+        if len(current) != len(self.artifacts) or (
+            chunks is not None and len(chunks) != len(self.artifacts)
+        ):
+            raise AdmissionRejected("restricted artifact set changed")
+
+        for key, artifact in self.artifacts.items():
+            if self.snapshots is not None:
+                _check_artifact_key(key)
+            binding = self.bindings.get(key)
+            if (
+                binding is None
+                or current.get(key) is not artifact
+                or getattr(artifact, "artifact_id", None) != binding[0]
+                or (publishing and artifact.artifact_id is not binding[0])
+                or getattr(artifact, "chunk", None) is not binding[1]
+                or (chunks is not None and chunks.get(key) is not binding[1])
+            ):
+                raise AdmissionRejected("restricted admitted artifact was replaced")
+            self.verify_live(artifact)
 
 
 @dataclass
@@ -133,12 +243,18 @@ class _PinnedResolver:
         return proof, admission
 
     def for_definition(self, version: Version, entity: EntityID) -> _Definition:
-        proof, _ = self._live(version)
+        proof, admission = self._live(version)
+        if admission.snapshots is not None:
+            _identifier_payload(entity)
         definition = proof.definitions.get(entity)
         if definition is None:
             raise AdmissionRejected("function has no authenticated definition")
         root = definition.body
+        if admission.snapshots is not None:
+            _identifier_payload(root)
         key = (root, version.state.values[root].version_id)
+        if admission.snapshots is not None:
+            _check_artifact_key(key)
         if key not in proof.permitted or proof.artifacts[key].owner != entity:
             raise AdmissionRejected("function outside restricted call graph")
         return definition
@@ -148,29 +264,36 @@ class _PinnedResolver:
     ) -> tuple:
         proof, admission = self._live(version)
         deployment = self._deployment
+        if admission.snapshots is not None:
+            _identifier_payload(entity)
+            _identifier_payload(owner)
         value = version.state.values.get(entity)
         if value is None:
             raise AdmissionRejected("restricted code node is absent")
 
         key = (entity, value.version_id)
+        if admission.snapshots is not None:
+            _check_artifact_key(key)
         if key not in proof.permitted:
             raise AdmissionRejected("restricted call graph was not preflighted")
 
         expected = proof.artifacts.get(key)
-        if expected is None or expected.owner != owner:
+        if expected is None or getattr(expected, "owner", None) != owner:
             raise AdmissionRejected("restricted artifact owner mismatch")
 
         actual = deployment._artifact_set.get(*key)
+        binding = admission.bindings.get(key)
         if (
-            actual is not expected
-            or actual.chunk is not proof.chunks[key]
-            or actual.artifact_id != admission.bindings[key][0]
+            binding is None
+            or actual is not expected
+            or getattr(actual, "chunk", None) is not proof.chunks[key]
+            or getattr(actual, "artifact_id", None) != binding[0]
         ):
             raise AdmissionRejected("restricted artifact admission was replaced")
 
         # Admission and preflight validated structure against source. Verify
         # the same admitted bytes without reopening mutable decoded memos.
-        actual.verify()
+        admission.verify_live(actual)
         if any(
             not _permit_instruction(i[0], proof.policy)
             for i in actual.chunk
@@ -186,7 +309,8 @@ class _PinnedResolver:
 class RestrictedExecutor:
     """Prepare, authenticate and execute restricted hosted functions."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, exact_artifact_snapshots: bool = False) -> None:
+        self._exact_artifact_snapshots = exact_artifact_snapshots
         self._identity = object()
         self._trace = Trace()
         self._proof_lock = RLock()
@@ -240,6 +364,8 @@ class RestrictedExecutor:
         state: State,
         target: HostedTarget,
         generation: int,
+        *,
+        bindings: dict[tuple[EntityID, VersionID], tuple[str, tuple]] | None = None,
     ) -> Mapping[tuple[EntityID, VersionID], Artifact]:
         """Require matching genuine compiler-production and host admission."""
         produced = set()
@@ -253,12 +379,21 @@ class RestrictedExecutor:
 
             identity = (event.entity, event.version, event.artifact_id)
             if event.kind == PRODUCE and event.route == SHEAR_COMPILER:
+                if bindings is not None:
+                    _identifier_payload(event.entity)
+                    _identifier_payload(event.version)
                 produced.add(identity)
             if event.kind == ADMIT and event.route == HOST_ADMISSION:
+                if bindings is not None:
+                    _identifier_payload(event.entity)
+                    _identifier_payload(event.version)
                 admitted.add(identity)
 
-        artifacts = dict(target.admitted(target.runtime.active))
-        for (node, version), artifact in artifacts.items():
+        artifacts = {}
+        for key, artifact in target.admitted(target.runtime.active).items():
+            node, version = key
+            if bindings is not None:
+                _check_artifact_key(key)
             if (
                 artifact.domain != TARGET
                 or artifact.state_id != state.id
@@ -275,20 +410,30 @@ class RestrictedExecutor:
                     "restricted artifact node version changed"
                 )
 
-            identity = (node, version, artifact.artifact_id)
+            artifact_id, chunk = artifact.artifact_id, artifact.chunk
+            if bindings is not None and type(artifact_id) is not str:
+                raise AdmissionRejected("restricted artifact ID is malformed")
+            identity = (node, version, artifact_id)
             if identity not in produced or identity not in admitted:
                 raise AdmissionRejected(
                     "artifact lacks producer/admission evidence"
                 )
 
             artifact.verify()
-            validate_chunk(state, node, artifact.owner, artifact.chunk)
+            validate_chunk(state, node, artifact.owner, chunk)
             if state.owner_of(node) != artifact.owner:
                 raise AdmissionRejected("restricted artifact owner differs")
             if artifact.reused_from is not None:
                 raise AdmissionRejected(
                     "deployment cannot invent a reuse parent"
                 )
+
+            if bindings is not None:
+                _check_artifact_key(key)
+                if artifact.artifact_id is not artifact_id or artifact.chunk is not chunk:
+                    raise AdmissionRejected("restricted artifact changed during authentication")
+                bindings[key] = artifact_id, chunk
+            artifacts[key] = artifact
 
         return MappingProxyType(artifacts)
 
@@ -314,9 +459,33 @@ class RestrictedExecutor:
 
         try:
             target.prepare()
-            authenticated = self._authenticate(
-                session, source, target, compiler_generation,
-            )
+            bindings = {}
+            snapshots = None
+            if self._exact_artifact_snapshots:
+                authenticated = self._authenticate(
+                    session, source, target, compiler_generation, bindings=bindings,
+                )
+                captured = {}
+                for key, artifact in authenticated.items():
+                    _check_artifact_key(key)
+                    binding = bindings.get(key)
+                    if binding is None:
+                        raise AdmissionRejected("restricted binding missing before capture")
+                    artifact_id, chunk = binding
+                    if artifact.artifact_id is not artifact_id or artifact.chunk is not chunk:
+                        raise AdmissionRejected("restricted artifact changed before capture")
+                    snapshot = _ArtifactSnapshot.capture(artifact)
+                    if snapshot is not None:
+                        captured[id(artifact)] = snapshot
+                snapshots = MappingProxyType(captured)
+            else:
+                authenticated = self._authenticate(
+                    session, source, target, compiler_generation,
+                )
+                bindings = {
+                    key: (artifact.artifact_id, artifact.chunk)
+                    for key, artifact in authenticated.items()
+                }
             version = target.runtime.active
             deployment = RestrictedDeployment(
                 source.id, compiler_generation, authenticated, session,
@@ -324,14 +493,14 @@ class RestrictedExecutor:
             )
 
             with self._proof_lock:
-                self._issued[deployment] = _Admission(
+                issued = _Admission(
                     session, target, target._artifacts, authenticated,
                     version, runtime, session._chain._sets[compiler_generation],
-                    MappingProxyType({
-                        key: (artifact.artifact_id, artifact.chunk)
-                        for key, artifact in authenticated.items()
-                    }),
+                    MappingProxyType(bindings), snapshots,
                 )
+                if snapshots is not None:
+                    issued.check_bindings(publishing=True)
+                self._issued[deployment] = issued
 
             for event in session.trace():
                 self._trace._events.append(event)
@@ -371,6 +540,10 @@ class RestrictedExecutor:
                 "restricted deployment bindings were altered"
             )
 
+        if issued.snapshots is not None:
+            _identifier_payload(deployment.source_state_id)
+            _identifier_payload(target.state.id)
+            _identifier_payload(version.state.id)
         if deployment.source_state_id != target.state.id:
             raise AdmissionRejected("restricted source identity changed")
         if deployment.compiler_generation != target.compiler_generation:
@@ -393,6 +566,9 @@ class RestrictedExecutor:
 
     def _check_deployment(self, deployment: RestrictedDeployment) -> None:
         issued = self._check_lifetime(deployment)
+        if issued.snapshots is not None:
+            issued.check_bindings()
+            return
         authenticated = deployment.artifacts
         current = deployment._artifact_set.artifacts()
         if len(current) != len(authenticated):
