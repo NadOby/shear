@@ -226,3 +226,24 @@ Ownership determines lifetime authority.
 References determine access.
 
 Neither relation should silently become the other.
+
+## 15. Implementation options for future development
+
+The reference model retains each validated state's child-to-parent index.
+Direct parent queries take expected constant time and the index retains
+one entry per owned entity. Cycle detection walks parent chains iteratively
+and marks completed paths. The index is derived data outside state identity.
+
+Measure query frequency, transition cost and retained memory before adding
+another structure.
+
+| Workload | Option | Tradeoff |
+| --- | --- | --- |
+| Frequent ancestor checks on a fixed forest | Euler tour entry and exit times | Constant-time ancestry checks after a linear traversal. Recompute affected intervals after edits. |
+| Many live versions with small edits | Persistent maps with structural sharing | Can reduce copying if validation and state hashing also scale. Measure memory after old versions retire. |
+| Incremental edge insertion | Disjoint-set union | Detects connectivity efficiently. Still enforce unique parents and store direct ownership. Ordinary union–find cannot undo cuts. |
+| Frequent subtree moves and cuts | Link-cut trees | Logarithmic amortized updates and queries. Preserving immutable versions adds complexity. |
+
+For any experiment, compare against direct forest traversal. Exercise deep
+chains, wide trees, cycle rejection, multiple parents and unchanged prior
+versions. Preserve canonical identity and lifetime rules.
