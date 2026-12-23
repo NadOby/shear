@@ -187,16 +187,24 @@ def _scope_measurement(cases, entry, verifier, worker=None):
                 raise RuntimeError("specialized deployments changed during timing")
 
 
-def _repeat(destination, verifier):
+def _scaling_cases():
+    from tests.constraint_functions_size_experiment import _cases
+
+    return [row for row in _cases("representative-scaling") if "constraint_nodes" in row]
+
+
+def _repeat(destination, verifier, scaling):
     destination.mkdir(parents=True)
     head = b._git_head()
-    groups = {name: [] for name in b.REPRESENTATIVE}
+    names = [row["name"] for row in _scaling_cases()] if scaling else b.REPRESENTATIVE
+    groups = {name: [] for name in names}
     for worker in range(3):
         path = destination / f"worker-{worker}.jsonl"
         with path.open("x", encoding="utf-8") as sink:
             subprocess.run(
                 [sys.executable, "-m", "tests.constraint_functions_specialized_benchmark",
-                 "--scope", "--verifier", verifier, "--worker", str(worker)],
+                 "--scope", "--verifier", verifier, "--worker", str(worker),
+                 *(["--scaling"] if scaling else [])],
                 stdout=sink, check=True, env={**os.environ, "PYTHONHASHSEED": "0"},
             )
         records = [json.loads(line) for line in path.read_text().splitlines()]
@@ -221,18 +229,21 @@ def main(argv=None):
     parser.add_argument("--verifier", choices=("fused", "snapshot", "original", "native"),
                         default="fused", help="select a scoped verification experiment")
     parser.add_argument("--scope", action="store_true", help="time the candidate adapter")
+    parser.add_argument("--scaling", action="store_true", help="exact 8/64/256-node graphs")
     parser.add_argument("--full", action="store_true", help="use all frozen fixed vectors")
     parser.add_argument(
         "--check-only", action="store_true", help="verify all frozen fixed vectors without timing",
     )
-    parser.add_argument("--repeat", type=Path, help="three calibrated representative workers")
+    parser.add_argument("--repeat", type=Path, help="three calibrated workers")
     parser.add_argument("--worker", type=int, choices=range(3), help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.scaling and (not args.scope or args.check_only or args.full):
+        parser.error("--scaling requires --scope and excludes --full and --check-only")
     if args.repeat or args.worker is not None:
         if not args.scope or args.check_only or args.full:
-            parser.error("calibrated runs require --scope on the representative suite")
+            parser.error("calibrated runs require --scope on the representative or scaling suite")
         if args.repeat:
-            _repeat(args.repeat, args.verifier)
+            _repeat(args.repeat, args.verifier, args.scaling)
             return 0
     if not args.scope and args.verifier != "fused":
         parser.error("--verifier requires --scope")
@@ -245,6 +256,8 @@ def main(argv=None):
         row for row in b._cases(suite)
         if row["origin"] == "Task24 frozen fixed vector"
     ]
+    if args.scaling:
+        suite, cases = "scaling", _scaling_cases()
     _emit(
         "environment", head=b._git_head(), pid=os.getpid(), python=sys.version,
         platform=platform.platform(), hash_seed=os.getenv("PYTHONHASHSEED"),

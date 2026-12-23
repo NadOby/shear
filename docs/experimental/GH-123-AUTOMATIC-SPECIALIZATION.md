@@ -108,3 +108,21 @@ python3 -m tests.constraint_functions_specialized_benchmark --scope --verifier n
 ```
 
 Local evidence is in `/tmp/gh123-5df55bb-native`.
+
+## Scaling flat constraints
+
+The scoped compiler now links groups of up to eight determinate leaves
+for flat top-level AllOf and AnyOf declarations. Each group receives the
+original budget. Leaf index *i* (zero-based) can run only after the root
+and *i* earlier leaves have consumed one unit each. An equal budget of
+*i* + 1 therefore returns Unknown before evaluating that leaf. Earlier
+decisive results bypass all subsequent groups. External and nested forms
+still use the general fold because their remaining budget or verdict can
+depend on runtime execution.
+
+Run the exact-node workloads with one root and 7, 63 or 255 distinct
+IntRange leaves. Each input uses subject 5 and an unbounded budget.
+
+```sh
+python3 -m tests.constraint_functions_specialized_benchmark --scope --verifier native --scaling --repeat /tmp/gh123-scaling
+```

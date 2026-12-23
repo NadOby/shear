@@ -52,20 +52,6 @@ def _leaf(constraint: Constraint, targets: dict[str, EntityID]) -> tuple:
     raise TypeError(f"unsupported constraint leaf: {type(constraint).__name__}")
 
 
-def _flat_fold(constraint: AllOf | AnyOf, targets: dict[str, EntityID]) -> tuple:
-    # Each leaf is determinate once charged. Only budget exhaustion can
-    # produce Unknown, after which no later leaf can contribute a verdict.
-    decisive, neutral = (_NO, _SAT) if isinstance(constraint, AllOf) else (_SAT, _NO)
-    body = neutral
-    for index in reversed(range(len(constraint.parts))):
-        leaf = _leaf(constraint.parts[index], targets)
-        body = (
-            "if", ("eq", _BUDGET, ("lit", index + 1)), _UNKNOWN,
-            ("if", ("eq", leaf, decisive), decisive, body),
-        )
-    return ("if", ("eq", _BUDGET, _ZERO), _UNKNOWN, body)
-
-
 def _charge(body: tuple) -> tuple:
     return (
         "if", ("eq", _REMAINING, _ZERO), ("tuple", _UNKNOWN, _ZERO),
@@ -115,6 +101,32 @@ def entities(constraint: Constraint) -> dict[EntityID, Function | Relation]:
         definitions[entity] = Function(params, body)
         if targets:
             definitions[EntityID(f"{entity.value}.links")] = links(entity, **targets)
+
+    def flat_fold(constraint: AllOf | AnyOf) -> None:
+        # Keep each function shallow. The original budget passes unchanged
+        # across links because each visited leaf consumes exactly one unit.
+        decisive, neutral = (_NO, _SAT) if isinstance(constraint, AllOf) else (_SAT, _NO)
+        width = 8
+        params = ("subject", "budget", "registrations")
+        entity = ENTRY
+        for start in range(0, max(1, len(constraint.parts)), width):
+            stop = min(start + width, len(constraint.parts))
+            targets = {}
+            body = neutral
+            if stop < len(constraint.parts):
+                targets["next"] = new_entity()
+                body = ("call", "next", _SUBJECT, _BUDGET, _REGISTRATIONS)
+            for index in reversed(range(start, stop)):
+                leaf = _leaf(constraint.parts[index], targets)
+                body = (
+                    "if", ("eq", _BUDGET, ("lit", index + 1)), _UNKNOWN,
+                    ("if", ("eq", leaf, decisive), decisive, body),
+                )
+            if start == 0:
+                body = ("if", ("eq", _BUDGET, _ZERO), _UNKNOWN, body)
+            define(entity, params, body, targets)
+            if stop < len(constraint.parts):
+                entity = targets["next"]
 
     def fold(constraint: AllOf | AnyOf, targets: dict[str, EntityID]) -> tuple:
         decisive, empty = (_NO, _SAT) if isinstance(constraint, AllOf) else (_SAT, _NO)
@@ -185,10 +197,10 @@ def entities(constraint: Constraint) -> dict[EntityID, Function | Relation]:
     if isinstance(constraint, (AllOf, AnyOf, Not, Role)):
         if (
             isinstance(constraint, (AllOf, AnyOf))
-            and len(constraint.parts) <= 8
             and all(isinstance(part, _DEFINITE_LEAVES) for part in constraint.parts)
         ):
-            body = _flat_fold(constraint, targets)
+            flat_fold(constraint)
+            return candidate._projection_static_closure(definitions, ENTRY)
         else:
             targets["root"] = compile_node(constraint)
             body = ("item", ("call", "root", _SUBJECT, _BUDGET, _REGISTRATIONS), _ZERO)

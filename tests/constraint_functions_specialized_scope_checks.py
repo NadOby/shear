@@ -49,6 +49,23 @@ class SpecializedScopeChecks(unittest.TestCase):
                 {record[0] for record in opened}, {issued[1].source_state_id},
             )
 
+    def test_flat_fold_budget_across_links(self):
+        leaves = tuple(("int_range", i, i + 20) for i in range(17))
+        with candidate.specialization_scope() as cache:
+            for operation in ("all_of", "any_of"):
+                expression = (operation, *leaves)
+                constraint = candidate._constraint(expression)
+                for subject in (-1, 8, 17, 35, 36):
+                    for budget in (0, 1, 8, 9, 10, 16, 17, 18, None):
+                        with self.subTest(op=operation, subject=subject, budget=budget):
+                            expected = constraint.evaluate(
+                                subject, EvaluationContext({}, budget),
+                            ).value
+                            with candidate_execution_guard({ENTRY}) as opened:
+                                self.assertEqual(_semantic(expression, subject, budget), expected)
+                            self.assertEqual(len(opened), 1)
+            self.assertEqual(len(cache), 2)
+
     def test_warm_generation_requires_exact_positive_integer(self):
         with candidate.specialization_scope() as cache:
             self.assertEqual(_semantic(INT), "satisfied")

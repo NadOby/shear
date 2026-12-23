@@ -2078,3 +2078,4 @@ negative and inconclusive experiments.
 - Added an opt-in candidate that compiles canonical declarations into ordinary SHEAR functions and reuses admitted code across subjects and budgets.
 - Added optional exact artifact snapshots with verification at admission, deployment checks and node openings. Unsupported shapes retain full verification.
 - Recorded representative warm results and remaining qualification limits in the [specialization report](docs/experimental/GH-123-AUTOMATIC-SPECIALIZATION.md).
+- Split long flat conjunctions and disjunctions of determinate leaves into linked functions with absolute budget positions. Added exact-node scaling workloads to the scoped benchmark.
