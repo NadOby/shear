@@ -165,3 +165,31 @@ in both revisions. Cumulative lookup time fell from 36.56 s to 0.26 s.
 State now retains the validated parent dictionary, costing one entry per
 owned entity. The 7,270 production and admission calls remain. Full cold
 qualification still requires repeated observations and memory accounting.
+
+### Bounded integer range tables at `adbd9db`
+
+For flat top-level AllOf or AnyOf with more than eight canonical IntRange
+leaves, each with both bounds, the scoped compiler now emits a table and
+a shared SHEAR step function. The step checks the absolute budget position
+before reading each pair and short-circuits on a decisive verdict. Other
+flat determinate declarations keep the grouped implementation. The table
+grows with the declaration even though the number of functions stays fixed.
+
+| Nodes | Artifacts | Cold median [min–max], s | Warm median × | Warm p95 × |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 202 | 1.291 [1.192–1.526] | 448.5 | 456.0 |
+| 64 | 55 | 1.072 [0.848–1.299] | 769.8 | 729.4 |
+| 256 | 55 | 1.310 [1.127–1.686] | 743.1 | 690.0 |
+
+Cold observations used ten fresh processes per graph in repeated 8/64/256
+order with hash seed 0. The first scoped call includes stage timing wrappers
+and excludes interpreter startup. The 256-node median compiler rebuild alone
+took 0.844 s. The previous indexed first call was a single observation.
+The same three-worker warm scaling command above yielded 120 paired blocks
+per graph. Both larger graphs had higher warm ratios than the earlier
+grouped measurements under different machine load. All point estimates
+remain below the ceiling. Small tables, mixed workloads, memory and runtime
+integration need separate evaluation before choosing a default strategy.
+
+Local evidence is in `/tmp/gh123-scale-adbd9db/`,
+`/tmp/shear-cold.py` and `/tmp/table-cold-adbd9db.jsonl`.
