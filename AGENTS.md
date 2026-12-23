@@ -1,18 +1,17 @@
 # Repository Guidelines
 
-SHEAR’s Python reference model lives in `shear/`. The immutable graph defines the program. Keep state production separate from activation.
+SHEAR’s immutable graph defines the program. Keep state production separate from activation. Use Python 3.14 and the standard library in `shear/`. Use frozen dataclasses for semantic records.
 
-## Work efficiently
+## Development
 
-- Verify `git status -sb`, HEAD and the issue. Check handoff claims. Read relevant sections on demand. Filter logs and diffs. Save raw evidence outside chat.
-- Use `gpt-6.3-astra` (high) for planning, design and independent read-only review. Delegate bounded implementation and fixes to `gpt-6-luna` (low). Use comparable available models if necessary.
-- Start workers and reviewers without inherited history. Pass SHA, scope, invariants and required checks. Avoid recursive delegation. Checkpoint only material changes.
+- Check `git status -sb`, the issue and HEAD against the handoff.
+- When delegating, use a stronger model for design and independent review and a lower-cost model for bounded implementation. Start with fresh context.
+- Keep specs, tests and code aligned. Test failure and recovery. Preserve frozen acceptance, golden records and thresholds.
+- Register each new `tests/test_*.py` in one lane in `tests/lanes.py`.
 
-## Verify locally
+## Integration
 
-Use Python 3.14 and the standard library. Match nearby code. Keep specs and tests aligned. Test failure and recovery first. Register new test modules in one `tests/lanes.py` lane. Preserve frozen tests, thresholds and golden records.
-
-Run affected tests first. Reuse valid evidence for unchanged inputs. At integration run these checks and [task-specific gates](docs/contributor_reference.md#testing).
+Run the [task-specific checks](docs/contributor_reference.md#testing) and these commands from the repository root.
 
 ```sh
 python3 -m tests.lanes --all
@@ -20,6 +19,6 @@ python3 -m unittest discover -s tests -t . -p 'constraint_function_*_probe.py' -
 python3 -m tests.golden --against origin/main
 ```
 
-## Deliver
+## Delivery
 
-Review the diff. Commit as `GH-<n> <imperative summary>`. Batch pushes. Distinguish local results from CI. Follow the [workflow](docs/roadmap.md#workflow) for independent review and publication. Update `CHANGES.md` and include `Closes #<n>` in the PR.
+Review the diff. Commit as `GH-<n> <imperative summary>` and batch pushes. Report local checks and CI separately. Follow the [review and publication workflow](docs/roadmap.md#workflow). Update `CHANGES.md` and include `Closes #<n>` in the PR.
