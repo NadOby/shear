@@ -14,7 +14,7 @@ from tests.constraint_function_acceptance import CandidateInput
 from tests.constraint_functions_complete_acceptance import (
     EvaluatorMachineFault, candidate_execution_guard,
 )
-from tests.constraint_functions_specialized_source import ENTRY
+from tests.constraint_functions_specialized_source import ENTRY, entities
 
 
 INT = ("is_kind", "int")
@@ -50,12 +50,30 @@ class SpecializedScopeChecks(unittest.TestCase):
             )
 
     def test_flat_fold_budget_across_links(self):
+        leaves = tuple(("int_range", i, None) for i in range(17))
+        self._check_fold(leaves)
+
+    def test_bounded_range_table_budget_and_order(self):
         leaves = tuple(("int_range", i, i + 20) for i in range(17))
+        self._check_fold((*reversed(leaves), leaves[0]))
+
+    def test_range_loop_function_count_is_independent_of_table_length(self):
+        from shear.lang import Function
+
+        for operation in ("all_of", "any_of"):
+            for count in (9, 255):
+                leaves = tuple(("int_range", i, i + 20) for i in range(count))
+                source = entities(candidate._constraint((operation, *leaves)))
+                functions = [item for item in source.values() if isinstance(item, Function)]
+                self.assertEqual(len(functions), 2)
+                self.assertIn("bounds", next(f for f in functions if f is not source[ENTRY]).params)
+
+    def _check_fold(self, leaves):
         with candidate.specialization_scope() as cache:
             for operation in ("all_of", "any_of"):
                 expression = (operation, *leaves)
                 constraint = candidate._constraint(expression)
-                for subject in (-1, 8, 17, 35, 36):
+                for subject in (-1, 8, 17, 35, 36, True, "17"):
                     for budget in (0, 1, 8, 9, 10, 16, 17, 18, None):
                         with self.subTest(op=operation, subject=subject, budget=budget):
                             expected = constraint.evaluate(

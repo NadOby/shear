@@ -2080,3 +2080,4 @@ negative and inconclusive experiments.
 - Recorded representative warm results and remaining qualification limits in the [specialization report](docs/experimental/GH-123-AUTOMATIC-SPECIALIZATION.md).
 - Split long flat conjunctions and disjunctions of determinate leaves into linked functions with absolute budget positions. Added exact-node scaling workloads to the scoped benchmark.
 - Retain the immutable child-to-owner index built during state validation. Direct owner lookups now use the index without changing canonical state content.
+- Compile long flat groups of two-sided integer ranges into a bounded-range table and a shared SHEAR loop in the opt-in candidate. The VM checks each visited leaf's budget and bounds.

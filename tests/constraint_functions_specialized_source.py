@@ -102,6 +102,39 @@ def entities(constraint: Constraint) -> dict[EntityID, Function | Relation]:
         if targets:
             definitions[EntityID(f"{entity.value}.links")] = links(entity, **targets)
 
+    def range_fold(constraint: AllOf | AnyOf) -> None:
+        # Preserve canonical visit order. Charge each leaf before reading
+        # its bounds. A decisive leaf returns without visiting the next.
+        bounds = tuple((part.min, part.max) for part in constraint.parts)
+        step = new_entity()
+        index = ("arg", "index")
+        table = ("arg", "bounds")
+        pair = ("arg", "pair")
+        following = ("arg", "following")
+        conjunction = isinstance(constraint, AllOf)
+        decisive, neutral = (_NO, _SAT) if conjunction else (_SAT, _NO)
+        proceed = (
+            "if", ("eq", following, ("lit", len(bounds))), neutral,
+            ("call", "next", _SUBJECT, _BUDGET, table, following),
+        )
+        inside, outside = (proceed, decisive) if conjunction else (decisive, proceed)
+        check = (
+            "if", ("lt", _SUBJECT, ("item", pair, _ZERO)), outside,
+            ("if", ("lt", ("item", pair, ("lit", 1)), _SUBJECT), outside, inside),
+        )
+        body = (
+            "let", "following", ("add", index, ("lit", 1)),
+            ("if", ("eq", _BUDGET, following), _UNKNOWN,
+             ("let", "pair", ("item", table, index),
+              ("if", ("eq", _kind(_SUBJECT), ("lit", "int")), check, outside))),
+        )
+        define(step, ("subject", "budget", "bounds", "index"), body, {"next": step})
+        entry = (
+            "if", ("eq", _BUDGET, _ZERO), _UNKNOWN,
+            ("call", "first", _SUBJECT, _BUDGET, ("lit", bounds), _ZERO),
+        )
+        define(ENTRY, ("subject", "budget", "registrations"), entry, {"first": step})
+
     def flat_fold(constraint: AllOf | AnyOf) -> None:
         # Keep each function shallow. The original budget passes unchanged
         # across links because each visited leaf consumes exactly one unit.
@@ -199,7 +232,13 @@ def entities(constraint: Constraint) -> dict[EntityID, Function | Relation]:
             isinstance(constraint, (AllOf, AnyOf))
             and all(isinstance(part, _DEFINITE_LEAVES) for part in constraint.parts)
         ):
-            flat_fold(constraint)
+            if len(constraint.parts) > 8 and all(
+                isinstance(part, IntRange) and part.min is not None and part.max is not None
+                for part in constraint.parts
+            ):
+                range_fold(constraint)
+            else:
+                flat_fold(constraint)
             return candidate._projection_static_closure(definitions, ENTRY)
         else:
             targets["root"] = compile_node(constraint)
