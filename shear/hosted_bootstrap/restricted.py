@@ -140,6 +140,7 @@ class _Admission:
     version: Version
     runtime: Runtime
     generation: ArtifactSet
+    compiler_generation: int
     bindings: Mapping[tuple[EntityID, VersionID], tuple[str, tuple]]
     snapshots: Mapping[int, _ArtifactSnapshot] | None
 
@@ -496,7 +497,7 @@ class RestrictedExecutor:
                 issued = _Admission(
                     session, target, target._artifacts, authenticated,
                     version, runtime, session._chain._sets[compiler_generation],
-                    MappingProxyType(bindings), snapshots,
+                    compiler_generation, MappingProxyType(bindings), snapshots,
                 )
                 if snapshots is not None:
                     issued.check_bindings(publishing=True)
@@ -529,6 +530,7 @@ class RestrictedExecutor:
             or deployment._target is not target
             or deployment._artifact_set is not artifact_set
             or deployment.artifacts is not issued.artifacts
+            or session.target_runtime is not issued.runtime
             or target.runtime is not issued.runtime
             or target.state is not version.state
             or target._chain is not session._chain
@@ -546,7 +548,12 @@ class RestrictedExecutor:
             _identifier_payload(version.state.id)
         if deployment.source_state_id != target.state.id:
             raise AdmissionRejected("restricted source identity changed")
-        if deployment.compiler_generation != target.compiler_generation:
+        if (
+            type(deployment.compiler_generation) is not int
+            or type(target.compiler_generation) is not int
+            or deployment.compiler_generation != issued.compiler_generation
+            or target.compiler_generation != issued.compiler_generation
+        ):
             raise AdmissionRejected(
                 "restricted compiler generation changed"
             )
@@ -668,7 +675,7 @@ class RestrictedExecutor:
     ) -> Any:
         """Run normal SHEAR bytecode over a proven, pinned admitted view."""
         selected = policy if policy is not None else RestrictionPolicy()
-        artifact = None
+        proof = None
         authenticated = False
 
         try:
@@ -676,6 +683,8 @@ class RestrictedExecutor:
             # A fresh proof still revalidates after construction.
             with self._proof_lock:
                 self._check_deployment(deployment)
+                source = StateID(deployment.source_state_id.value)
+                generation = deployment.compiler_generation
                 authenticated = True
                 proof = self._execution_proof(deployment, entry, selected)
 
@@ -687,7 +696,6 @@ class RestrictedExecutor:
                 and invocation.proof is None
             ):
                 invocation.proof = proof
-            artifact = proof.root_artifact
             resolver = _PinnedResolver(
                 deployment, proof.permitted, selected, executor=self, proof=proof,
             )
@@ -705,16 +713,14 @@ class RestrictedExecutor:
                 self._trace.emit(
                     RESTRICTED_FAILURE,
                     ADMITTED_HOST,
-                    entity=entry if isinstance(entry, EntityID) else None,
-                    version=artifact.version if artifact is not None else None,
-                    artifact_id=(
-                        artifact.artifact_id if artifact is not None else None
-                    ),
-                    compiler_generation=deployment.compiler_generation,
-                    target_state_id=deployment.source_state_id,
+                    entity=proof.entry if proof else (entry if isinstance(entry, EntityID) else None),
+                    version=proof.root_version if proof else None,
+                    artifact_id=proof.root_artifact_id if proof else None,
+                    compiler_generation=generation,
+                    target_state_id=source,
                     detail=(
                         "restricted invocation failed or was refused; "
-                        f"evaluator_source={deployment.source_state_id.value}; "
+                        f"evaluator_source={source.value}; "
                         f"failure={type(exc).__name__}"
                     ),
                 )
@@ -723,11 +729,11 @@ class RestrictedExecutor:
         self._trace.emit(
             EXECUTE,
             ADMITTED_HOST,
-            entity=entry,
-            version=artifact.version,
-            artifact_id=artifact.artifact_id,
-            compiler_generation=deployment.compiler_generation,
-            target_state_id=deployment.source_state_id,
+            entity=proof.entry,
+            version=proof.root_version,
+            artifact_id=proof.root_artifact_id,
+            compiler_generation=proof.compiler_generation,
+            target_state_id=proof.source_state_id,
             detail="restricted invocation",
         )
         return result
@@ -880,14 +886,13 @@ class RestrictedRegistry:
         proof = invocation.proof
         if proof is None and outcome == "success":
             raise AdmissionRejected("missing registry execution provenance")
-        artifact = proof.root_artifact if proof else None
         source = proof.source_state_id.value if proof else "unverified"
         self._executor._trace.emit(
             EXECUTE if outcome == "success" else RESTRICTED_FAILURE,
             ADMITTED_HOST,
-            entity=invocation.entry,
-            version=artifact.version if artifact else None,
-            artifact_id=artifact.artifact_id if artifact else None,
+            entity=proof.entry if proof else invocation.entry,
+            version=proof.root_version if proof else None,
+            artifact_id=proof.root_artifact_id if proof else None,
             compiler_generation=proof.compiler_generation if proof else None,
             target_state_id=operation.target_state_id,
             detail=(

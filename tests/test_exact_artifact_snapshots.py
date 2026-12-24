@@ -57,6 +57,40 @@ class ExactArtifactSnapshotTests(unittest.TestCase):
                 self.invoke()
             vm.assert_not_called()
 
+    def test_live_session_and_generation_bindings(self):
+        for executor in (self.executor, restricted.RestrictedExecutor()):
+            deployment = (self.deployment if executor is self.executor
+                          else executor.deploy(_source()))
+
+            def invoke():
+                return executor.run(deployment, PURE_CALL, 4, policy=PURE_POLICY)
+
+            self.assertEqual(invoke(), 21)
+            generations = deployment._session._chain._sets
+            with (
+                patch.dict(generations, {2: generations[1]}),
+                _changed_field(deployment, "compiler_generation", 2),
+                _changed_field(deployment._target, "compiler_generation", 2),
+                patch.object(machine, "run") as vm,
+            ):
+                with self.assertRaises(AdmissionRejected):
+                    invoke()
+                vm.assert_not_called()
+            self.assertEqual(invoke(), 21)
+            for obj, field, value in (
+                (deployment._session, "target_runtime", None),
+                (deployment, "compiler_generation", True),
+                (deployment, "compiler_generation", 1.0),
+                (deployment._target, "compiler_generation", True),
+                (deployment._target, "compiler_generation", 1.0),
+            ):
+                with self.subTest(field=field, value=value):
+                    with _changed_field(obj, field, value), patch.object(machine, "run") as vm:
+                        with self.assertRaises(AdmissionRejected):
+                            invoke()
+                        vm.assert_not_called()
+                    self.assertEqual(invoke(), 21)
+
     def test_warm_metadata_identity_and_chunk_mutations_reject_and_recover(self):
         proof, = self.executor._proofs[self.deployment].values()
         artifact = proof.root_artifact

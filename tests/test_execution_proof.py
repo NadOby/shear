@@ -150,6 +150,32 @@ class ExecutionProofTests(unittest.TestCase):
         self.assertIn("write: External(policy)", event.detail)
         self.assertEqual(event.artifact_id, proof.root_artifact.artifact_id)
 
+    def test_failure_trace_keeps_authenticated_root_during_substitution(self):
+        registry = self.executor.registry({"policy": (self.deployment, PRED)})
+        registry._evaluate("policy", 3)
+        proof, = self.executor._proofs[self.deployment].values()
+        root = proof.root_artifact
+        original_id = root.artifact_id
+        run = machine.run
+
+        def substitute(*args, **kwargs):
+            object.__setattr__(root, "artifact_id", "invalid")
+            return run(*args, **kwargs)
+
+        try:
+            with (
+                registry.operation_scope(self.deployment.source_state_id, "write"),
+                patch.object(machine, "run", substitute),
+                self.assertRaises(AdmissionRejected),
+            ):
+                registry._evaluate("policy", 3)
+        finally:
+            object.__setattr__(root, "artifact_id", original_id)
+        events = self.executor.trace()[-2:]
+        self.assertIn("write: External(policy)", events[-1].detail)
+        self.assertEqual([event.artifact_id for event in events], [original_id] * 2)
+        registry._evaluate("policy", 3)
+
     def test_trace_failures_do_not_mask_primary_host_failure(self):
         registry = self.executor.registry({"policy": (self.deployment, PRED)})
         failure = AdmissionRejected("primary failure")

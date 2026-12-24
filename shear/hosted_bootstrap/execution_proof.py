@@ -49,6 +49,8 @@ class ExecutionProof:
     chunks: Mapping[ArtifactKey, tuple]
     root: EntityID
     root_artifact: Artifact
+    root_version: VersionID
+    root_artifact_id: str
 
 
 def _authenticated_definitions(state: State) -> Mapping[EntityID, _Definition]:
@@ -166,10 +168,10 @@ def issue_execution_proof(
         # A verifier closure may capture a deployment. Never keep it alive.
         verifier=ref(verifier),
         version=version,
-        source_state_id=source.id,
+        source_state_id=StateID(source.id.value),
         compiler_generation=compiler_generation,
         producing_generation=producing_generation,
-        entry=entry,
+        entry=EntityID(entry.value),
         policy=policy,
         permitted=permitted,
         definitions=definitions,
@@ -177,4 +179,7 @@ def issue_execution_proof(
         chunks=MappingProxyType(original_chunks),
         root=root,
         root_artifact=root_artifact,
+        # Never read mutable live bindings to attribute a completed VM call.
+        root_version=VersionID(root_artifact.version.value),
+        root_artifact_id=root_artifact.artifact_id,
     )
