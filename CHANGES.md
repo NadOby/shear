@@ -2084,3 +2084,4 @@ negative and inconclusive experiments.
 - Preserve authenticated admission across explicit and nested trials. Resolve live callback methods only on VM request so host lookup failures keep their original identity.
 - Bind restricted execution to the issued compiler number and session runtime. Report executor and registry provenance from the authenticated proof when live metadata changes during a call.
 - Share one authenticated, scope-owned continuation across live callback declarations and budgets. Include it in capacity and release accounting. Measure matched runtime operations with the scoped benchmark.
+- Recorded the [scoped audit](docs/experimental/GH-123-SCOPED-AUDIT.md) and a reproducible resource probe. Matched cold and scaling qualification remains open.
