@@ -45,7 +45,7 @@ class CandidateAdmissionContext(EvaluationContext):
         subject = canonicalize(subject)
         if self.externals:
             callbacks = {
-                name: evaluator.evaluate
+                name: (lambda value, evaluator=evaluator: evaluator.evaluate(value))
                 for name, evaluator in self.externals.items()
             }
             verdict = candidate._run_external_continuation(
@@ -73,6 +73,15 @@ class CandidateAdmissionContext(EvaluationContext):
         return ConstraintResult(verdict)
 
 
+class _CandidateRuntime(Runtime):
+    """Keep admission authenticated when a trial supplies new conditions."""
+
+    def trial(self, target, converters=None, *, context=None):
+        if context is not None and not isinstance(context, CandidateAdmissionContext):
+            context = CandidateAdmissionContext(context)
+        return super().trial(target, converters, context=context)
+
+
 def open_candidate_runtime(state, context: EvaluationContext | None = None):
     """Load a real Runtime with authenticated admission in every operation."""
-    return Runtime(state, CandidateAdmissionContext(context))
+    return _CandidateRuntime(state, CandidateAdmissionContext(context))

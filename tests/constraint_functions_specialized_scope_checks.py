@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from shear import (
-    CellDeclaration, ConstraintResult, EntityID, EvaluationContext, IntRange,
+    CellDeclaration, ConstraintResult, EntityID, EvaluationContext, Evaluator, External, IntRange,
     IsKind, Relation, RelationConstraintRejected, Role, canonicalize, machine,
 )
 from shear.examples._support import program
@@ -29,6 +29,69 @@ def _semantic(expression=PAIR, subject=5, budget=3, registrations=()):
 
 
 class SpecializedScopeChecks(unittest.TestCase):
+    def test_explicit_trial_context_keeps_vm_admission(self):
+        cell = EntityID("trial.cell")
+        state = program({cell: CellDeclaration(IsKind("int"), 5)})
+        empty = program({})
+        with candidate.specialization_scope():
+            runtime = candidate.open_corpus_runtime(empty, EvaluationContext())
+            with candidate_execution_guard({ENTRY}) as opened:
+                isolated = runtime.trial(empty, context=EvaluationContext())
+                trial = isolated.trial(state, context=EvaluationContext(budget=1))
+                self.assertEqual(trial.context.budget, 1)
+                trial.write(cell, 6)
+                self.assertEqual(trial.read(cell), 6)
+                self.assertEqual(len(opened), 2)
+                self.assertIs(runtime.active.state, empty)
+
+    def test_callback_lookup_waits_for_vm_request(self):
+        failure = RuntimeError("callback lookup")
+
+        class FailingLookup(Evaluator):
+            @property
+            def evaluate(self):
+                raise failure
+
+        ctx = EvaluationContext({"policy": FailingLookup(lambda _: ConstraintResult.SATISFIED)})
+        cell = EntityID("callback.cell")
+        with candidate.specialization_scope():
+            plain = program({cell: CellDeclaration(IsKind("int"), 5)})
+            self.assertEqual(candidate.open_corpus_runtime(plain, ctx).read(cell), 5)
+            requested = program({cell: CellDeclaration(External("policy"), 5)})
+            with self.assertRaises(RuntimeError) as caught:
+                candidate.open_corpus_runtime(requested, ctx)
+            self.assertIs(caught.exception, failure)
+
+    def test_callback_lookup_failure_escapes_language_catch(self):
+        from shear import CellContentRejected
+        from shear.lang import run
+        from tests.constraint_functions_boundary_adapter import _make_state
+
+        failure = CellContentRejected(EntityID("c"), ConstraintResult.VIOLATED, "host")
+        enabled = False
+
+        class Delayed(Evaluator):
+            @property
+            def evaluate(self):
+                if enabled:
+                    raise failure
+                return super().evaluate
+
+        ctx = EvaluationContext({"p": Delayed(lambda _: ConstraintResult.SATISFIED)})
+        state = _make_state(
+            (("cell", "c", ("external", "p"), 0),), catcher=("catch", "c", 5),
+        )
+        with candidate.specialization_scope():
+            runtime = candidate.open_corpus_runtime(state, ctx)
+            enabled = True
+            with self.assertRaises(CellContentRejected) as caught:
+                run(runtime, EntityID("boundary.run_catch"))
+            self.assertIs(caught.exception, failure)
+            self.assertEqual(runtime.read(EntityID("c")), 0)
+            enabled = False
+            runtime.write(EntityID("c"), 5)
+            self.assertEqual(runtime.read(EntityID("c")), 5)
+
     def test_normalized_constraint_reuses_deployment(self):
         with (
             candidate.specialization_scope() as cache,

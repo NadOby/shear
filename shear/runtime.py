@@ -666,7 +666,7 @@ class Runtime:
             contents = self._stage_cells(result, available, trial_context)
             self._check_staged_relations(result, contents, trial_context)
 
-            isolated = Runtime._isolated(
+            isolated = self._isolated(
                 result.destination,
                 contents,
                 trial_context,
