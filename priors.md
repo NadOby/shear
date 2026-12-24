@@ -82,6 +82,16 @@ Reference:
 
 https://clojure.org/about/state
 
+### q/kdb+
+
+In q, a dictionary maps keys to values and a table maps row indices to records. Both support function application. [Each](https://code.kx.com/q/ref/each/) turns a function into a mapping over a collection, so lookups compose with other transformations.
+
+The parser lowers qSQL queries to [functional q forms](https://code.kx.com/q/basics/funsql/) that programs can build and invoke directly. Programs can also replace [runtime callbacks](https://code.kx.com/q/ref/dotz/) for events such as incoming messages. This gives programmers substantial control over language and runtime behavior without making the entire native evaluator mutable.
+
+A uniform interface can hide specialized storage such as a table’s column vectors. The choice of operation still matters for [performance](https://code.kx.com/q/learn/performance/code-optimization/). Native primitives can process whole vectors in compiled loops, while interpreted scalar logic can pay dispatch costs for every element.
+
+The comparison stops at composition. SHEAR also aims to unify identity, continuity, provenance, relations and code in one semantic graph. q does not attempt that broader unification.
+
 ### Sec
 
 Sec explores a fairly explicit separation between values, objects, storage, ownership, borrowing, references and provenance.
