@@ -284,6 +284,35 @@ class SpecializedScopeChecks(unittest.TestCase):
             self.assertEqual(runtime.read(cell), 7)
             self.assertEqual(len(cache), 2)
 
+    def test_scoped_continuation_checks_before_cache_lookup_and_resume(self):
+        calls = []
+        with candidate.specialization_scope(max_entries=1) as cache:
+            with self.assertRaises(TypeError):
+                candidate.evaluate_external("policy", object(), 1)
+            self.assertEqual(len(cache), 0)
+            self.assertEqual(candidate.evaluate_external("policy", 1, 1).outcome, "unknown")
+            executor, deployment, _ = next(iter(cache.values()))
+            for generation in (True, 1.0, 0, -1):
+                with (
+                    patch.object(candidate, "_PRIVATE_COMPILER_GENERATION", generation),
+                    self.assertRaises(ValueError),
+                ):
+                    candidate.evaluate_external("policy", 1, 1)
+            with self.assertRaisesRegex(RuntimeError, "capacity"):
+                _semantic(INT)
+            self.assertEqual(len(cache), 1)
+
+            def revoke(subject):
+                calls.append(subject)
+                executor.invalidate(deployment)
+                return ConstraintResult.SATISFIED
+
+            with self.assertRaises(AdmissionRejected):
+                candidate.evaluate_external("policy", 2, 1, revoke)
+            with self.assertRaises(AdmissionRejected):
+                candidate.evaluate_external("policy", 3, 1, revoke)
+            self.assertEqual(calls, [2])
+
     def test_dynamic_callbacks_reenter_continuation_and_keep_canonical_subject(self):
         subject = {"payload": [1, True]}
         calls = []
@@ -312,7 +341,22 @@ class SpecializedScopeChecks(unittest.TestCase):
                 {record[1] for record in opened},
                 {candidate.CONTINUATION_START, candidate.CONTINUATION_RESUME},
             )
-            self.assertEqual(len(cache), 0)
+            # START and RESUME now share one scope-owned deployment across
+            # budgets and names. The global continuation cache stays untouched.
+            self.assertEqual(len(cache), 1)
+            executor, deployment, entry = next(iter(cache.values()))
+            self.assertEqual(entry, candidate.CONTINUATION_START)
+            self.assertEqual(
+                candidate.evaluate_external("other", 7, 1, observe).outcome, "satisfied",
+            )
+            self.assertEqual(calls, [canonicalize(subject), 7])
+            self.assertEqual(len(cache), 1)
+            self.assertIs(next(iter(cache.values()))[1], deployment)
+            executor.invalidate(deployment)
+            with self.assertRaises(AdmissionRejected):
+                candidate.evaluate_external("other", 7, 1, observe)
+            self.assertEqual(calls, [canonicalize(subject), 7])
+        self.assertEqual(len(cache), 0)
 
 
 if __name__ == "__main__":

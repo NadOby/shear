@@ -693,6 +693,40 @@ def semantic(case: CandidateInput) -> Observation:
     return _observation(result)
 
 
+def _scoped_continuation(cache: _SpecializationCache, constraint: Constraint):
+    """One scope-owned VM program handles live callback requests and resumes."""
+    generation = _PRIVATE_COMPILER_GENERATION
+    if type(generation) is not int or generation < 1:
+        raise ValueError("compiler generation must be a positive integer")
+    if not isinstance(constraint, Constraint):
+        raise TypeError("expected a semantic constraint")
+    key = (CONTINUATION_START, generation, _PRIVATE_SEMANTIC_AUTHORITY)
+    with cache.lock:
+        if cache.closed:
+            raise RuntimeError("specialization scope is closed")
+        prepared = cache.deployments.get(key)
+        if prepared is None:
+            if len(cache.deployments) >= cache.max_entries:
+                raise RuntimeError("specialization cache capacity exceeded")
+            # Only START binds the declaration in the standalone program.
+            # Supply it and the budget as operands on every scoped invocation.
+            definitions = continuation_entities(constraint)
+            definitions[CONTINUATION_START] = Function(
+                ("subject", "constraint", "budget"),
+                ("call", "evaluate", ("arg", "subject"), ("arg", "constraint"),
+                 ("arg", "budget"), ("lit", None)),
+            )
+            executor = RestrictedExecutor(
+                exact_artifact_snapshots=cache.exact_artifact_snapshots,
+            )
+            deployment = executor.deploy(
+                load(program(definitions)), compiler_generation=generation,
+            )
+            prepared = executor, deployment, CONTINUATION_START
+            cache.deployments[key] = prepared
+        return prepared
+
+
 def _run_external_continuation(
     constraint: Constraint,
     subject: object,
@@ -705,13 +739,17 @@ def _run_external_continuation(
     response re-enters authenticated SHEAR using its unchanged token.
     """
     _validate_budget(budget)
-    executor, deployment, entry = _private_dynamic_preparation(
-        constraint,
-        budget,
-        _PRIVATE_COMPILER_GENERATION,
-        _PRIVATE_SEMANTIC_AUTHORITY,
-    )
-    result = executor.run(deployment, entry, _materialize_subject(subject))
+    subject = canonicalize(_materialize_subject(subject))
+    cache = _SPECIALIZATION_SCOPE.get()
+    if cache is None:
+        executor, deployment, entry = _private_dynamic_preparation(
+            constraint, budget, _PRIVATE_COMPILER_GENERATION, _PRIVATE_SEMANTIC_AUTHORITY,
+        )
+        operands = ()
+    else:
+        executor, deployment, entry = _scoped_continuation(cache, constraint)
+        operands = (constraint, budget)
+    result = executor.run(deployment, entry, subject, *operands)
 
     while isinstance(result, tuple):
         if (
