@@ -347,6 +347,11 @@ class LanguageGraphMutationRegressionTests(unittest.TestCase):
                 },
             )
 
+    def test_define_rejects_links_without_function_role(self) -> None:
+        malformed = Relation("links", {"target": ENTITY})
+        with self.assertRaisesRegex(LanguageError, "needs one function"):
+            define(State.create({}), {EntityID("edit"): malformed})
+
     def test_define_rejects_multitarget_links_function_role(self) -> None:
         state = load(
             State.create({
