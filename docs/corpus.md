@@ -276,6 +276,30 @@ source-preserving compiler rebuild on the admitted route. Those require
 Task 30 and, for live evolution, Task 31.
 
 
+### Recursive relational query
+
+Refine canaries 4, 6, 7 and 8 with a small Datalog-style query. Use four
+ordinary parent relations with named parent and child roles. In rule
+notation, the facts are `parent(a,b)`, `parent(a,c)`, `parent(b,d)` and
+`parent(c,d)`. The query has two rules:
+
+- `ancestor(x,y)` holds if `parent(x,y)` holds.
+- `ancestor(x,y)` also holds if some `z` satisfies both `parent(x,z)` and
+  `ancestor(z,y)`.
+
+Ask for all ancestors of `d`. Expect exactly `{a,b,c}`, with `a` returned
+once despite the two paths. Asking for ancestors of `a` should return the
+empty set.
+
+Count the ordinary SHEAR code for the rules and for supporting machinery
+separately. Can a reader follow the two rules directly through role
+matching, variable binding and recursive calls? Identify any need to copy
+facts into a second data model. Check that removing a derived or opaque
+index leaves the answers unchanged. If a separate rule interpreter seems
+necessary, record the first operation that requires it. This small acyclic
+case tests clarity and composition. Solver completeness and speed are
+outside its scope.
+
 ### Application-level canaries
 
 **Provisional – future research, not committed roadmap work.**
