@@ -214,6 +214,14 @@ def links(function: EntityID, **targets: EntityID) -> Relation:
     return Relation(LINKS_KIND, {FUNCTION_ROLE: function, **targets})
 
 
+def _check_links_arity(entity: EntityID, relation: Relation) -> None:
+    for role, endpoint in relation.roles.items():
+        if not isinstance(endpoint, EntityID):
+            raise LanguageError(
+                f"{entity.value}: links role {role!r} needs one entity"
+            )
+
+
 def _links_of(
     state: State,
     function: EntityID,
@@ -237,6 +245,7 @@ def _links_of(
         relation = relation_of(state.values[relation_entity])
 
         if relation is not None and relation.kind == LINKS_KIND:
+            _check_links_arity(relation_entity, relation)
             found.append((relation_entity, relation))
 
     if len(found) > 1:
@@ -837,6 +846,7 @@ def _edits_of(
     for key, value in edits.items():
         if isinstance(key, EntityID):
             if isinstance(value, Relation) and value.kind == LINKS_KIND:
+                _check_links_arity(key, value)
                 function = value.roles.get(FUNCTION_ROLE)
 
                 if (
