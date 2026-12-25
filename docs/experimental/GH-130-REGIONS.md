@@ -26,7 +26,8 @@ changes no acceptance criteria and makes no performance prediction.
   or trial. Use the retained generation. On host failure discard all staged
   admissions, holds and sets, retain only diagnostic events and raise
   uncatchable `AdmissionRejected`. Preserve existing language failures and
-  their precedence. Trial sets are private and released on exit. Host API
+  their precedence. Trial sets are private and released on exit.
+  **Provisional behavior (§4.3).** Outside a run, host API
   activation still requires fresh preparation.
 - [Activation §§5–7](../activation_model.md) and [closures §6](../closures.md)
   pin executing frames to loaded versions. Later calls, including from old
