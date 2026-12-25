@@ -1,3 +1,11 @@
+# GH-130 checkpoint
+
+The [provisional design](docs/experimental/GH-130-REGIONS.md) on baseline
+`ab09d21` completes the Plan deliverable. Retain expression chunks.
+A future experiment could test function-local offsets while preserving
+every logical opening. Execution interfaces, concurrent revocation and
+transformed-code authority remain open. No runtime or acceptance changes.
+
 # GH-123 checkpoint
 
 Current candidate `636795c` incorporates main at `e2cb46c`. See the
