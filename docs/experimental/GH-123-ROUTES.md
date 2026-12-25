@@ -86,6 +86,11 @@ checks these cases separately. The frozen grader still compares all
 observations in order, and neither case is counted as a specialized entry.
 The call-depth and tail-recursion cases do not open a constraint entry.
 
+The follow-up at `636795c` passed the complete supplemental run with
+304 vectors and all 17 boundaries in a single scope using 116 slots.
+The new negation and fold checks also compare 14 expressions across three
+subjects and nine budgets with public evaluation.
+
 ## Plan changes approved by the owner
 
 The owner explicitly approved both changes on 2026-12-25 after comparison

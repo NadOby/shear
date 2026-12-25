@@ -288,6 +288,14 @@ class InterpreterTests(unittest.TestCase):
                 with self.subTest(body=body, argument=argument):
                     self.agree(body, argument)
 
+    def test_record_and_inspect_preserve_the_preceding_stack_value(self) -> None:
+        fields = ("lit", ("int_range", (0, 10)))
+        record = ("record", ("lit", "constraint"), fields)
+        for expression in (record, ("inspect", record)):
+            with self.subTest(operation=expression[0]):
+                body = ("tuple", x(), expression)
+                self.assertEqual(self.agree(body, 42)[0], "value")
+
     def test_errors_are_language_errors_on_both(self) -> None:
         one = ("lit", 1)
         cases = [

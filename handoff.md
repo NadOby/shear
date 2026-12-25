@@ -3,9 +3,16 @@
 Current candidate `636795c` incorporates main at `e2cb46c`. See the
 [qualification report](docs/experimental/GH-123-QUALIFICATION.md) and
 [route evidence and owner decisions](docs/experimental/GH-123-ROUTES.md).
-The live root cost was reduced. Recheck the two flagged edge workloads,
-all eight CI shards and the complete nine-target mutation campaign
-(1,709 sites, 87 classified survivors) before final independent review.
+All 304 guarded vectors and 17 boundaries passed. Both previously flagged
+edge workloads are now below the ceiling. Ordinary tests and all eight
+acceptance shards passed on `41949bf`. The [first campaign](https://github.com/NadOby/shear/actions/runs/51824879052)
+reported 1,609 kills, 83 classified survivors, nine timeouts and eight
+unclassified survivors. Four previously classified State encoding mutations
+were killed and their entries removed. Two discarded VM literals and the
+State compare flag are equivalent. The State repr flag is unspecified.
+The new stack regression caught VM mutations 61, 62, 82 and 83 locally.
+Verify the replacement campaign on the final head across all nine targets
+(1,709 sites and 87 classified survivors) before independent signoff.
 Keep #123 open until positive acceptance. Raw measurements are retained
 locally in `.local/gh123-*`.
 

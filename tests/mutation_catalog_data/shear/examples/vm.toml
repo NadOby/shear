@@ -40,3 +40,25 @@ name together, including duplicates and overlap; concat itself requires both
 operands to be tuples, so replacing this redundant parameter-only validation
 with capture validation changes no accepted or rejected closure metadata.
 """
+
+[[survivor]]
+kind = "constant"
+source = "_lit(True),"
+occurrence = 1
+classification = "equivalent"
+reason = """
+The reference branch returns this literal on success. Both callers of
+_callable_tagged discard the result as the first operand of seq, and changing
+the literal leaves all trap paths intact.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "_lit(True),"
+occurrence = 2
+classification = "equivalent"
+reason = """
+The closure branch returns this literal on success. Both callers of
+_callable_tagged discard the result as the first operand of seq, and changing
+the literal leaves all trap paths intact.
+"""
