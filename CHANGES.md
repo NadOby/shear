@@ -2070,3 +2070,9 @@ negative and inconclusive experiments.
 - Reject sampled, skipped or post-merge evidence as insufficient.
 - Ordinary PR testing is unchanged. No new mutation infrastructure,
   production semantics, tests or golden records were added.
+
+## 2026-12-25
+
+### Recursive relational query (GH-128)
+
+- Refined the [design canaries](docs/corpus.md#recursive-relational-query) with a four-fact ancestor query that tests binding, recursion and duplicate paths using ordinary relations.
