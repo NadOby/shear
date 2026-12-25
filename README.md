@@ -3,9 +3,13 @@
 **Semantic Hypergraphs Evolving Algebraic Relations**
 (recursively, SHEAR Hypergraphs Evolve Algebraic Relations)
 
-SHEAR is a minimalist systems programming language built around a semantic
-graph as the canonical representation of a program.
+SHEAR is an experiment in general-purpose programming language design.
+It explores how graph-like semantics and persistent identity can support
+live program evolution. It also explores self-hosting and language
+malleability through composable semantic abstractions. The ambition is to
+achieve the capabilities and performance of a systems programming language.
 
+The semantic graph is the canonical representation of a SHEAR program.
 Every SHEAR program carries its own compiler. A running program retains its
 semantic graph and the transformation machinery that produced its executable
 representation, so it keeps the ability to modify itself: it can produce a new
@@ -792,8 +796,8 @@ program carries) is expected to pay off most in large, long-lived systems
 that change while they run. The owner does not expect it to suit small
 programs such as a hello world or a simple web server; that is an
 expectation, not a scope decision. Whether SHEAR is best described as glue
-for complex systems or as their control layer is open; either way it remains
-a systems programming language.
+for complex systems or as their control layer is open. In either role,
+systems programming capabilities and performance remain long-term goals.
 
 Beyond the current roadmap, SHEAR aims to make these ordinary programming
 rather than compiler construction:

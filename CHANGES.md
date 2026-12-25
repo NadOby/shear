@@ -2086,3 +2086,13 @@ negative and inconclusive experiments.
 - Share one authenticated, scope-owned continuation across live callback declarations and budgets. Include it in capacity and release accounting. Measure matched runtime operations with the scoped benchmark.
 - Recorded the [scoped audit](docs/experimental/GH-123-SCOPED-AUDIT.md) and a reproducible resource probe. Matched cold and scaling qualification remains open.
 - Compile a root External into a small admitted request and resume pair. Nested callbacks retain the general continuation. Each layout occupies a separate scope slot, and both check live authority before resumption.
+
+## 2026-12-25
+
+### Recursive relational query (GH-128)
+
+- Refined the [design canaries](docs/corpus.md#recursive-relational-query) with a four-fact ancestor query that tests binding, recursion and duplicate paths using ordinary relations.
+
+### Link endpoint arity (GH-110)
+
+- Reject tuple endpoints when loading a function’s links or defining a replacement link table, including unused targets and singleton tuples.

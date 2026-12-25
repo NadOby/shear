@@ -90,6 +90,11 @@ produce.
 
 **Decided:**
 
+When `load` finds a links relation for a function or `define` receives
+one as an edit, every role must hold a single entity. A tuple in the
+`function` role or any target raises `LanguageError`, even for a singleton
+tuple or a link the body never uses.
+
 Kinds the core does not interpret (constraint relations, a metaprogram's own
 relations): semantically required. Kinds have no meaning in the core (section
 9), so no schema says which roles are sequences and the record is the only
