@@ -150,6 +150,19 @@ def lower(node: Relation) -> Chunk:
             ("MKTUPLE", len(items)),
         ]
 
+    elif kind == "inspect":
+        code = [
+            ("EVAL", roles["value"]),
+            ("INSPECT",),
+        ]
+
+    elif kind == "record":
+        code = [
+            ("EVAL", roles["kind"]),
+            ("EVAL", roles["fields"]),
+            ("RECORD",),
+        ]
+
     elif kind == "len":
         code = [
             ("EVAL", roles["tuple"]),

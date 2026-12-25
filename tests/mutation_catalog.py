@@ -51,6 +51,10 @@ TARGETS = (
     "shear/instructions.py",
     "shear/lang.py",
     "shear/machine.py",
+    "shear/machine_calls.py",
+    "shear/machine_errors.py",
+    "shear/machine_runtime.py",
+    "shear/machine_semantics.py",
     "shear/matching.py",
     "shear/operations.py",
     "shear/ownership.py",
@@ -58,6 +62,7 @@ TARGETS = (
     "shear/references.py",
     "shear/relations.py",
     "shear/runtime.py",
+    "shear/semantic_access.py",
     "shear/state.py",
     "shear/syntax/forms.py",
     "shear/syntax/lexer.py",
@@ -70,8 +75,11 @@ TARGETS = (
     # A kill here is not evidence that a behavioural test caught the change;
     # that evidence is tests/test_hosted_bootstrap.py's differential test.
     "shear/examples/compiler_source.py",
+    "shear/examples/constraint_continuation.py",
+    "shear/examples/constraint_evaluator.py",
     "shear/examples/self_hosting.py",
     "shear/examples/vm.py",
+    "shear/examples/vm_bootstrap.py",
     "shear/hosted_bootstrap/artifacts.py",
     "shear/hosted_bootstrap/command.py",
     "shear/hosted_bootstrap/descriptors.py",
@@ -254,7 +262,7 @@ def _require_string_list(
 
     if not isinstance(value, list):
         raise CatalogError(
-            f"{context}: {field} must be an array of strings"
+            f"{context}: {field}[{index}] must be an array of strings"
         )
 
     items = []
@@ -534,14 +542,12 @@ def load_catalog(
 
         if missing:
             problems.append(
-                "missing catalogs: "
-                + ", ".join(sorted(missing))
+                "missing catalogs: " + ", ".join(sorted(missing))
             )
 
         if unexpected:
             problems.append(
-                "unlisted catalogs: "
-                + ", ".join(sorted(unexpected))
+                "unlisted catalogs: " + ", ".join(sorted(unexpected))
             )
 
         raise CatalogError(

@@ -65,6 +65,8 @@ LOWERED = frozenset({
     "seq",
     "call",
     "tuple",
+    "inspect",
+    "record",
     "len",
     "item",
     "slice",
@@ -269,6 +271,21 @@ def _lower_op_cases() -> list[tuple[str, tuple]]:
             ),
         ),
         ("tuple", _evals_from(1, _op("MKTUPLE", _length_minus(1)))),
+        (
+            "inspect",
+            _chunk(
+                _child(1),
+                _op("INSPECT"),
+            ),
+        ),
+        (
+            "record",
+            _chunk(
+                _child(1),
+                _child(2),
+                _op("RECORD"),
+            ),
+        ),
         (
             "len",
             _chunk(

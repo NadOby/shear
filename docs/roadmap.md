@@ -14,16 +14,21 @@ is required when Review findings need correction. Publish can be performed
 in the same context as Execute or Plan, or by the owner, once independent
 Review accepts the final deliverable. A fresh, independent Review is
 mandatory; the context that produced a deliverable cannot certify it.
-No background agents.
+See AGENTS.md for model guidance and delegation limits.
 
 The owner starts or resumes a role with "Plan task N", "Execute task N",
 "Review task N", "Resolve task N" or "Publish task N". For unnumbered
 issues, the same roles accept "Plan issue #123" and equivalent commands.
-Every participating context fetches the repository and reads CLAUDE.md,
-this Workflow, the authoritative task issue, and `handoff.md`. The active
-roadmap supplies priorities and dependencies when relevant. A handoff
+Every context verifies the checkout and reads the task issue and relevant
+instructions. Read other files on demand. A fresh context gets a minimal
+brief with current SHA, scope, invariants and required verification. The
+active roadmap supplies priorities and dependencies when relevant. A handoff
 records material decisions, state and next actions, not empty role
-transitions. `handoff.md` is a checkpoint of claims, not evidence.
+transitions; it is a checkpoint of claims, not evidence.
+
+Run the local checks in [AGENTS.md](../AGENTS.md) while iterating.
+Batch commits for CI at integration checkpoints. Review can inspect local
+commits. Verify required hosted checks before publication.
 
 **Decided.** No role may assume write access to GitHub or to the repository.
 A role states in its reply what it needs to write, and when it lacks the
@@ -42,7 +47,7 @@ The active roadmap holds current priorities and dependencies. This
 file retains Workflow, decisions and historical task definitions;
 specifications hold design, `CHANGES.md` the log and `handoff.md`
 the checkpoint between chats. Commits and PRs name their issue as
-CLAUDE.md describes.
+AGENTS.md describes.
 
 **Decided.** A Plan that already contains the full proposed deliverable
 may go directly to independent Review, then Publish. State briefly why
@@ -98,12 +103,42 @@ historical evidence. Do not require production changes merely to make a
 negative experiment actionable, revise frozen acceptance criteria to
 obtain a preferred result, or retroactively rewrite evidence.
 
-1. **Plan** (`Plan task N`). A fresh context, preferably with the strongest
-   reasoning model available. No production changes.
+**Provisional – pending independent Review.** For tasks depending on existing
+language or architectural capabilities, Plan must:
+
+- Trace requirements from the original vision through decided
+  specifications, earlier experiments and current implementation.
+  Vision alone does not establish a binding requirement.
+- Identify critical prerequisites and inherited limitations.
+  Classify each as demonstrated, exploratory, blocked or
+  legitimately out of scope.
+- Verify claimed existing capabilities with minimal executable
+  witnesses. An unverified prerequisite must become an explicit
+  experiment with a stopping condition, not an assumption.
+- Check overlapping semantic concepts and operation names for
+  human-facing ambiguity: accepted inputs, results, errors,
+  effects and identity guarantees.
+- Prefer clear names, including renames or prefixes where useful.
+  Do not change settled semantics merely for naming consistency.
+
+Plan may combine feasibility experiments with implementation when
+that is the shortest decisive route. An unresolved prerequisite
+cannot silently support claims of implementation readiness.
+
+Independent Plan Review must check these dispositions against
+source documentation, historical negative evidence and executable
+behavior. Missing critical evidence blocks implementation approval
+unless the Plan explicitly makes obtaining it the experiment.
+
+Execute must return material contradictions to Plan and the owner,
+not silently introduce workaround mechanisms or change semantics.
+
+1. **Plan** (`Plan task N`). A fresh context, preferably using a strong
+   reasoning model. No production changes.
    - Inspect the current repository rather than relying on earlier context;
      read `roadmap_active.md` for unfinished work, the historical roadmap
      entry when relevant, the task issue, applicable specifications,
-     CLAUDE.md and `handoff.md`.
+     AGENTS.md and `handoff.md`.
    - Start with the architectural question, falsifiable decision criteria
      and the shortest high-information experiment. Minimize time and
      implementation to a decision, not merely task size. Prefer decisive
@@ -166,8 +201,7 @@ obtain a preferred result, or retroactively rewrite evidence.
      and the claims Review must verify.
    - Execute does not certify its own implementation as correct.
 3. **Review** (`Review task N`). A fresh context independent of the
-   deliverable's preparer, whether Plan or Execute; a different model
-   when useful. Adversarial and read-only for the deliverable.
+   deliverable's preparer. Adversarial and read-only for the deliverable.
    - Fetch the current repository before judging anything. Read
      `handoff.md` as claims to check, not as evidence.
    - Verify the important claims independently against code, tests, docs,
@@ -283,7 +317,7 @@ obtain a preferred result, or retroactively rewrite evidence.
 The owner merges, or pushes back, and says so.
 
 A chat whose context grows heavy records the material state needed for
-continuation in `handoff.md`. The next context starts from CLAUDE.md,
+continuation in `handoff.md`. The next context starts from AGENTS.md,
 this section and `handoff.md`. No handoff update is required merely
 because a role label changes. Mutation campaigns run in CI, not in a chat.
 

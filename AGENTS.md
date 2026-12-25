@@ -1,0 +1,24 @@
+# Repository Guidelines
+
+SHEAR’s immutable graph defines the program. Keep state production separate from activation. Use Python 3.14 and the standard library in `shear/`. Use frozen dataclasses for semantic records.
+
+## Development
+
+- Check `git status -sb`, the issue and HEAD against the handoff.
+- When delegating, use a stronger model for design and independent review and a lower-cost model for bounded implementation. Start with fresh context.
+- Keep specs, tests and code aligned. Test failure and recovery. Preserve frozen acceptance, golden records and thresholds.
+- Register each new `tests/test_*.py` in one lane in `tests/lanes.py`.
+
+## Integration
+
+Run the [task-specific checks](docs/contributor_reference.md#testing) and these commands from the repository root.
+
+```sh
+python3 -m tests.lanes --all
+python3 -m unittest discover -s tests -t . -p 'constraint_function_*_probe.py' -v
+python3 -m tests.golden --against origin/main
+```
+
+## Delivery
+
+Review the diff. Commit as `GH-<n> <imperative summary>` and batch pushes. Report local checks and CI separately. Follow the [review and publication workflow](docs/roadmap.md#workflow). Update `CHANGES.md` and include `Closes #<n>` in the PR.

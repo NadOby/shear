@@ -5,26 +5,29 @@ from __future__ import annotations
 from contextvars import ContextVar
 from typing import Any, Callable, Mapping
 
-from . import bytecode
+from . import bytecode, machine_semantics
 from .canonical import CanonicalNode, canonical_serialize, canonicalize
-from .closures import Closure, closure_value
+from .closures import Closure
 from .constraints import _HOST_FAILURES, _is_host_failure, kind_of
 from .identity import EntityID
 from .lang import (
-    CallDepthExceeded, Function, LanguageError, _decode, _definition_of, _fill,
-    _function_value, define, function_at, function_of,
+    CallDepthExceeded, LanguageError, _decode, _definition_of, _fill,
+    function_at, function_of,
 )
+from .machine_calls import (
+    _callable, _closure, _function, _reference, _resolved_call,
+)
+from .machine_errors import (
+    _RUN, _Raised, _attach, _attach_runtime, _detail,
+)
+from .machine_runtime import _activation_pairs, _define_for_operation
 from .runtime import (
-    ActivationConflict, ActivationRejected, CellContentRejected, CellError,
+    ActivationRejected, CellContentRejected, CellError,
     RelationConstraintRejected, Runtime,
 )
 from .values import Value
 
 _RETURN: bytecode.Chunk = (("RETURN",),)
-
-# The run whose machine is currently executing. ``_attach`` stamps the errors
-# it creates with it; ``catch`` accepts only errors stamped by its own run.
-_RUN: ContextVar[object | None] = ContextVar("shear_run", default=None)
 
 # Where the current run gets the chunk of a node: ``(state, entity, owner)``
 # to chunk. None, the default, lowers on demand and caches on the node's value
@@ -39,6 +42,25 @@ _RESOLVER: ContextVar[ChunkResolver | None] = ContextVar(
     "shear_chunk_resolver",
     default=None,
 )
+
+
+def _definition_for(
+    version: Any,
+    entity: EntityID,
+    value: Value,
+) -> Any:
+    """Use a pinned function definition when the resolver provides one.
+
+    The original execution path remains unchanged without this optional
+    interface. A restricted resolver can bind function metadata to the
+    same authenticated version as its admitted bytecode.
+    """
+    resolver = _RESOLVER.get()
+    if resolver is not None:
+        scoped = getattr(resolver, "for_definition", None)
+        if scoped is not None:
+            return scoped(version, entity)
+    return _definition_of(value)
 
 
 def _chunk_for(
@@ -57,14 +79,6 @@ def _chunk_for(
         return resolver(version.state, entity, owner)
 
     return bytecode.chunk_of(version.state, entity, owner)
-
-
-class _Raised(LanguageError):
-    """An uncaught program ``raise``."""
-
-
-_Raised.__name__ = "Raised"
-_Raised.__qualname__ = "Raised"
 
 
 class _Activation:
@@ -92,95 +106,6 @@ class _Handler:
         self.kinds = kinds
 
 
-def _detail(**fields: Any) -> tuple[tuple[str, Any], ...]:
-    return tuple(sorted(fields.items()))
-
-
-def _attach(
-    exc: BaseException,
-    origin: str,
-    kind: str,
-    detail: Any,
-    function: EntityID,
-    node: EntityID,
-) -> BaseException:
-    if not hasattr(exc, "error"):
-        exc.error = (origin, kind, detail, (function, node))
-        exc._shear_run = _RUN.get()
-    return exc
-
-
-def _attach_runtime(
-    exc: BaseException,
-    function: EntityID,
-    node: EntityID,
-    operation: str,
-) -> BaseException:
-    if _is_host_failure(exc) or hasattr(exc, "error"):
-        return exc
-
-    if isinstance(exc, CellContentRejected):
-        return _attach(
-            exc,
-            "runtime",
-            "cell_rejected",
-            _detail(
-                cell=exc.cell,
-                constraint=exc.result.value,
-                operation=operation,
-            ),
-            function,
-            node,
-        )
-
-    if isinstance(exc, RelationConstraintRejected):
-        return _attach(
-            exc,
-            "runtime",
-            "relation_rejected",
-            _detail(
-                constraint=exc.result.value,
-                operation=operation,
-                relation=exc.relation,
-            ),
-            function,
-            node,
-        )
-
-    if isinstance(exc, ActivationConflict):
-        return _attach(
-            exc,
-            "runtime",
-            "activation_conflict",
-            _detail(reason=exc.reason),
-            function,
-            node,
-        )
-
-    if isinstance(exc, ActivationRejected):
-        fields: dict[str, Any] = {"reason": exc.reason}
-
-        if exc.cell is not None:
-            fields["cell"] = exc.cell
-
-        if exc.result is not None:
-            fields["constraint"] = exc.result.value
-
-        if exc.relation is not None:
-            fields["relation"] = exc.relation
-
-        return _attach(
-            exc,
-            "runtime",
-            "activation_rejected",
-            _detail(**fields),
-            function,
-            node,
-        )
-
-    return exc
-
-
 def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -202,214 +127,6 @@ def _items(value: Any) -> tuple[Any, ...] | None:
         return value[2] if value[1] == "tuple" else None
 
     return value if isinstance(value, tuple) else None
-
-
-def _reference(value: Any) -> EntityID | None:
-    if isinstance(value, EntityID):
-        return value
-
-    if isinstance(value, CanonicalNode) and value[1] == "entity_id":
-        return EntityID(value[2])
-
-    return None
-
-
-def _callable(value: Any) -> EntityID | Closure | None:
-    reference = _reference(value)
-    return reference if reference is not None else closure_value(value)
-
-
-def _function(owner: EntityID, params: Any, body: Any) -> Function:
-    params, body = _decode(params), _decode(body)
-
-    if not isinstance(params, tuple):
-        raise LanguageError(
-            f"{owner.value}: function parameters must be a tuple"
-        )
-
-    if not isinstance(body, tuple):
-        raise LanguageError(
-            f"{owner.value}: function body must be a tuple"
-        )
-
-    try:
-        return Function(params, body)
-    except (TypeError, ValueError) as exc:
-        raise LanguageError(str(exc)) from exc
-
-
-def _closure(
-    owner: EntityID,
-    body: EntityID,
-    params: Any,
-    capture_names: Any,
-    env: Mapping[str, Any],
-) -> Closure:
-    params, capture_names = _decode(params), _decode(capture_names)
-
-    if not isinstance(params, tuple):
-        raise LanguageError(
-            f"{owner.value}: closure parameters must be a tuple"
-        )
-
-    if not isinstance(capture_names, tuple):
-        raise LanguageError(
-            f"{owner.value}: closure captures must be a tuple"
-        )
-
-    if not all(
-        isinstance(name, str) and name
-        for name in capture_names
-    ):
-        raise LanguageError(
-            f"{owner.value}: closure captures need non-empty string names"
-        )
-
-    captures = []
-
-    for name in capture_names:
-        if name not in env:
-            raise LanguageError(
-                f"{owner.value}: missing closure capture {name!r}"
-            )
-
-        captures.append((name, env[name]))
-
-    try:
-        return Closure(
-            owner,
-            body,
-            params,
-            tuple(captures),
-        )
-    except (TypeError, ValueError) as exc:
-        raise LanguageError(
-            f"{owner.value}: {exc}"
-        ) from exc
-
-
-def _activation_pairs(
-    runtime: Runtime,
-    owner: EntityID,
-    node: EntityID,
-    entries: tuple[Any, ...],
-    targets: tuple[EntityID, ...],
-    values: list[Any],
-    op: str,
-) -> tuple[Any, dict]:
-    active = runtime.active.state
-    resolved = iter(targets)
-    seen: set[Any] = set()
-    edits: dict[EntityID | tuple[EntityID, str], Any] = {}
-
-    for (name, problem), value in zip(entries, values):
-        if problem is not None:
-            exc = LanguageError(
-                f"{owner.value}: {problem}"
-            )
-            raise _attach(
-                exc,
-                "language",
-                "malformed",
-                _detail(operation=op, problem=problem),
-                owner,
-                node,
-            )
-
-        target = next(resolved)
-        label = name[1] if isinstance(name, tuple) else None
-        key = (
-            (target, label)
-            if label is not None
-            else target
-        )
-
-        if key in seen:
-            problem = (
-                f"{op} target appears twice: {target.value}"
-            )
-            exc = LanguageError(
-                f"{owner.value}: {problem}"
-            )
-            raise _attach(
-                exc,
-                "language",
-                "malformed",
-                _detail(operation=op, problem=problem),
-                owner,
-                node,
-            )
-
-        seen.add(key)
-
-        if target not in active.values:
-            exc = LanguageError(
-                f"{owner.value}: {op} target does not exist: "
-                f"{target.value}"
-            )
-            raise _attach(
-                exc,
-                "language",
-                "absent",
-                _detail(entity=target, operation=op),
-                owner,
-                node,
-            )
-
-        if _definition_of(active.values[target]) is None:
-            exc = LanguageError(
-                f"{owner.value}: {op} target is not a function: "
-                f"{target.value}"
-            )
-            raise _attach(
-                exc,
-                "language",
-                "not_a_function",
-                _detail(entity=target, operation=op),
-                owner,
-                node,
-            )
-
-        function = _function_value(value)
-
-        if label is not None:
-            if function is not None:
-                problem = (
-                    f"{op} value is not an expression: {target.value}"
-                )
-                exc = LanguageError(
-                    f"{owner.value}: {problem}"
-                )
-                raise _attach(
-                    exc,
-                    "language",
-                    "malformed",
-                    _detail(operation=op, problem=problem),
-                    owner,
-                    node,
-                )
-
-            edits[key] = value
-        else:
-            if function is None:
-                problem = (
-                    f"{op} value is not a function: {target.value}"
-                )
-                exc = LanguageError(
-                    f"{owner.value}: {problem}"
-                )
-                raise _attach(
-                    exc,
-                    "language",
-                    "malformed",
-                    _detail(operation=op, problem=problem),
-                    owner,
-                    node,
-                )
-
-            edits[key] = function
-
-    return active, edits
 
 
 def _pop_n(
@@ -472,7 +189,11 @@ def _open(
     state = activation.hold.version.state
     activation.values = state.values
     value = state.values[entity]
-    definition = _definition_of(value)
+    definition = _definition_for(
+        activation.hold.version,
+        entity,
+        value,
+    )
 
     if definition is None:
         unloaded = function_of(value) is not None
@@ -577,7 +298,11 @@ def _open_closure(
             *where,
         )
 
-    if _definition_of(owner_value) is None:
+    if _definition_for(
+        activation.hold.version,
+        closure.owner,
+        owner_value,
+    ) is None:
         raise _attach(
             LanguageError(message),
             "language",
@@ -665,102 +390,6 @@ def _open_closure(
         raise
 
     return chunk, env, closure.body
-
-
-def _resolved_call(
-    runtime: Runtime,
-    owner: EntityID,
-    node: EntityID,
-    target: EntityID | Closure,
-    operation: str,
-) -> tuple[
-    EntityID,
-    Closure | None,
-]:
-    active = runtime.active.state
-
-    if isinstance(target, Closure):
-        if not active.contains(target.owner):
-            exc = LanguageError(
-                f"{owner.value}: apply of closure whose owner "
-                f"{target.owner.value} is not in the active state"
-            )
-            raise _attach(
-                exc,
-                "language",
-                "absent",
-                _detail(
-                    entity=target.owner,
-                    operation=operation,
-                ),
-                owner,
-                node,
-            )
-
-        if not active.contains(target.body):
-            exc = LanguageError(
-                f"{owner.value}: apply of closure whose body "
-                f"{target.body.value} is not in the active state"
-            )
-            raise _attach(
-                exc,
-                "language",
-                "absent",
-                _detail(
-                    entity=target.body,
-                    operation=operation,
-                ),
-                owner,
-                node,
-            )
-
-        return target.owner, target
-
-    if not active.contains(target):
-        exc = LanguageError(
-            f"{owner.value}: apply of {target.value}, "
-            f"which is not in the active state"
-        )
-        raise _attach(
-            exc,
-            "language",
-            "absent",
-            _detail(
-                entity=target,
-                operation=operation,
-            ),
-            owner,
-            node,
-        )
-
-    return target, None
-
-
-def _define_for_operation(
-    active: Any,
-    edits: Mapping,
-    operation: str,
-    function: EntityID,
-    node: EntityID,
-) -> Any:
-    try:
-        return define(
-            active,
-            edits,
-        )
-    except LanguageError as exc:
-        _attach(
-            exc,
-            "language",
-            "malformed",
-            _detail(
-                operation=operation,
-                problem=str(exc),
-            ),
-            function,
-            node,
-        )
-        raise
 
 
 def _execute(
@@ -870,8 +499,15 @@ def _execute(
 
                 elif op == "INT":
                     value = stack[-1]
+                    named_field = (
+                        instr[1] == "item"
+                        and isinstance(value, str)
+                        and machine_semantics.execute(
+                            "INSPECT", stack[-2]
+                        )[0] in ("cell", "constraint", "relation")
+                    )
 
-                    if not _is_int(value):
+                    if not (_is_int(value) or named_field):
                         exc = LanguageError(
                             f"{activation.entity.value}: "
                             f"{instr[1]} operands must be int"
@@ -1215,92 +851,74 @@ def _execute(
 
                 elif op == "TUPLE":
                     value = stack.pop()
-                    items = _items(value)
 
-                    if items is None:
+                    if instr[1] in ("len", "item", "slice"):
+                        try:
+                            machine_semantics.execute("LEN", value)
+                        except machine_semantics.SemanticFailure as error:
+                            exc = LanguageError(
+                                f"{activation.entity.value}: "
+                                f"{instr[1]}: {error}"
+                            )
+                            detail = tuple(
+                                (
+                                    key,
+                                    instr[1] if key == "operation" else value,
+                                )
+                                for key, value in error.detail
+                            )
+                            raise _attach(
+                                exc,
+                                "language",
+                                error.kind,
+                                detail,
+                                current_function,
+                                current_node,
+                            ) from error
+
+                        stack.append(value)
+                    else:
+                        items = _items(value)
+
+                        if items is None:
+                            exc = LanguageError(
+                                f"{activation.entity.value}: "
+                                f"{instr[1]} operands must be tuples"
+                            )
+                            raise _attach(
+                                exc,
+                                "language",
+                                "wrong_kind",
+                                _detail(
+                                    expected="tuple",
+                                    got=kind_of(value),
+                                    operation=instr[1],
+                                ),
+                                current_function,
+                                current_node,
+                            )
+
+                        stack.append(items)
+                elif op in ("INSPECT", "RECORD", "LEN", "ITEM", "SLICE"):
+                    values = _pop_n(stack, machine_semantics.ARITY[op])
+
+                    try:
+                        result = machine_semantics.execute(op, *values)
+                    except machine_semantics.SemanticFailure as error:
                         exc = LanguageError(
                             f"{activation.entity.value}: "
-                            f"{instr[1]} operands must be tuples"
+                            f"{op.lower()}: {error}"
                         )
                         raise _attach(
                             exc,
                             "language",
-                            "wrong_kind",
-                            _detail(
-                                expected="tuple",
-                                got=kind_of(value),
-                                operation=instr[1],
-                            ),
+                            error.kind,
+                            error.detail,
                             current_function,
                             current_node,
-                        )
+                        ) from error
 
-                    stack.append(items)
-
-                elif op == "LEN":
-                    stack.append(
-                        len(stack.pop())
-                    )
-
-                elif op == "ITEM":
-                    index = stack.pop()
-                    items = stack.pop()
-
-                    if not 0 <= index < len(items):
-                        exc = LanguageError(
-                            f"{activation.entity.value}: "
-                            f"item index {index} is outside "
-                            f"a tuple of {len(items)}"
-                        )
-                        raise _attach(
-                            exc,
-                            "language",
-                            "out_of_range",
-                            _detail(
-                                index=index,
-                                length=len(items),
-                                operation="item",
-                            ),
-                            current_function,
-                            current_node,
-                        )
-
-                    stack.append(
-                        items[index]
-                    )
-
-                elif op == "SLICE":
-                    stop = stack.pop()
-                    start = stack.pop()
-                    items = stack.pop()
-
-                    if not (
-                        0 <= start
-                        <= stop
-                        <= len(items)
-                    ):
-                        exc = LanguageError(
-                            f"{activation.entity.value}: "
-                            f"slice {start}:{stop} is outside "
-                            f"a tuple of {len(items)}"
-                        )
-                        raise _attach(
-                            exc,
-                            "language",
-                            "out_of_range",
-                            _detail(
-                                length=len(items),
-                                operation="slice",
-                                start=start,
-                                stop=stop,
-                            ),
-                            current_function,
-                            current_node,
-                        )
-
-                    stack.append(
-                        items[start:stop]
-                    )
+                    stack.append(result)
 
                 elif op == "CONCAT":
                     right = stack.pop()

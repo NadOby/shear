@@ -1,15 +1,4 @@
-source_blob = "5d717ec8d0f0680754818788316369d8784c6626"
-
-[[survivor]]
-kind = "constant"
-source = "8,"
-occurrence = 1
-classification = "unspecified"
-reason = """
-The byte width used to delimit ownership count in the Python StateID encoding
-is an implementation representation detail; identity is specified by semantic
-content, not this particular byte layout.
-"""
+source_blob = "050cb7c35111e32ee22a8d0227d6c83a243e071f"
 
 [[survivor]]
 kind = "boolean"
@@ -21,42 +10,6 @@ A constructed State always derives its id from the same canonical content that
 _content_bytes returns. Changing this conjunction to disjunction differs only
 for an internally forged inconsistent State or a SHA-256 collision; behaviour
 for either is outside the reference-model state contract.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "8,"
-occurrence = 0
-classification = "unspecified"
-reason = """
-The byte width used to delimit the value count in the Python StateID encoding
-is an implementation representation detail; identity is specified by semantic
-content, not this particular byte layout.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "key=lambda item: item[0]"
-occurrence = 0
-classification = "unspecified"
-reason = """
-Sorting value entries by their canonical entity bytes is one deterministic
-serialization layout. Sorting the complete entity/version entries by their
-version component remains deterministic and preserves the binding of each
-entity to its version, but changes the concrete digest representation, which
-is not specified.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "key=lambda item: item[0]"
-occurrence = 1
-classification = "unspecified"
-reason = """
-Sorting ownership entries by their canonical owner bytes is one deterministic
-serialization layout. Sorting complete owner/children entries by their
-children component remains deterministic for a valid ownership forest but
-changes the concrete digest representation, which is not specified.
 """
 
 [[survivor]]
@@ -90,4 +43,26 @@ operand, returning NotImplemented participates in Python's reflected equality
 protocol, while returning None suppresses that dispatch. That host-language
 cross-type interoperability is observable but is not part of the SHEAR state
 equality contract.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "init=False, repr=False, compare=False,"
+occurrence = 2
+classification = "equivalent"
+reason = """
+State defines its own __eq__ and __hash__. Neither method reads the
+compare flag of the derived _parents index, so flipping it leaves equality
+and hashing unchanged.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "init=False, repr=False, compare=False,"
+occurrence = 1
+classification = "unspecified"
+reason = """
+Including the derived parent index changes Python's diagnostic repr.
+SHEAR defines canonical state content, equality and identity independently
+of this diagnostic text.
 """

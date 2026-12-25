@@ -12,10 +12,9 @@ from .identity import EntityID, StateID
 from .ownership import (
     OwnershipError,
     OwnershipMap,
-    normalize_ownership,
+    _ownership_indexes,
     owned_children,
     owned_subtree,
-    owner_of,
 )
 from .relations import check_relation_endpoints
 from .references import (
@@ -108,6 +107,10 @@ class State:
         tuple[EntityID, ...],
     ] = field(default_factory=dict)
 
+    _parents: Mapping[EntityID, EntityID] = field(
+        init=False, repr=False, compare=False,
+    )
+
     def __post_init__(self) -> None:
         for entity, value in self.values.items():
             if value.entity != entity:
@@ -140,9 +143,8 @@ class State:
                         f"owned entity {child.value} is absent from state"
                     )
 
-        immutable_ownership = MappingProxyType(
-            dict(normalize_ownership(supplied_ownership))
-        )
+        normalized, parents = _ownership_indexes(supplied_ownership)
+        immutable_ownership = MappingProxyType(normalized)
 
         # Relations are structural references: every endpoint must be
         # present (relation_model.md section 3).
@@ -159,6 +161,7 @@ class State:
 
         object.__setattr__(self, "values", immutable_values)
         object.__setattr__(self, "ownership", immutable_ownership)
+        object.__setattr__(self, "_parents", MappingProxyType(parents))
         object.__setattr__(self, "id", state_id)
 
     def __eq__(self, other: object) -> bool:
@@ -255,10 +258,7 @@ class State:
                 f"{entity.value} is absent from {self.id.value}"
             )
 
-        return owner_of(
-            self.ownership,
-            entity,
-        )
+        return self._parents.get(entity)
 
     def owned_children(
         self,

@@ -1,49 +1,33 @@
-# Handoff
+# GH-123 checkpoint
 
-## Current state
+Current candidate `636795c` incorporates main at `e2cb46c`. See the
+[qualification report](docs/experimental/GH-123-QUALIFICATION.md) and
+[route evidence and owner decisions](docs/experimental/GH-123-ROUTES.md).
+All 304 guarded vectors and 17 boundaries passed. Both previously flagged
+edge workloads are now below the ceiling. Ordinary tests and all eight
+acceptance shards passed on `41949bf`. The [first campaign](https://github.com/NadOby/shear/actions/runs/51824879052)
+reported 1,609 kills, 83 classified survivors, nine timeouts and eight
+unclassified survivors. Four previously classified State encoding mutations
+were killed and their entries removed. Two discarded VM literals and the
+State compare flag are equivalent. The State repr flag is unspecified.
+The new stack regression caught VM mutations 61, 62, 82 and 83 locally.
+Verify the replacement campaign on the final head across all nine targets
+(1,709 sites and 87 classified survivors) before independent signoff.
+Keep #123 open until positive acceptance. Raw measurements are retained
+locally in `.local/gh123-*`.
 
-- Issue: #107 – mutation survivor repin revalidation.
-- Branch: `task/107-repin-revalidation`.
-- Baseline: `4cb022747b80fa94860cb8b97d7992d468de9dde`.
-- Frozen documentation deliverable: `8a0f5a90bd67fde628ea809fc74032801535dcb1`.
-- Plan-owned files: `docs/roadmap.md`,
-  `docs/verification_hardening.md`, `CHANGES.md`.
-- Role: Resolve – independent re-Review required.
-- Independent Review: REQUEST RESOLVE (one P2, one P3).
-- No production, test or golden-record changes.
-- No PR opened.
+## Earlier checkpoint
 
-## Deliverable
+Tested revision `2fe5daaf61545ca4103054e2cafca6fb6690a206` on `task/123-complete-constraints` has independent review approval for resource qualification. [Run 50812004834](https://github.com/NadOby/shear/actions/runs/50812004834) and all eight frozen shards passed. These checks do not establish production acceptance or authorize publication.
 
-- Review and Publish reject repins without complete same-head
-  revalidation of affected classified survivors.
-- Existing CI campaigns provide JSONL execution evidence.
-- Review verifies every affected key actually executed and survived
-  with matching source and engine pins.
-- Sampling, skipped mutants and post-merge evidence are insufficient.
-- Ordinary PR testing and mutation infrastructure remain unchanged.
+Authorization A covers replacement of obsolete non-frozen preflight counts with issuance and live checks. Authorization B allows work while the historical inspection-scaling failure stays open.
 
-## Review resolution
+Warm sampling is complete for all 15 representative workloads at measured revision `d9294aa49379d94e3da38f878a7f1215e1406528`. All exceeded both 1000x ceilings, with median-ratio 95% bootstrap lower bounds above threshold, across 1,800 completed paired blocks. The separate exploratory cold independent-validation measurement remains the ten-context run at `2fe5daa` with a median near 51 ms per workload. See [GH-123 constraint-function warm latency baseline](docs/experimental/GH-123-CONSTRAINT-BASELINE.md) for the full results and limits.
 
-- P2 – stale handoff: replaced the #124 checkpoint with this
-  #107 checkpoint. Reviewed deliverable and baseline are identified.
-- P3 – historical wording in `docs/verification_hardening.md`:
-  non-blocking; unchanged. It describes the earlier documentation
-  move, not the new #107 requirements.
-- Full campaigns remain acceptable for infrequent repins.
-  No survivor-only execution mode is introduced.
+The original-verifier experiment at `2c49b61` exceeded both 1,000× ceilings on all four workloads. The test-only fused encoding run at `8adccd04a7200ab202a094a686b1e9ea827e8c70` completed all 480 paired blocks. The prepared handwritten and generated VM bodies met both ceilings, with largest 95% bootstrap upper bounds of 656× and 779×. The generic VM exceeded both ceilings on every workload. Each worker checked encoding and identity equivalence for 675 artifacts across five deployments, with the semantic witnesses run before patching. Production approval remains open, and #130 stays out of scope. See [GH-123 constraint-function specialization](docs/experimental/GH-123-CONSTRAINT-SPECIALIZATION.md).
 
-## Verification
+Authority and integration plan: [GH-123 execution proof authority](docs/experimental/GH-123-EXECUTION-PROOF-AUTHORITY.md) and [GH-123 execution proof integration plan](docs/experimental/GH-123-EXECUTION-PROOF-INTEGRATION-PLAN.md).
 
-- Ordinary CI passed at `8a0f5a9`: run `39375493165`.
-- The `tests` job succeeded. Optional mutation campaign was skipped,
-  as expected for this documentation-only change.
-- Final-head CI must be checked after this metadata correction.
+The shared evaluator diagnostic in the [indexed lookup results](docs/experimental/GH-123-CONSTRAINT-SPECIALIZATION.md#shared-evaluator-with-indexed-lookups) passed 104 fixed vectors and five mutation/recovery checks. Thirteen of 15 adapter medians exceeded 1,000×. Both the full live scan and per-node checks remain material. Keep test-only patches out of production pending authority review and qualification.
 
-## Next action
-
-1. Verify this commit and applicable CI.
-2. Obtain independent re-Review of the complete final diff.
-3. After approval, Publish with `Closes #107`.
-
-The owner retains publication authority.
+The [native specialization run](docs/experimental/GH-123-AUTOMATIC-SPECIALIZATION.md) at `5df55bb` completed 1,800 pairs. All 15 representative workloads met the median and p95 point thresholds. One p95 interval crossed 1,000×. The shared evaluator is still the default. Complete full qualification before any acceptance decision.

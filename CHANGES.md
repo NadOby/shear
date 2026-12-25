@@ -2071,6 +2071,22 @@ negative and inconclusive experiments.
 - Ordinary PR testing is unchanged. No new mutation infrastructure,
   production semantics, tests or golden records were added.
 
+## 2026-12-23
+
+### Scoped constraint specialization (GH-123)
+
+- Added an opt-in candidate that compiles canonical declarations into ordinary SHEAR functions and reuses admitted code across subjects and budgets.
+- Added optional exact artifact snapshots with verification at admission, deployment checks and node openings. Unsupported shapes retain full verification.
+- Recorded representative warm results and remaining qualification limits in the [specialization report](docs/experimental/GH-123-AUTOMATIC-SPECIALIZATION.md).
+- Split long flat conjunctions and disjunctions of determinate leaves into linked functions with absolute budget positions. Added exact-node scaling workloads to the scoped benchmark.
+- Retain the immutable child-to-owner index built during state validation. Direct owner lookups now use the index without changing canonical state content.
+- Compile long flat groups of two-sided integer ranges into a bounded-range table and a shared SHEAR loop in the opt-in candidate. The VM checks each visited leaf's budget and bounds.
+- Preserve authenticated admission across explicit and nested trials. Resolve live callback methods only on VM request so host lookup failures keep their original identity.
+- Bind restricted execution to the issued compiler number and session runtime. Report executor and registry provenance from the authenticated proof when live metadata changes during a call.
+- Share one authenticated, scope-owned continuation across live callback declarations and budgets. Include it in capacity and release accounting. Measure matched runtime operations with the scoped benchmark.
+- Recorded the [scoped audit](docs/experimental/GH-123-SCOPED-AUDIT.md) and a reproducible resource probe. Matched cold and scaling qualification remains open.
+- Compile a root External into a small admitted request and resume pair. Nested callbacks retain the general continuation. Each layout occupies a separate scope slot, and both check live authority before resumption.
+
 ## 2026-12-25
 
 ### Recursive relational query (GH-128)
@@ -2080,3 +2096,8 @@ negative and inconclusive experiments.
 ### Link endpoint arity (GH-110)
 
 - Reject tuple endpoints when loading a function’s links or defining a replacement link table, including unused targets and singleton tuples.
+
+### Constraint qualification (GH-123)
+
+- Compile short flat groups with registered External leaves using ordinary SHEAR locals for Unknown propagation. Compile negation chains over leaves with a single path-length budget check.
+- Measure cold preparation and scope retention, witness each frozen grader route, and distinguish live root callbacks from registered verdicts.

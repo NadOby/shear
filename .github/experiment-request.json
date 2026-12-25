@@ -1,0 +1,13 @@
+{
+  "argv": [
+    "python",
+    "-m",
+    "tests.constraint_functions_definition_oracle_comparison",
+    "--output-dir",
+    "experiment-output",
+    "--suite",
+    "full",
+    "--samples",
+    "8"
+  ]
+}
