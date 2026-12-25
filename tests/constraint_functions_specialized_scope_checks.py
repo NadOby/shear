@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from shear import (
-    CellDeclaration, ConstraintResult, EntityID, EvaluationContext, Evaluator, External, IntRange,
+    CellDeclaration, ConstraintResult, EntityID, EvaluationContext, Evaluator, External, IntRange, Not,
     IsKind, Relation, RelationConstraintRejected, Role, canonicalize, machine,
 )
 from shear.examples._support import program
@@ -312,6 +312,32 @@ class SpecializedScopeChecks(unittest.TestCase):
             with self.assertRaises(AdmissionRejected):
                 candidate.evaluate_external("policy", 3, 1, revoke)
             self.assertEqual(calls, [2])
+
+    def test_live_leaf_and_nested_programs_keep_distinct_frames(self):
+        calls = []
+
+        def observe(subject):
+            calls.append(subject)
+            return ConstraintResult.SATISFIED
+
+        def nested(budget):
+            return candidate._run_external_continuation(
+                Not(External("check")), 7, budget, {"check": observe},
+            ).outcome
+
+        with candidate.specialization_scope(max_entries=2) as cache:
+            self.assertEqual(nested(1), "unknown")
+            self.assertEqual(calls, [])
+            self.assertEqual(candidate.evaluate_external("check", 7, None, observe).outcome,
+                             "satisfied")
+            self.assertEqual(nested(2), "violated")
+            self.assertEqual(calls, [7, 7])
+            self.assertEqual(len(cache), 2)
+            self.assertEqual(candidate.evaluate_external("absent", 7, 1).outcome,
+                             "unknown")
+            with self.assertRaisesRegex(RuntimeError, "capacity"):
+                _semantic(INT)
+        self.assertFalse(cache)
 
     def test_dynamic_callbacks_reenter_continuation_and_keep_canonical_subject(self):
         subject = {"payload": [1, True]}

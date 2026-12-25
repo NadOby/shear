@@ -693,14 +693,38 @@ def semantic(case: CandidateInput) -> Observation:
     return _observation(result)
 
 
+def _external_leaf_entities():
+    """Lower a live External root. No parent frame remains after RESUME."""
+    budget = ("arg", "budget")
+    arguments = ("item", ("arg", "constraint"), ("lit", "arguments"))
+    remaining = (
+        "if", ("eq", budget, ("lit", None)),
+        budget, ("sub", budget, ("lit", 1)),
+    )
+    request = (
+        "tuple", ("lit", "external"), ("item", arguments, ("lit", 0)),
+        ("arg", "subject"), ("tuple", remaining, ("lit", None)),
+    )
+    return {
+        CONTINUATION_START: Function(
+            ("subject", "constraint", "budget"),
+            ("if", ("eq", budget, ("lit", 0)), ("lit", "unknown"), request),
+        ),
+        CONTINUATION_RESUME: Function(
+            ("continuation", "verdict"), ("arg", "verdict"),
+        ),
+    }
+
+
 def _scoped_continuation(cache: _SpecializationCache, constraint: Constraint):
-    """One scope-owned VM program handles live callback requests and resumes."""
+    """Share each live program across subjects, evaluator names and budgets."""
     generation = _PRIVATE_COMPILER_GENERATION
     if type(generation) is not int or generation < 1:
         raise ValueError("compiler generation must be a positive integer")
     if not isinstance(constraint, Constraint):
         raise TypeError("expected a semantic constraint")
-    key = (CONTINUATION_START, generation, _PRIVATE_SEMANTIC_AUTHORITY)
+    leaf = type(constraint) is External
+    key = (CONTINUATION_START, leaf, generation, _PRIVATE_SEMANTIC_AUTHORITY)
     with cache.lock:
         if cache.closed:
             raise RuntimeError("specialization scope is closed")
@@ -708,14 +732,17 @@ def _scoped_continuation(cache: _SpecializationCache, constraint: Constraint):
         if prepared is None:
             if len(cache.deployments) >= cache.max_entries:
                 raise RuntimeError("specialization cache capacity exceeded")
-            # Only START binds the declaration in the standalone program.
-            # Supply it and the budget as operands on every scoped invocation.
-            definitions = continuation_entities(constraint)
-            definitions[CONTINUATION_START] = Function(
-                ("subject", "constraint", "budget"),
-                ("call", "evaluate", ("arg", "subject"), ("arg", "constraint"),
-                 ("arg", "budget"), ("lit", None)),
-            )
+            if leaf:
+                definitions = _external_leaf_entities()
+            else:
+                # Only START binds the declaration in the standalone program.
+                # Supply it and the budget as operands on every scoped invocation.
+                definitions = continuation_entities(constraint)
+                definitions[CONTINUATION_START] = Function(
+                    ("subject", "constraint", "budget"),
+                    ("call", "evaluate", ("arg", "subject"), ("arg", "constraint"),
+                     ("arg", "budget"), ("lit", None)),
+                )
             executor = RestrictedExecutor(
                 exact_artifact_snapshots=cache.exact_artifact_snapshots,
             )

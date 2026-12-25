@@ -2085,3 +2085,4 @@ negative and inconclusive experiments.
 - Bind restricted execution to the issued compiler number and session runtime. Report executor and registry provenance from the authenticated proof when live metadata changes during a call.
 - Share one authenticated, scope-owned continuation across live callback declarations and budgets. Include it in capacity and release accounting. Measure matched runtime operations with the scoped benchmark.
 - Recorded the [scoped audit](docs/experimental/GH-123-SCOPED-AUDIT.md) and a reproducible resource probe. Matched cold and scaling qualification remains open.
+- Compile a root External into a small admitted request and resume pair. Nested callbacks retain the general continuation. Each layout occupies a separate scope slot, and both check live authority before resumption.
