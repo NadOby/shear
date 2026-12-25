@@ -98,7 +98,7 @@ def isolation():
                    entries=[entry.value for entry in entries])
 
 
-def graders():
+def graders(boundaries_only=False):
     vectors = acceptance_vectors()
     boundaries = iter(BOUNDARY_CASES)
     indexed = iter(enumerate(vectors))
@@ -118,6 +118,14 @@ def graders():
         if kind == "semantic":
             if entries != [adapter.SPECIALIZED_ENTRY]:
                 raise AssertionError((name, entries))
+        elif name == "constraint_identity":
+            if set(entries) != {adapter.PROJECT_EQUAL, adapter.CONTINUATION_START,
+                                adapter.CONTINUATION_RESUME}:
+                raise AssertionError((name, entries))
+        elif name == "candidate_version":
+            if set(entries) != {adapter.RECONSTRUCT_ENTRY, adapter.PROJECT_EQUAL,
+                                adapter.REGISTERED_ENTRY}:
+                raise AssertionError((name, entries))
         elif set(entries) - allowed or (name in MACHINE_REQUIRED and not entries):
             raise AssertionError((name, entries))
         return result
@@ -134,18 +142,23 @@ def graders():
         adapter.specialization_scope() as cache,
         candidate_execution_guard(adapter.EVALUATOR_ENTRIES) as opened,
     ):
-        report = assess("complete-shear-constraints", semantic)
-        if report.checked != len(vectors) or not report.vector_passed:
-            raise AssertionError(report.failures[:10])
+        if not boundaries_only:
+            report = assess("complete-shear-constraints", semantic)
+            if report.checked != len(vectors) or not report.vector_passed:
+                raise AssertionError(report.failures[:10])
+            record(vectors=report.checked)
         runtime = assess_boundaries("complete-shear-constraints", boundary)
         if not runtime.complete_contract or not runtime.passed:
             raise AssertionError(runtime.failures[:10])
-        record(vectors=report.checked, boundaries=len(BOUNDARY_CASES),
+        record(boundaries=len(BOUNDARY_CASES),
                deployments=len(cache))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("isolation", "graders"))
+    parser.add_argument("mode", choices=("isolation", "graders", "boundaries"))
     args = parser.parse_args()
-    {"isolation": isolation, "graders": graders}[args.mode]()
+    if args.mode == "isolation":
+        isolation()
+    else:
+        graders(boundaries_only=args.mode == "boundaries")

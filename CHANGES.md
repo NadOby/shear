@@ -2096,3 +2096,8 @@ negative and inconclusive experiments.
 ### Link endpoint arity (GH-110)
 
 - Reject tuple endpoints when loading a function’s links or defining a replacement link table, including unused targets and singleton tuples.
+
+### Constraint qualification (GH-123)
+
+- Compile short flat groups with registered External leaves using ordinary SHEAR locals for Unknown propagation. Compile negation chains over leaves with a single path-length budget check.
+- Measure cold preparation and scope retention, witness each frozen grader route, and distinguish live root callbacks from registered verdicts.

@@ -176,6 +176,34 @@ class SpecializedScopeChecks(unittest.TestCase):
             self.assertEqual(_semantic(expression, {b"a": 1}), "violated")
             self.assertEqual(_semantic(expression, {shaped: 2}), "violated")
 
+    def test_negated_leaves_and_short_external_groups(self):
+        missing = ("external", "absent")
+        known = ("external", "known")
+        registrations = (("known", "satisfied"),)
+        leaves = (missing, known, *(("int_range", i, i + 10) for i in range(7)))
+        expressions = [
+            (op, *leaves[:size]) for op in ("all_of", "any_of")
+            for size in (1, 2, 8, 9)
+        ]
+        for leaf in (INT, missing):
+            for _ in range(3):
+                leaf = ("not", leaf)
+                expressions.append(leaf)
+        with candidate.specialization_scope():
+            for expression in expressions:
+                declaration = candidate._constraint(expression)
+                for subject in (5, -1, "x"):
+                    for budget in (0, 1, 2, 3, 4, 8, 9, 10, None):
+                        context = EvaluationContext(
+                            {"known": Evaluator(lambda _: ConstraintResult.SATISFIED)},
+                            budget,
+                        )
+                        expected = declaration.evaluate(subject, context).value
+                        with self.subTest(expr=expression, subject=subject, budget=budget):
+                            self.assertEqual(
+                                _semantic(expression, subject, budget, registrations), expected,
+                            )
+
     def test_registered_authorities_partition_the_cache(self):
         expression = ("external", "policy")
         positive = (("policy", "satisfied"),)

@@ -226,8 +226,48 @@ def entities(constraint: Constraint) -> dict[EntityID, Function | Relation]:
         define(entity, _NODE_PARAMS, _charge(body), targets)
         return entity
 
+    def short_fold(group: AllOf | AnyOf, targets: dict[str, EntityID]) -> tuple:
+        # A flat group fits one function. Carry Unknown forward in a local
+        # until a decisive result overrides it. Each leaf runs at most once.
+        decisive, neutral = (_NO, _SAT) if isinstance(group, AllOf) else (_SAT, _NO)
+        body = ("arg", f"result{len(group.parts)}")
+        for index in reversed(range(len(group.parts))):
+            leaf = _leaf(group.parts[index], targets)
+            value = ("arg", f"value{index}")
+            prior = ("arg", f"result{index}") if index else neutral
+            body = (
+                "if", ("eq", _BUDGET, ("lit", index + 1)), _UNKNOWN,
+                ("let", f"value{index}", leaf,
+                 ("if", ("eq", value, decisive), decisive,
+                  ("let", f"result{index + 1}",
+                   ("if", ("eq", value, _UNKNOWN), _UNKNOWN, prior), body))),
+            )
+        return ("if", ("eq", _BUDGET, _ZERO), _UNKNOWN, body)
+
     targets = {}
-    if isinstance(constraint, (AllOf, AnyOf, Not, Role)):
+    part = constraint
+    depth = 0
+    while isinstance(part, Not):
+        depth += 1
+        part = part.part
+    if depth and isinstance(part, (*_DEFINITE_LEAVES, External)):
+        # A chain of negations has exactly one path. Exhaustion anywhere
+        # yields Unknown. Only odd parity changes the leaf verdict.
+        verdict = _leaf(part, targets)
+        if depth % 2:
+            targets["negate"] = candidate.LOGIC_NOT
+            verdict = ("call", "negate", verdict)
+        exhausted = ("if", ("eq", _BUDGET, ("lit", None)), ("lit", False),
+                     ("lt", _BUDGET, ("lit", depth + 1)))
+        body = ("if", exhausted, _UNKNOWN, verdict)
+    elif (
+        isinstance(constraint, (AllOf, AnyOf))
+        and len(constraint.parts) <= 8
+        and any(isinstance(p, External) for p in constraint.parts)
+        and all(isinstance(p, (*_DEFINITE_LEAVES, External)) for p in constraint.parts)
+    ):
+        body = short_fold(constraint, targets)
+    elif isinstance(constraint, (AllOf, AnyOf, Not, Role)):
         if (
             isinstance(constraint, (AllOf, AnyOf))
             and all(isinstance(part, _DEFINITE_LEAVES) for part in constraint.parts)
