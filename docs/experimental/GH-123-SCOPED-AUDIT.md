@@ -8,6 +8,44 @@ They do not certify a fresh run of those suites. The accounting follows
 `docs/constraint_functions_complete_benchmarks.md`. GH-123 tests sufficiency.
 No migration or net-savings score is assumed.
 
+## Follow-up through 636795c
+
+See the [case-level route audit](GH-123-ROUTES.md) and
+[qualification measurements](GH-123-QUALIFICATION.md). The following
+verdict and ledger describe the earlier revision. Three additional
+constraint-specific rules apply to the integrated candidate.
+
+**21. External leaf compilation, added.** In
+`tests/constraint_functions_complete_candidate.py`, an exact External root
+selects `_external_leaf_entities`. The admitted START program reads the
+declaration name, checks budget, and either returns Unknown or emits the
+request and remaining budget with an empty frame chain. RESUME returns the
+callback verdict because the root has no parent. The host still authenticates
+both entries. Other roots use the general continuation. Each layout occupies
+one slot per generation and authority. Evaluator name, subject and budget
+remain invocation data. Test distinct frames, shared capacity, callback
+replacement, failure identity and revocation before resume.
+
+**22. Short registered groups, added.** In
+`tests/constraint_functions_specialized_source.py`, an AllOf or AnyOf with
+at most eight leaves including External uses local bindings. The generated
+program checks each absolute visit position before lookup. It carries an
+Unknown result forward until a decisive child overrides it. Longer groups
+and composite children still use linked evaluation. Exercise both folds,
+missing and registered names, decisive results and the eight-to-nine split.
+
+**23. Negation chains, added.** The same generator counts a root chain of
+Not nodes ending at one leaf. There is only one possible path. The emitted
+program checks that the budget covers the entire chain and leaf, evaluates
+that leaf once, and calls SHEAR negation for odd parity. Unknown stays
+Unknown for either parity. Test odd and even chains, a missing External,
+an integer and exhausted, exact and unbounded budgets. Neither lowering
+receives a subject during compilation.
+
+This brings the fixed ledger to 23 rules, 13 generic and ten specialized,
+16 additions and seven extensions. All M and N obligations remain. There
+is no removal credit. The specialized adapter remains opt-in.
+
 ## Verdict at c170257
 
 **Inconclusive under sections 10–12. Keep GH-123 open.** Independent

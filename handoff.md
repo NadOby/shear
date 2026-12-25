@@ -1,5 +1,16 @@
 # GH-123 checkpoint
 
+Current candidate `636795c` incorporates main at `e2cb46c`. See the
+[qualification report](docs/experimental/GH-123-QUALIFICATION.md) and
+[route evidence and owner decisions](docs/experimental/GH-123-ROUTES.md).
+The live root cost was reduced. Recheck the two flagged edge workloads,
+all eight CI shards and the complete nine-target mutation campaign
+(1,709 sites, 87 classified survivors) before final independent review.
+Keep #123 open until positive acceptance. Raw measurements are retained
+locally in `.local/gh123-*`.
+
+## Earlier checkpoint
+
 Tested revision `2fe5daaf61545ca4103054e2cafca6fb6690a206` on `task/123-complete-constraints` has independent review approval for resource qualification. [Run 50812004834](https://github.com/NadOby/shear/actions/runs/50812004834) and all eight frozen shards passed. These checks do not establish production acceptance or authorize publication.
 
 Authorization A covers replacement of obsolete non-frozen preflight counts with issuance and live checks. Authorization B allows work while the historical inspection-scaling failure stays open.
