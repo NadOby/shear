@@ -128,6 +128,18 @@ def _measure(row, worker=None):
     _emit("summary", **metadata, **summary)
 
 
+def _timed_semantic(case):
+    """Keep fallback assertions in the guarded witnesses outside the clock."""
+    request = b.CandidateInput(
+        case["expression"], case["subject"], case["budget"], case["externals"],
+    )
+
+    def invoke():
+        return candidate.semantic(request).outcome
+
+    return invoke
+
+
 def _scope_measurement(cases, entry, verifier, worker=None):
     rows = []
     with candidate.specialization_scope(
@@ -180,7 +192,12 @@ def _scope_measurement(cases, entry, verifier, worker=None):
                     b._checked_call(row["calls"]["candidate"], row["expected"])
                     if not opened or opened[-1][0] != deployment.source_state_id:
                         raise RuntimeError(row["workload"])
-                _measure(row, worker)
+                timed = dict(row, calls=dict(row["calls"], candidate=_timed_semantic(case)))
+                _measure(timed, worker)
+                with candidate_execution_guard({entry}) as opened:
+                    b._checked_call(row["calls"]["candidate"], row["expected"])
+                    if not opened or opened[-1][0] != deployment.source_state_id:
+                        raise RuntimeError(row["workload"])
             if len(cache) != len(issued) or any(
                 cache.get(k) is not v for k, v in issued.items()
             ):

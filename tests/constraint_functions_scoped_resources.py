@@ -1,5 +1,7 @@
 """GH-123 one-process-per-workload resource probe. Run from a SHEAR git checkout.
 
+Set GH123_LIVE_LEAF=1 to repeat only live on the integrated leaf revision.
+
 python3 tests/constraint_functions_scoped_resources.py > /tmp/shear-measure-rerun.jsonl
 
 Use Python 3.14 on Linux with /proc mounted. Run from the repository root.
@@ -34,6 +36,9 @@ from collections import Counter
 
 SHA = "c1702576c4b4a93aeac1e71f370d65a84a20b210"
 NAMES = ("8", "64", "256", "live")
+if os.getenv("GH123_LIVE_LEAF") == "1":
+    SHA = "1bede064da469e407aadff11be71c1a6e63a736b"
+    NAMES = ("live",)
 
 
 def require(ok, message):
