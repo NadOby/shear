@@ -35,6 +35,7 @@ from shear.lang import (
     FUNCTION_ROLE,
     Function,
     LanguageError,
+    _Builder,
     define,
     links,
     load,
@@ -264,7 +265,15 @@ class LanguageGraphMutationRegressionTests(unittest.TestCase):
             state.values[OTHER],
         )
 
-    def test_multitarget_link_loads_as_invalid_code(self) -> None:
+    def test_builder_rejects_multitarget_link_in_existing_scope(self) -> None:
+        targets = (EntityID("left"), EntityID("right"))
+        builder = _Builder(ENTITY, 0, {"many": targets})
+        self.assertEqual(
+            builder.resolve("many"),
+            (None, "link 'many' does not name a single entity"),
+        )
+
+    def test_multitarget_link_is_rejected_at_load(self) -> None:
         left = EntityID("left")
         right = EntityID("right")
         links_entity = EntityID("entity.links")
@@ -297,10 +306,8 @@ class LanguageGraphMutationRegressionTests(unittest.TestCase):
             ),
         })
 
-        loaded = load(state)
-
-        with self.assertRaises(LanguageError):
-            run(Runtime(loaded), ENTITY)
+        with self.assertRaisesRegex(LanguageError, "links role 'many' needs one entity"):
+            load(state)
 
     def test_label_name_must_be_a_non_empty_string(self) -> None:
         for name in ("", 0):

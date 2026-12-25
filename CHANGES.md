@@ -2076,3 +2076,7 @@ negative and inconclusive experiments.
 ### Recursive relational query (GH-128)
 
 - Refined the [design canaries](docs/corpus.md#recursive-relational-query) with a four-fact ancestor query that tests binding, recursion and duplicate paths using ordinary relations.
+
+### Link endpoint arity (GH-110)
+
+- Reject tuple endpoints when loading a function’s links or defining a replacement link table, including unused targets and singleton tuples.

@@ -33,6 +33,9 @@ from shear.lang import (
     LABEL_ROLE_PREFIX,
     LINK_ROLE_PREFIX,
     LINKS_KIND,
+    Function,
+    LanguageError,
+    define,
     load,
     run,
 )
@@ -129,6 +132,28 @@ class RecordTests(unittest.TestCase):
 
 class LanguageRelationTests(unittest.TestCase):
     """Every relation the language builds has its declared arity."""
+
+    def test_load_and_define_reject_tuple_links_even_when_unused(self):
+        f = EntityID("f")
+        table = EntityID("f.links")
+        body = Function((), ("lit", 1))
+        source = State.create({f: Value.create(f, body)})
+        graph = load(source)
+
+        for role in ("function", "unused"):
+            roles = {"function": f, "unused": f}
+            roles[role] = (f,)
+            relation = Relation(LINKS_KIND, roles)
+            program = State.create({
+                **source.values,
+                table: Value.create(table, relation),
+            })
+            with self.subTest(role=role, action="load"):
+                with self.assertRaisesRegex(LanguageError, f"links role '{role}'"):
+                    load(program)
+            with self.subTest(role=role, action="define"):
+                with self.assertRaisesRegex(LanguageError, f"links role '{role}'"):
+                    define(graph, {table: relation})
 
     def test_corpus_programs_and_their_runs(self):
         problems = []
