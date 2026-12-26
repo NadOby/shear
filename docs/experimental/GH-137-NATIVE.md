@@ -207,5 +207,12 @@ For ADD and LT, Python passes each EVAL instruction as a pair of its
 opcode and the referenced ID’s text. EMIT and CONDITIONAL match both
 pairs against distinct named operands in either storage order. Missing,
 malformed or mismatched instructions yield no tokens. Exact Python
-chunk checks still run first. This change excludes the root condition
-EVAL, where Python still passes only the reference to CONDITIONAL.
+chunk checks still run first.
+
+## GH-171 root condition
+
+Python passes the root instruction in the same pair format. CONDITIONAL
+requires exactly ("EVAL", target) for the nonempty comparison name.
+A missing or malformed pair, wrong opcode or mismatched name yields no
+tokens. Renaming both sides works only at the emitter boundary. Python
+still checks the fixed graph and rejects empty output before invoking cc.
