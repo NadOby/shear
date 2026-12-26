@@ -105,11 +105,33 @@ class Native(unittest.TestCase):
         dest = self.root / "invalid"
         for args in (("LT", 0, "JUMP"), ("LT", 1, "BRANCH"), ("GT", 0, "BRANCH")):
             self.assertEqual(admitted_run(self.emitter, CONDITIONAL, *args, "call", "identity"), ())
-        self.assertEqual(admitted_run(self.emitter, PLAN, "entry/0.6", "entry/0.4"),
-                         ("identity", "call"))
+        call = ("EVAL", "entry/0.5", "CALL", "offset", 1)
+        arg = ("ARG", "x")
+        plan = partial(admitted_run, self.emitter, PLAN, "a", "b")
+        self.assertEqual(plan("b", call, "a", arg), ("identity", "call"))
+        self.assertEqual(plan("a", arg, "b", call), ("identity", "call"))
+        self.assertEqual(plan("a", call, "b", arg), ("call", "identity"))
+        self.assertEqual(plan("a", call, "a", arg), (False, False))
+        self.assertEqual(plan("a", arg, "c", call), ("identity", False))
+        bad = (*call[:3], "unknown", 1)
+        self.assertEqual(plan("a", bad, "b", arg), (False, "identity"))
         reversed_tokens = admitted_run(self.emitter, CONDITIONAL, "LT", 0, "BRANCH",
                                        "identity", "call")
         self.assertEqual(reversed_tokens[6::3], ("x;", "offset(x);"))
+        run_emitter = self.emitter.run
+        for descriptions in (("a", call, "a", arg), ("a", arg, "c", call),
+                             ("a", bad, "b", arg)):
+            def corrupt(function, *args):
+                if function == PLAN:
+                    return run_emitter(PLAN, "a", "b", *descriptions)
+                return run_emitter(function, *args)
+
+            with patch.object(type(self.emitter), "run", side_effect=corrupt), patch("subprocess.run") as cc:
+                with self.assertRaisesRegex(ValueError, "unsupported successor plan"):
+                    build(session, version, dest, self.emitter)
+                cc.assert_not_called()
+                self.assertFalse(dest.exists())
+
         offset = ("y.number", "+", "7")
         plans = [("call",), ("identity", "call"), ("call", "call"), ("call", "unknown")]
         for replies in [[("bad",)], [offset, ("call", "identity"), ("return", "x;")],
