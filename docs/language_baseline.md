@@ -201,8 +201,10 @@ or the self-hosted instruction set. Host side effects remain with #57.
 
 #### B witnesses and route limits
 
-- **B1** — In `test_continuity_inference`, deleting the wrapper removes
-  every newly allocated ID. Recreating it restores the same set. Rebasing
+- **B1** — In `test_continuity_inference`, the wrapped raise reports a new node
+  ID with program kind `probe` and detail 7. Deleting the wrapper removes
+  every new ID and restores result 3. Recreating it restores the same set
+  and reports the saved node ID again. Rebasing
   the other label edit in either order produces the same state ID.
 - **B2** — In `test_closures`, both the renamed function's old ID and
   the removed closure body fail after the argument writes 7. Applying

@@ -2138,3 +2138,5 @@ negative and inconclusive experiments.
   retrying rejected splits, merges and nested trials.
 - Aligned callable value status with B2 and pinned the compiler operation
   sets for expanded expressions and admitted graph nodes.
+- Verified B1 error locations across deletion and recreation and corrected
+  the error specification for hosted lowering of catch and raise.
