@@ -182,7 +182,7 @@ corpus or the suites depended on that.)
 
 ## 4. Node identity and ownership
 
-**Provisional:**
+**Decided for the reference profile.**
 
 A node's `EntityID` is `<function>/<generation>.<index>`, numbered in
 preorder, so the root is index 0. Names are derived from the owning
@@ -195,7 +195,7 @@ under the name of an entity that exists, and a whole-function edit never
 takes a name of a generation the definition has recorded. A label edit
 leaves the recorded generation as it is (as before task 13), so a node a
 later edit creates can take the name of a node that an earlier label edit
-created and that has disappeared since (continuity_inference.md §6, Open).
+created and that has disappeared since (continuity_inference.md §6).
 
 Nodes are not content-addressed: equal subexpressions in two places are two
 entities (identity_model.md; content-hashed ids would merge identity with

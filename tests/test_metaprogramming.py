@@ -148,9 +148,10 @@ def program(extra: dict | None = None) -> State:
                 ("call", "increment"),
                 ("activate", "increment", code((), increment_body(10))),
                 ("call", "increment"),
+                ("read", "counter"),
             ),
         ),
-        BUMP_LINKS: links(BUMP, increment=INCREMENT),
+        BUMP_LINKS: links(BUMP, increment=INCREMENT, counter=COUNTER),
         REPLACE_SELF: Function(
             (),
             (

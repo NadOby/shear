@@ -141,7 +141,7 @@ subtree (relation_model.md §7, graph_form.md §7).
 
 ## 5. Code in flight
 
-**Provisional:**
+**Decided for the reference profile.**
 
 activation_model.md §5 decided that a frame executing when an activation
 happens keeps executing in the version it started in and holds that version.
@@ -210,7 +210,7 @@ holes equals `lit`.
 
 - ownership_model.md §13: none. The language creates no entities, removes no
   entities, and changes no ownership.
-- activation_model.md §5, code in flight: answered provisionally for this
+- activation_model.md §5, code in flight: answered for this
   language. Frames continue in their starting version; calls after activation
   enter the active version.
 - activation_model.md §3, capabilities: answered provisionally with the

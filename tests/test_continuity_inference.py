@@ -145,6 +145,22 @@ class RebaseTests(unittest.TestCase):
             {(F, "left"): ("lit", 10), (F, "right"): ("lit", 20)},
         )
 
+    def test_recreated_label_node_reuses_name_and_allows_disjoint_rebase(self):
+        from shear.transforms import rebase
+
+        wrap = {(F, "left"): ("mul", ("lit", 1), ("arg", "x"))}
+        first = define(self.state, wrap).destination
+        created = first.values.keys() - self.state.values.keys()
+        self.assertTrue(created)
+        removed = define(first, {(F, "left"): ("lit", 1)}).destination
+        self.assertTrue(created.isdisjoint(removed.values))
+        again = define(removed, wrap)
+        self.assertEqual(again.destination.values.keys() - removed.values.keys(), created)
+
+        other = define(removed, {(F, "right"): ("lit", 20)})
+        combined = rebase(other, again)
+        self.assertEqual(combined.destination.id, rebase(again, other).destination.id)
+
     def test_disjoint_edits_rebase_and_commute(self) -> None:
         from shear.transforms import rebase
 

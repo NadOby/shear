@@ -160,6 +160,29 @@ class CellTransferTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             runtime.read(A)
 
+    def test_named_conversion_runs_even_for_valid_content(self) -> None:
+        source = state(a=cell(IntRange(0, 10)))
+        runtime = Runtime(source)
+        runtime.write(A, 1)
+        original = runtime.active
+        update = transform_with_mapping(
+            source,
+            {B: cell(IntRange(0, 100))},
+            {A: B},
+            conversions={B: "increment"},
+        )
+
+        with self.assertRaises(ActivationRejected):
+            runtime.activate(update)
+        self.assertIs(runtime.active, original)
+        self.assertEqual(runtime.read(A), 1)
+
+        runtime.activate(
+            update,
+            {"increment": Converter(lambda sources: sources[A] + 1)},
+        )
+        self.assertEqual(runtime.read(B), 2)
+
     def test_widened_constraint_needs_no_conversion(self) -> None:
         source = state(a=cell(IntRange(0, 10)))
         runtime = Runtime(source)

@@ -62,9 +62,8 @@ not its holds.
 
 ## 3. Capability
 
-**Provisional:**
-
-Until capabilities are modelled.
+**Decided for the reference profile.** Each run requires its own explicit
+grant. The representation of that grant remains internal.
 
 A trial produces a candidate state, and activation_model.md §3 governs
 producing states with the embedded compiler as well as activating them. A
@@ -181,7 +180,7 @@ value and candidate location, while the isolated runtime remains discarded.
 ## 9. Deferred questions this program needed
 
 - activation_model.md §13, capability isolation for trials: answered
-  provisionally (section 3): code under trial runs with `may_activate=False`
+  for the reference profile (section 3): code under trial runs with `may_activate=False`
   regardless of the outer run's grant, so it cannot `activate` or `trial`
   itself.
 - ownership_model.md §13: none. `trial` creates no entities, removes no

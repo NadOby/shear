@@ -1,11 +1,11 @@
 # SHEAR language baseline before native compilation
 
 [GH-138](https://github.com/NadOby/shear/issues/138) inventories the
-language at `ff0d403`. **The baseline still needs owner decisions.**
-Closing this inventory leaves [#137](https://github.com/NadOby/shear/issues/137)
-deferred. Batch A is decided. Later batches remain proposals. Existing Decided
-rules and scoped owner approvals stand. Examples demonstrate behavior,
-including provisional behavior, without changing its status.
+language at `ff0d403`. **The owner has decided batches A and B.**
+[#137](https://github.com/NadOby/shear/issues/137) remains deferred pending
+the completion checks below. Decimal text limits remain tracked in
+[#143](https://github.com/NadOby/shear/issues/143). Host effects remain
+separate in #57.
 
 ## What an implementation must preserve
 
@@ -147,7 +147,22 @@ Hosted and self-hosted subsets gain no new syntax or execution options.
 
 ### B. Identity and effects across updates
 
-In [#141](https://github.com/NadOby/shear/issues/141), apply A’s value equality and error observations to these traces.
+**Decided for [#141](https://github.com/NadOby/shear/issues/141).**
+On 2026-12-26 the owner adopted B1–B5 as recommended at `eadaf7b`.
+The first column records the original gaps. The last column defines the
+reference profile and explains compatibility with existing programs.
+
+A reused ID alone cannot establish continuity across states. For a callable
+value, evaluate arguments before looking up its target in the active state.
+A missing target fails explicitly. Captures retain their values. A retained
+frame keeps its code but calls and cell accesses use the active version.
+Trial authority requires an explicit grant for each run and never passes
+into a candidate. Each named destination converter runs even on valid
+input. Splits and merges require conversion at each affected destination.
+Missing converters reject activation.
+
+These rules preserve reference behavior without extending hosted admission
+or the self-hosted instruction set. Host side effects remain with #57.
 
 | Gap and evidence | Smallest discriminator | Recommendation, alternative and compatibility |
 | --- | --- | --- |
@@ -156,6 +171,18 @@ In [#141](https://github.com/NadOby/shear/issues/141), apply A’s value equalit
 | B3. [Activation §5](activation_model.md) fixes frame retention but [self-modification §5](metaprogramming.md) provisionally selects subsequent callees. | Replace a callee returning 1 with one returning 2. Call it from the old frame and read a cell. | Keep the old frame's code and use active callees and cells. Snapshot dispatch would return 1 and change live-update programs. Preserve hold release on return and failure. |
 | B4. [Trial §3](language_trials.md) leaves grant propagation provisional. | Try an ungranted trial, then a granted trial whose candidate attempts another trial. | Keep the per-run grant requirement and deny it inside candidates. Inheriting it allows nested changes and changes rejection behavior. Grant representation stays internal. |
 | B5. [Activation §4](activation_model.md) leaves conversion rules and placement provisional. | Map a cell holding 1 to a compatible cell with a named converter returning 2, then repeat with the converter missing. | Keep explicit per-destination conversion even for valid input, require split and merge converters and reject missing converters. Converting only on failure would retain 1. Keep executable lookup at the host boundary. |
+
+Reference witnesses in the test suite cover label recreation and disjoint
+rebase (`test_continuity_inference`), stale targets after argument writes
+and continued captures (`test_closures`), old bodies with active calls and
+counter writes (`test_metaprogramming`), nested denial and grant expiry
+(`test_update_contract`) and failed then successful conversion
+(`test_activation`). Host mappings and converter registration are host
+operations. On the admitted hosted route, `test_live_evolution` covers
+continued frames (MIGRATE), closures (CLOSURES) and moved nodes (MOVE).
+These workloads do not establish parity for the additional host fixtures.
+The gate remains open pending full evidence review and the decimal text
+disposition in #143.
 
 ## Boundaries and dependencies
 
@@ -187,9 +214,9 @@ In [#141](https://github.com/NadOby/shear/issues/141), apply A’s value equalit
 
 ## Completion gate
 
-- [ ] Obtain independent review of this inventory against the issue and
+- [x] Obtain independent review of this inventory against the issue and
       cited revision. Track A then B separately from inventory closure.
-- [ ] Record owner dispositions for every row, including compatibility
+- [x] Record owner dispositions for every row, including compatibility
       exceptions and the exact boundary of any further deferral.
 - [ ] Reconcile the governing sections and operation coverage with those
       dispositions. Resolve contradictory status labels explicitly.

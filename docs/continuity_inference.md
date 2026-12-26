@@ -188,15 +188,16 @@ Implemented:
   callee the other edit changes.
 - Moves between functions across two transformations.
 - A bound on what the runtime remembers for rebasing.
-- Name reuse by label edits: since a label edit leaves the generation as
-  it is, a node it creates can take the name of a node an earlier label
-  edit made disappear (`f/1.0` created, removed, created again). Advancing
-  the generation would change the definition, so two label edits of one
-  function that create nodes would then conflict in `rebase`.
 - Whether a constraint failure of a combined state should be a
   `TransformationConflict` (section 5 leaves it to activation).
 - Similarity matching; a changed subtree keeps its identity only by
   declared continuity, a label edit, or rule 2.
+
+**Decided for the reference profile.** A label edit leaves the generation
+unchanged. A deleted name such as `f/1.0` can recur. Interpret IDs with
+their state and follow declared continuity across edits. Recreating the
+name does not undo a deletion. Advancing the generation would make
+otherwise disjoint edits contend over the function definition.
 
 ## 7. Acceptance tests
 
