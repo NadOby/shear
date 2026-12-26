@@ -103,10 +103,32 @@ class Native(unittest.TestCase):
         session = prepare(graph(7))
         version = session.target_runtime.active
         dest = self.root / "invalid"
-        for args in (("LT", 0, "JUMP"), ("LT", 1, "BRANCH"), ("GT", 0, "BRANCH")):
-            self.assertEqual(admitted_run(self.emitter, CONDITIONAL, *args, "call", "identity"), ())
+        arg, zero = ("ARG", "x"), ("LIT", 0)
+        operands = ("a", "b", "a", arg, "b", zero)
+        conditional = partial(admitted_run, self.emitter, CONDITIONAL)
+        for op, edge in (("LT", "JUMP"), ("GT", "BRANCH")):
+            self.assertEqual(conditional(op, *operands, edge, "call", "identity"), ())
+        expected = ("if", "(x.number", "<", "0)", "{", "return", "offset(x);", "}", "return", "x;")
+        for valid in (operands, ("x1", "x2", "x2", zero, "x1", arg)):
+            self.assertEqual(conditional("LT", *valid, "BRANCH", "call", "identity"), expected)
+        run_emitter = self.emitter.run
+        for invalid_pair in (("b", "a", "a", arg, "b", zero),
+                             ("a", "b", "c", arg, "b", zero),
+                             ("a", "a", "a", arg, "a", zero),
+                             ("a", "b", "a", ("ARG", "y"), "b", zero),
+                             ("a", "b", "a", arg, "b", ("LIT", 1))):
+            def corrupt_pair(function, *args):
+                if function == CONDITIONAL:
+                    return run_emitter(function, args[0], *invalid_pair, *args[7:])
+                return run_emitter(function, *args)
+
+            with patch.object(type(self.emitter), "run", side_effect=corrupt_pair), patch("subprocess.run") as cc:
+                with self.assertRaisesRegex(ValueError, "unsupported entry conditional"):
+                    build(session, version, dest, self.emitter)
+                cc.assert_not_called()
+                self.assertFalse(dest.exists())
+
         call = ("EVAL", "entry/0.5", "CALL", "offset", 1)
-        arg = ("ARG", "x")
         resolve = partial(admitted_run, self.emitter, PLAN, "a", "b")
         plan = partial(resolve, call[1], arg)
         renamed = ("EVAL", "input", *call[2:])
@@ -118,10 +140,9 @@ class Native(unittest.TestCase):
         self.assertEqual(plan("a", arg, "c", call), ("identity", False))
         bad = (*call[:3], "unknown", 1)
         self.assertEqual(plan("a", bad, "b", arg), (False, "identity"))
-        reversed_tokens = admitted_run(self.emitter, CONDITIONAL, "LT", 0, "BRANCH",
+        reversed_tokens = admitted_run(self.emitter, CONDITIONAL, "LT", *operands, "BRANCH",
                                        "identity", "call")
         self.assertEqual(reversed_tokens[6::3], ("x;", "offset(x);"))
-        run_emitter = self.emitter.run
         invalid = [(call[1], arg, "a", call, "a", arg),
                    (call[1], arg, "a", arg, "c", call),
                    (call[1], arg, "a", bad, "b", arg)]

@@ -163,3 +163,12 @@ fixed index 5. PLAN matches the EVAL operand against that name and
 requires exactly ARG x before selecting the call. Matching renamed
 references work at the planner boundary only. Python still traverses
 the fixed graph, checks every address and instruction, and controls cc.
+
+## GH-161 comparison operands
+
+CONDITIONAL receives both LT EVAL references and two named instruction
+descriptions. It requires distinct references resolving to ARG x then
+LIT 0 in either description order. A mismatch returns an empty tuple
+and stops the build before cc. Only the planner accepts renamed inputs.
+Python still traverses and validates the exact graph and chunks, resolves
+the offset addition operands, checks emitted tokens and controls cc.
