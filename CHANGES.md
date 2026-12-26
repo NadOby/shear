@@ -5,6 +5,9 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-155. Derived the ordered native branch plan in admitted SHEAR and
+  used it to emit both return expressions.
+
 - GH-153. Moved native entry comparison and branch emission into admitted
   SHEAR for both frozen revisions.
 
