@@ -43,7 +43,11 @@ def prepare_emitter():
     def resolve(parameter, literal, result, fallback=("tuple",)):
         lhs = (("arg", "lhs"), ("tuple", ("lit", "ARG"), ("lit", parameter)))
         rhs = (("arg", "rhs"), ("tuple", ("lit", "LIT"), ("lit", literal)))
-        supplied = ("tuple", ("arg", "first"), ("arg", "left"), ("arg", "second"), ("arg", "right"))
+        def evaluation(name):
+            return ("tuple", ("lit", "EVAL"), ("arg", name))
+
+        supplied = ("tuple", evaluation("first"), ("arg", "left"),
+                    evaluation("second"), ("arg", "right"))
         matches = ("if", ("eq", supplied, ("tuple", *lhs, *rhs)), ("lit", True),
                    ("eq", supplied, ("tuple", *rhs, *lhs)))
         return ("if", ("eq", ("arg", "lhs"), ("arg", "rhs")), ("tuple",),
@@ -159,8 +163,12 @@ def translate(session, version, emitter):
         return node.value, tuple(item.value if isinstance(item, ID) else item
                                  for instruction in chunk[:-1] for item in instruction)
 
+    def evaluation(instruction):
+        opcode, operand = instruction
+        return opcode, operand.value
+
     tokens = emitter.run(EMIT, arithmetic[1], arithmetic[3],
-                         arithmetic[4][0], arithmetic[0][1].value, arithmetic[2][1].value,
+                         arithmetic[4][0], evaluation(arithmetic[0]), evaluation(arithmetic[2]),
                          *describe(ID("offset/0.1"), parameter),
                          *describe(ID("offset/0.2"), literal))
     if tokens != ("y.number", "+", str(constants[state.id])):
@@ -174,8 +182,8 @@ def translate(session, version, emitter):
     if successors != ("call", "identity"):
         raise ValueError("unsupported successor plan")
     branch = emitter.run(CONDITIONAL, comparison[1], comparison[3],
-                         comparison[4][0], comparison[0][1].value,
-                         comparison[2][1].value, *describe(ID("entry/0.2"), variable),
+                         comparison[4][0], evaluation(comparison[0]),
+                         evaluation(comparison[2]), *describe(ID("entry/0.2"), variable),
                          *describe(ID("entry/0.3"), threshold), opcode, *successors,
                          root[0][1].value, ID("entry/0.1").value)
     if branch != ("if", "(x.number", "<", "0)", "{", "return", "offset(x);", "}", "return", "x;"):

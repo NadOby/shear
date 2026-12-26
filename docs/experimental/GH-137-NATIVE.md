@@ -200,3 +200,12 @@ and CONDITIONAL requires two ("INT", "lt") descriptors. Either missing
 (represented by an empty tuple in emitter tests) or incorrect guard
 yields no tokens. Python retains exact chunk and provenance checks and
 rejects empty output before invoking cc.
+
+## GH-169 binary evaluations
+
+For ADD and LT, Python passes each EVAL instruction as a pair of its
+opcode and the referenced ID’s text. EMIT and CONDITIONAL match both
+pairs against distinct named operands in either storage order. Missing,
+malformed or mismatched instructions yield no tokens. Exact Python
+chunk checks still run first. This change excludes the root condition
+EVAL, where Python still passes only the reference to CONDITIONAL.

@@ -5,6 +5,8 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-169. Match both EVAL instructions against named operands in admitted SHEAR.
+
 - GH-167. Checked both INT guards in admitted SHEAR before emitting ADD and LT tokens.
 
 - GH-165. Checked the entry condition reference in admitted SHEAR before branch emission.
