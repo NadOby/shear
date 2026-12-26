@@ -133,13 +133,17 @@ class Native(unittest.TestCase):
         ):
             guards = ((), ("BOOL", op), ("INT", other))
             names = ("offset/0.1", "offset/0.2") if target == EMIT else ("entry/0.2", "entry/0.3")
-            for index, name in ((0, None), (1, None), (3, names[0]), (4, names[1])):
+            for index, name in ((0, None), (1, None), (2, None), (3, names[0]), (4, names[1])):
                 evaluations = ((), ("EVAL",), (name,), ("ARG", name), ("EVAL", name, name))
-                for invalid in guards if index < 2 else evaluations:
+                operations = ((), (other.upper(),), (op.upper(), 1), op.upper())
+                cases = (guards, guards, operations, evaluations, evaluations)
+                for invalid in cases[index]:
                     def corrupt(function, *args):
                         if function != target:
                             return run(function, *args)
                         self.assertEqual(args[:2], (("INT", op),) * 2)
+                        if index == 2:
+                            self.assertEqual(args[index], (op.upper(),))
                         if index >= 3:
                             self.assertEqual(args[index], ("EVAL", name))
                         altered = list(args)
@@ -165,10 +169,10 @@ class Native(unittest.TestCase):
         operands = (("EVAL", "a"), ("EVAL", "b"), "a", arg, "b", zero)
         conditional = partial(admitted_run, self.emitter, CONDITIONAL, ("INT", "lt"), ("INT", "lt"))
         for op, edge in (("LT", "JUMP"), ("GT", "BRANCH")):
-            self.assertEqual(conditional(op, *operands, edge, "call", "identity", ("EVAL", "c"), "c"), ())
+            self.assertEqual(conditional((op,), *operands, edge, "call", "identity", ("EVAL", "c"), "c"), ())
         expected = ("if", "(x.number", "<", "0)", "{", "return", "offset(x);", "}", "return", "x;")
         for valid in (operands, (("EVAL", "x1"), ("EVAL", "x2"), "x2", zero, "x1", arg)):
-            self.assertEqual(conditional("LT", *valid, "BRANCH", "call", "identity", ("EVAL", "renamed"), "renamed"), expected)
+            self.assertEqual(conditional(("LT",), *valid, "BRANCH", "call", "identity", ("EVAL", "renamed"), "renamed"), expected)
         run_emitter = self.emitter.run
         target = "entry/0.1"
         for condition, name in (
@@ -218,7 +222,7 @@ class Native(unittest.TestCase):
         self.assertEqual(plan("a", arg, "c", call), ("identity", False))
         bad = (call[0], ("CALL", "unknown", 1))
         self.assertEqual(plan("a", bad, "b", arg), (False, "identity"))
-        reversed_tokens = conditional("LT", *operands, "BRANCH", "identity", "call", ("EVAL", "c"), "c")
+        reversed_tokens = conditional(("LT",), *operands, "BRANCH", "identity", "call", ("EVAL", "c"), "c")
         self.assertEqual(reversed_tokens[6::3], ("x;", "offset(x);"))
         invalid = [(dependency, arg, "a", call, "a", arg),
                    (dependency, arg, "a", arg, "c", call),
@@ -265,9 +269,9 @@ class Native(unittest.TestCase):
         self.assertFalse(dest.exists())
         arg, lit = ("ARG", "y"), ("LIT", 9)
         emit = partial(admitted_run, self.emitter, EMIT, ("INT", "add"), ("INT", "add"))
-        self.assertEqual(emit("ADD", ("EVAL", "u"), ("EVAL", "v"), "v", lit, "u", arg), ("y.number", "+", "9"))
-        self.assertEqual(emit("ADD", ("EVAL", "a"), ("EVAL", "b"), "a", arg, "b", ("LIT", 7)), ("y.number", "+", "7"))
-        self.assertEqual(emit("SUB", ("EVAL", "a"), ("EVAL", "b"), "a", arg, "b", lit), ())
+        self.assertEqual(emit(("ADD",), ("EVAL", "u"), ("EVAL", "v"), "v", lit, "u", arg), ("y.number", "+", "9"))
+        self.assertEqual(emit(("ADD",), ("EVAL", "a"), ("EVAL", "b"), "a", arg, "b", ("LIT", 7)), ("y.number", "+", "7"))
+        self.assertEqual(emit(("SUB",), ("EVAL", "a"), ("EVAL", "b"), "a", arg, "b", lit), ())
         clean = prepare(graph(9))
         run = self.emitter.run
         for pair in ((("EVAL", "b"), ("EVAL", "a"), "a", arg, "b", lit),
@@ -275,7 +279,7 @@ class Native(unittest.TestCase):
                      (("EVAL", "a"), ("EVAL", "a"), "a", arg, "a", lit),
                      (("EVAL", "a"), ("EVAL", "b"), "a", ("ARG", "x"), "b", lit),
                      (("EVAL", "a"), ("EVAL", "b"), "a", arg, "b", ("LIT", 8))):
-            self.assertEqual(emit("ADD", *pair), ())
+            self.assertEqual(emit(("ADD",), *pair), ())
 
             def corrupt(function, *args):
                 return run(function, *args[:3], *pair) if function == EMIT else run(function, *args)
