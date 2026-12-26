@@ -2136,3 +2136,5 @@ negative and inconclusive experiments.
   initializer edit preserves the source and permits a later reader edit.
 - Mapped B1–B5 to update outcomes and verified state and contents before
   retrying rejected splits, merges and nested trials.
+- Aligned callable value status with B2 and pinned the compiler operation
+  sets for expanded expressions and admitted graph nodes.

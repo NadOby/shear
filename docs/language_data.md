@@ -57,9 +57,8 @@ Closure construction may explicitly capture parameters and enclosing
 
 Function references, indirect application, and lexical closures.
 
-**Provisional:**
-
-The representation and continuity of function references.
+**Decided for the reference profile (B2).** A stored reference keeps
+its entity ID across activation. A continuity mapping does not rewrite it.
 
     ("ref", link)               a reference to the linked function
     ("apply", f, e1, ..., en)   call callable value f with n arguments

@@ -100,7 +100,7 @@ continuity behaviour.
 
 ## 4. Closure value
 
-**Provisional:**
+**Decided for the reference profile (B2).**
 
 A closure is a distinct semantic record, conceptually:
 

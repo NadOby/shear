@@ -118,9 +118,8 @@ Test names in prose omit the `test_` prefix.
 
 ## Decisions in dependency order
 
-Each row asks for an explicit choice or a recorded exclusion. Read traces
-as independent experiments in the existing language or host model.
-Recommendations do not authorize changes.
+The gap columns describe the inventory revision. The decisions below
+govern the reference profile. Read traces as independent experiments.
 
 ### A. Value, source and failure contract
 
@@ -192,7 +191,7 @@ Missing converters reject activation.
 These rules preserve reference behavior without extending hosted admission
 or the self-hosted instruction set. Host side effects remain with #57.
 
-| Gap and evidence | Smallest discriminator | Recommendation, alternative and compatibility |
+| Gap and evidence | Smallest discriminator | Decision and compatibility |
 | --- | --- | --- |
 | B1. [Graph form §4](graph_form.md) and [continuity §6](continuity_inference.md) allow label-created IDs to recur. Exact naming and flat ownership are provisional. | Save an error node ID, delete its label-created node and recreate an equal one. Compare IDs and try rebasing another label edit. | Keep current deterministic allocation and ownership for this profile, scope identity comparisons across history by state and declared continuity. Record possible ID reuse explicitly. Reserving every retired name changes state identities and can make disjoint edits conflict. |
 | B2. [Data §3](language_data.md) and [closures §§3,6](closures.md) leave callable representation and missing targets provisional. | Store a function reference and a closure, rename the function via host continuity and remove the closure body. Apply each after an argument write. | Keep ordinary entity IDs and explicit capture values, with active lookup and failure on absent IDs after arguments. Retargeting or pinning changes equality, cell constraints and retention. Keep the preserved-body case fixed. |
@@ -221,10 +220,34 @@ or the self-hosted instruction set. Host side effects remain with #57.
   with source state and contents intact. Converted retries split 7 into
   3 and 4 and merge 3 and 4 into 7.
 
+### Operation coverage and admitted execution
+
+[Operation tests](../tests/test_operations.py) compare host lowering with
+the complete [operation table](../shear/operations.py). The SHEAR compiler's
+[node mode](../shear/examples/compiler_source.py) declares every ordinary
+node kind. An invalid node raises its recorded problem separately. Expanded
+mode accepts the transparent input label but excludes quote, unquote,
+function, activate and trial. Thus it cannot stand in for node mode on
+A2 or the update workloads. These are checks of declared coverage.
+[Instruction tests](../tests/test_instruction_table.py) separately check
+emission and the self-hosted VM's omissions (#115).
+
+Source reconciliation (A1) precedes artifact admission. The public
+HostedSession.run interface exposes may_activate but no depth setting
+for A5. The decimal text boundary in A3 precedes execution. For A4,
+the problem-form tests in [live evolution](../tests/test_live_evolution.py)
+compare chunks and failures with the host. They do not exhaust the error
+catalogue or prove every filter and detail-order case.
+
 Host mappings and converter registration are host operations.
 On the admitted hosted route, `test_live_evolution` covers
 continued frames (MIGRATE), closures (CLOSURES) and moved nodes (MOVE).
-These workloads do not establish parity for the additional host fixtures.
+The [step tables](../tests/live_support.py) expect (2, 7, "old tail")
+then 7 and "migrated" for MIGRATE, 24, 309 and "absent" in separate
+closure scenarios, and 11 from whole after MOVE. Moving a node does
+not exercise B1 deletion and ID reuse. These examples also leave the
+B2 argument write, B4 nested denial and B5 converter retries to the
+reference witnesses.
 [Decimal admission](syntax.md#decimal-conversion) follows the reference
 host setting (#143). The gate remains open pending full evidence review.
 
