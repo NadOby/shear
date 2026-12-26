@@ -232,12 +232,17 @@ A2 or the update workloads. These are checks of declared coverage.
 [Instruction tests](../tests/test_instruction_table.py) separately check
 emission and the self-hosted VM's omissions (#115).
 
-Source reconciliation (A1) precedes artifact admission. The public
-HostedSession.run interface exposes may_activate but no depth setting
-for A5. The decimal text boundary in A3 precedes execution. For A4,
-the problem-form tests in [live evolution](../tests/test_live_evolution.py)
-compare chunks and failures with the host. They do not exhaust the error
-catalogue or prove every filter and detail-order case.
+In [hosted pipeline tests](../tests/test_hosted_pipeline.py), A1
+reconciliation stages an edited body without activating it. The source
+name rules run before admission. With host lowering forbidden during
+execution, `nested_quote_and_exact_integer_on_admitted_route` returns
+the same quote with 7 and the escaped hole (A2), 2⁶³ and false (A3).
+Decimal parsing is separate. For A4 the hosted catcher observes a
+program error with detail 7 and the raiser's body node. The
+[live problem forms](../tests/test_live_evolution.py) compare activation
+and trial failures with the host. Neither establishes the wrong-arity,
+duplicate-filter or empty-kind observations above. HostedSession.run
+exposes may_activate but no depth setting for A5.
 
 Host mappings and converter registration are host operations.
 On the admitted hosted route, `test_live_evolution` covers

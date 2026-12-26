@@ -484,6 +484,25 @@ class AdmissionTests(unittest.TestCase):
         ))
 
 
+class LanguageBaselineTests(unittest.TestCase):
+
+    def test_nested_quote_and_exact_integer_on_admitted_route(self):
+        from tests.live_support import admitted_run
+
+        hole = ("unquote", ("arg", "x"))
+        template = ("quote", (hole, ("unquote", ("lit", hole))))
+        total = ("add", ("lit", 2**63 - 1), ("lit", 1))
+        body = ("tuple", ("quote", template), total, ("lt", total, ("lit", 0)))
+        runtime = Runtime(load(program({TARGET: Function(("x",), body)})))
+        session = HostedSession(runtime)
+        session.prepare(compiler_generation=1)
+
+        quoted, value, negative = admitted_run(session, TARGET, 7)
+        self.assertEqual(quoted, ("quote", (7, hole)))
+        self.assertEqual(value, 2**63)
+        self.assertIs(negative, False)
+
+
 class ErrorOperatorTests(unittest.TestCase):
 
     def test_catch_raise_and_unmatched_filter(self):
