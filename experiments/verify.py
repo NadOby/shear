@@ -142,16 +142,21 @@ class Native(unittest.TestCase):
         operands = (("EVAL", "a"), ("EVAL", "b"), "a", arg, "b", zero)
         conditional = partial(admitted_run, self.emitter, CONDITIONAL, ("INT", "lt"), ("INT", "lt"))
         for op, edge in (("LT", "JUMP"), ("GT", "BRANCH")):
-            self.assertEqual(conditional(op, *operands, edge, "call", "identity", "c", "c"), ())
+            self.assertEqual(conditional(op, *operands, edge, "call", "identity", ("EVAL", "c"), "c"), ())
         expected = ("if", "(x.number", "<", "0)", "{", "return", "offset(x);", "}", "return", "x;")
         for valid in (operands, (("EVAL", "x1"), ("EVAL", "x2"), "x2", zero, "x1", arg)):
-            self.assertEqual(conditional("LT", *valid, "BRANCH", "call", "identity", "renamed", "renamed"), expected)
+            self.assertEqual(conditional("LT", *valid, "BRANCH", "call", "identity", ("EVAL", "renamed"), "renamed"), expected)
         run_emitter = self.emitter.run
-        for names in (("other", "entry/0.1"), ("entry/0.1", ""), ("", "")):
+        target = "entry/0.1"
+        for condition, name in (
+            ((), target), (("EVAL",), target), ((target,), target),
+            (("ARG", target), target), (("EVAL", target, target), target),
+            (("EVAL", "other"), target), (("EVAL", target), ""), (("EVAL", ""), ""),
+        ):
             def corrupt_condition(function, *args):
                 if function == CONDITIONAL:
-                    self.assertEqual(args[-2:], ("entry/0.1", "entry/0.1"))
-                    return run_emitter(function, *args[:-2], *names)
+                    self.assertEqual(args[-2:], (("EVAL", target), target))
+                    return run_emitter(function, *args[:-2], condition, name)
                 return run_emitter(function, *args)
 
             with patch.object(type(self.emitter), "run", side_effect=corrupt_condition), patch("subprocess.run") as cc:
@@ -188,7 +193,7 @@ class Native(unittest.TestCase):
         self.assertEqual(plan("a", arg, "c", call), ("identity", False))
         bad = (*call[:3], "unknown", 1)
         self.assertEqual(plan("a", bad, "b", arg), (False, "identity"))
-        reversed_tokens = conditional("LT", *operands, "BRANCH", "identity", "call", "c", "c")
+        reversed_tokens = conditional("LT", *operands, "BRANCH", "identity", "call", ("EVAL", "c"), "c")
         self.assertEqual(reversed_tokens[6::3], ("x;", "offset(x);"))
         invalid = [(call[1], arg, "a", call, "a", arg),
                    (call[1], arg, "a", arg, "c", call),

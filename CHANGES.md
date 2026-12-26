@@ -5,6 +5,8 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-171. Check the root EVAL opcode and comparison name in admitted SHEAR.
+
 - GH-169. Match both EVAL instructions against named operands in admitted SHEAR.
 
 - GH-167. Checked both INT guards in admitted SHEAR before emitting ADD and LT tokens.

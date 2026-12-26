@@ -88,7 +88,8 @@ def prepare_emitter():
     branch = resolve("x", 0, branch)
     for name, expected in (("comparison", "LT"), ("edge", "BRANCH")):
         branch = ("if", ("eq", ("arg", name), ("lit", expected)), branch, ("tuple",))
-    branch = ("if", ("eq", ("arg", "condition"), ("arg", "target")), branch, ("tuple",))
+    expected_condition = ("tuple", ("lit", "EVAL"), ("arg", "target"))
+    branch = ("if", ("eq", ("arg", "condition"), expected_condition), branch, ("tuple",))
     branch = ("if", ("eq", ("arg", "target"), ("lit", "")), ("tuple",), branch)
     guards = ("lhs_guard", "rhs_guard")
 
@@ -185,7 +186,7 @@ def translate(session, version, emitter):
                          comparison[4][0], evaluation(comparison[0]),
                          evaluation(comparison[2]), *describe(ID("entry/0.2"), variable),
                          *describe(ID("entry/0.3"), threshold), opcode, *successors,
-                         root[0][1].value, ID("entry/0.1").value)
+                         evaluation(root[0]), ID("entry/0.1").value)
     if branch != ("if", "(x.number", "<", "0)", "{", "return", "offset(x);", "}", "return", "x;"):
         raise ValueError("unsupported entry conditional")
     conditional = " ".join(branch)
