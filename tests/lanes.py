@@ -115,6 +115,7 @@ LANES: dict[str, tuple[str, ...]] = {
         "test_mutation_regressions_records",
         "test_hosted_bootstrap",
         "test_hosted_corpus",
+        "test_admitted_recovery",
         "test_hosted_pipeline",
         "test_hosted_safety",
         "test_live_artifacts",

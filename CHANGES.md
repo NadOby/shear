@@ -2140,3 +2140,9 @@ negative and inconclusive experiments.
   sets for expanded expressions and admitted graph nodes.
 - Verified B1 error locations across deletion and recreation and corrected
   the error specification for hosted lowering of catch and raise.
+
+### Admitted recovery (GH-148)
+
+- Compared A4 error details, B2 argument writes before missing-target
+  failures and B4 trial grant denial with reference execution, including
+  recovery on the same runtime.
