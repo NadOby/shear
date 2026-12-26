@@ -1,5 +1,18 @@
 # GH-137 offline native experiment
 
+## Reading this experiment
+
+GH-137 established the [reference behavior](#scope-and-preimplementation-oracle)
+and [standalone evidence](#native-evidence). The sections from
+[GH-151](#gh-151-expression-emission) through GH-179 record incremental
+validation and token emission in admitted SHEAR. Python still checks the
+fixed topology and provenance, packages C and runs the toolchain.
+Earlier next steps describe their respective revisions.
+
+For the next comparison see the [active roadmap](../roadmap_active.md#native-execution).
+Keep both revisions and the negative cases in
+[the experiment suite](../../experiments/verify.py) as the reference.
+
 ## Scope and preimplementation oracle
 
 The [language gate](../language_baseline.md#completion-gate) covers this
@@ -234,7 +247,7 @@ items but fails this comparison, as do missing or extra instructions.
 Python still checks provenance and fixed topology before packaging the
 instructions and rejects an invalid plan before creating output or running cc.
 
-### Binary operation instructions (GH-177)
+## Binary operation instructions (GH-177)
 
 EMIT and CONDITIONAL receive the complete fifth instruction of each
 validated binary chunk. They require exactly `("ADD",)` and `("LT",)`
@@ -244,7 +257,7 @@ chunk checks and verify rejection before compiler invocation or output,
 then retry cleanly. Python retains provenance checks, fixed traversal,
 BRANCH decoding, token verification and packaging.
 
-### Ordered branch targets (GH-179)
+## Ordered branch targets (GH-179)
 
 PLAN now compares the complete instruction with `("BRANCH", then, else)`
 before resolving either successor. Python supplies the ordered names from

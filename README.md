@@ -99,8 +99,13 @@ program-global name resolution are specified for the current single-root
 program model. Cell declaration edits and explicit modules remain deferred
 ([`syntax.md`](docs/syntax.md), [`name_resolution.md`](docs/name_resolution.md)).
 
-**Not touched yet:** systems data (structures, layout, references between
-cells), explicit modules, concurrency, native code, capabilities beyond one
+**Native execution is experimental.** The [offline experiment](docs/experimental/GH-137-NATIVE.md)
+builds standalone executables for two revisions of a fixed two-function
+graph through C11. See the [active roadmap](docs/roadmap_active.md#native-execution)
+for the proposed LLVM comparison.
+
+**Outside the current subset** are systems data (structures, layout, references between
+cells), explicit modules, concurrency, capabilities beyond one
 grant, and formal semantics.
 
 ## Contents

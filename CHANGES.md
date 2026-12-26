@@ -5,6 +5,8 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-183. Reconcile the [active roadmap](docs/roadmap_active.md) with the completed language baseline and distinguish the C11 reference from proposed direct LLVM IR emission.
+
 - GH-179. Validate complete BRANCH instructions against ordered targets in the native experiment.
 
 - GH-177. Validate complete ADD and LT instructions in admitted SHEAR.
