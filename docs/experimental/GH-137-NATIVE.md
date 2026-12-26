@@ -233,3 +233,13 @@ for the call. Moving CALL into the EVAL tuple preserves the flattened
 items but fails this comparison, as do missing or extra instructions.
 Python still checks provenance and fixed topology before packaging the
 instructions and rejects an invalid plan before creating output or running cc.
+
+### Binary operation instructions (GH-177)
+
+EMIT and CONDITIONAL receive the complete fifth instruction of each
+validated binary chunk. They require exactly `("ADD",)` and `("LT",)`
+respectively. Empty tuples, wrong operations, bare opcode strings and
+extra operands yield no tokens. Tests inject these after Python's exact
+chunk checks and verify rejection before compiler invocation or output,
+then retry cleanly. Python retains provenance checks, fixed traversal,
+BRANCH decoding, token verification and packaging.

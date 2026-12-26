@@ -58,7 +58,7 @@ def prepare_emitter():
     for amount in (7, 9):
         tokens = ("tuple", ("lit", "y.number"), ("lit", "+"), ("lit", str(amount)))
         body = resolve("y", amount, tokens, body)
-    body = ("if", ("eq", ("arg", "opcode"), ("lit", "ADD")), body, ("tuple",))
+    body = ("if", ("eq", ("arg", "opcode"), ("tuple", ("lit", "ADD"))), body, ("tuple",))
 
     def operation(slot):
         shape = ("arg", slot)
@@ -87,8 +87,8 @@ def prepare_emitter():
               ("lit", "0)"), ("lit", "{"), ("lit", "return"), result("then"), ("lit", "}"),
               ("lit", "return"), result("else"))
     branch = resolve("x", 0, branch)
-    for name, expected in (("comparison", "LT"), ("edge", "BRANCH")):
-        branch = ("if", ("eq", ("arg", name), ("lit", expected)), branch, ("tuple",))
+    for name, expected in (("comparison", ("tuple", ("lit", "LT"))), ("edge", ("lit", "BRANCH"))):
+        branch = ("if", ("eq", ("arg", name), expected), branch, ("tuple",))
     expected_condition = ("tuple", ("lit", "EVAL"), ("arg", "target"))
     branch = ("if", ("eq", ("arg", "condition"), expected_condition), branch, ("tuple",))
     branch = ("if", ("eq", ("arg", "target"), ("lit", "")), ("tuple",), branch)
@@ -182,7 +182,7 @@ def translate(session, version, emitter):
         return opcode, operand.value
 
     tokens = emitter.run(EMIT, arithmetic[1], arithmetic[3],
-                         arithmetic[4][0], evaluation(arithmetic[0]), evaluation(arithmetic[2]),
+                         arithmetic[4], evaluation(arithmetic[0]), evaluation(arithmetic[2]),
                          *describe(ID("offset/0.1"), parameter),
                          *describe(ID("offset/0.2"), literal))
     if tokens != ("y.number", "+", str(constants[state.id])):
@@ -196,7 +196,7 @@ def translate(session, version, emitter):
     if successors != ("call", "identity"):
         raise ValueError("unsupported successor plan")
     branch = emitter.run(CONDITIONAL, comparison[1], comparison[3],
-                         comparison[4][0], evaluation(comparison[0]),
+                         comparison[4], evaluation(comparison[0]),
                          evaluation(comparison[2]), *describe(ID("entry/0.2"), variable),
                          *describe(ID("entry/0.3"), threshold), opcode, *successors,
                          evaluation(root[0]), ID("entry/0.1").value)
