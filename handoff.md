@@ -12,6 +12,12 @@ the LLVM parity experiment. Independent plan review accepted the frozen
 before implementation. Plan owns that specification. Preserve the reference
 acceptance in `experiments/verify.py`, `native.py` and `driver.c` unchanged.
 
+See the [GH-184 results](docs/experimental/GH-184-RESULTS.md). The reference
+and rows A–L passed locally. Review should trace admitted fragments into
+the linked code, check all ten artifacts and verify failure recovery. The
+Linux ABI and textual fragments are provisional within this experiment.
+Stop after comparison and review.
+
 ## Earlier results
 
 - [GH-123](https://github.com/NadOby/shear/pull/134) established scoped
