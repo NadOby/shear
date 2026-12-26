@@ -40,11 +40,20 @@ CONDITIONAL = ID("conditional")
 
 
 def prepare_emitter():
-    amount = ("arg", "amount")
-    digit = ("if", ("eq", amount, ("lit", 7)), ("lit", "7"),
-             ("if", ("eq", amount, ("lit", 9)), ("lit", "9"), ("lit", False)))
-    tokens = ("tuple", ("lit", "y.number"), ("lit", "+"), digit)
-    body = ("if", ("eq", ("arg", "opcode"), ("lit", "ADD")), tokens, ("tuple",))
+    def resolve(parameter, literal, result, fallback=("tuple",)):
+        lhs = (("arg", "lhs"), ("tuple", ("lit", "ARG"), ("lit", parameter)))
+        rhs = (("arg", "rhs"), ("tuple", ("lit", "LIT"), ("lit", literal)))
+        supplied = ("tuple", ("arg", "first"), ("arg", "left"), ("arg", "second"), ("arg", "right"))
+        matches = ("if", ("eq", supplied, ("tuple", *lhs, *rhs)), ("lit", True),
+                   ("eq", supplied, ("tuple", *rhs, *lhs)))
+        return ("if", ("eq", ("arg", "lhs"), ("arg", "rhs")), ("tuple",),
+                ("if", matches, result, fallback))
+
+    body = ("tuple",)
+    for amount in (7, 9):
+        tokens = ("tuple", ("lit", "y.number"), ("lit", "+"), ("lit", str(amount)))
+        body = resolve("y", amount, tokens, body)
+    body = ("if", ("eq", ("arg", "opcode"), ("lit", "ADD")), body, ("tuple",))
 
     def operation(slot):
         shape = ("arg", slot)
@@ -72,17 +81,11 @@ def prepare_emitter():
     branch = ("tuple", ("lit", "if"), ("lit", "(x.number"), ("lit", "<"),
               ("lit", "0)"), ("lit", "{"), ("lit", "return"), result("then"), ("lit", "}"),
               ("lit", "return"), result("else"))
-    lhs = (("arg", "lhs"), ("tuple", ("lit", "ARG"), ("lit", "x")))
-    rhs = (("arg", "rhs"), ("tuple", ("lit", "LIT"), ("lit", 0)))
-    supplied = ("tuple", ("arg", "first"), ("arg", "left"), ("arg", "second"), ("arg", "right"))
-    matches = ("if", ("eq", supplied, ("tuple", *lhs, *rhs)), ("lit", True),
-               ("eq", supplied, ("tuple", *rhs, *lhs)))
-    branch = ("if", ("eq", ("arg", "lhs"), ("arg", "rhs")), ("tuple",),
-              ("if", matches, branch, ("tuple",)))
+    branch = resolve("x", 0, branch)
     for name, expected in (("comparison", "LT"), ("edge", "BRANCH")):
         branch = ("if", ("eq", ("arg", name), ("lit", expected)), branch, ("tuple",))
     return prepare(make_state({
-        EMIT: Function(("opcode", "amount"), body),
+        EMIT: Function(("opcode", "lhs", "rhs", "first", "left", "second", "right"), body),
         PLAN: Function(("then", "else", "dependency", "argument",
                         "first", "left", "second", "right"), plan),
         CONDITIONAL: Function(("comparison", "lhs", "rhs", "first", "left",
@@ -136,20 +139,22 @@ def translate(session, version, emitter):
     identity = read(ENTRY, 6, ("ARG", "x"))
     call = read(ENTRY, 4, ("EVAL", ID("entry/0.5")), ("CALL", OFFSET, 1))
     arithmetic = binary(OFFSET, 0, "add")
-    read(OFFSET, 1, ("ARG", "y"))
-    amount = read(OFFSET, 2, ("LIT", constants[state.id]))[0][1]
+    parameter = read(OFFSET, 1, ("ARG", "y"))
+    literal = read(OFFSET, 2, ("LIT", constants[state.id]))
     if len(records) != len(admitted):
         raise AdmissionRejected("unexpected artifacts")
 
-    tokens = emitter.run(EMIT, arithmetic[4][0], amount)
-    if tokens != ("y.number", "+", str(amount)):
-        raise ValueError("unsupported offset expression")
-    expression = " ".join(tokens)
-    opcode, yes, no = root[1]
     def describe(node, chunk):
         return node.value, tuple(item.value if isinstance(item, ID) else item
                                  for instruction in chunk[:-1] for item in instruction)
 
+    tokens = emitter.run(EMIT, arithmetic[4][0], arithmetic[0][1].value, arithmetic[2][1].value,
+                         *describe(ID("offset/0.1"), parameter),
+                         *describe(ID("offset/0.2"), literal))
+    if tokens != ("y.number", "+", str(constants[state.id])):
+        raise ValueError("unsupported offset expression")
+    expression = " ".join(tokens)
+    opcode, yes, no = root[1]
     successors = emitter.run(PLAN, yes.value, no.value,
                              *describe(ID("entry/0.5"), argument),
                              *describe(ID("entry/0.6"), identity),

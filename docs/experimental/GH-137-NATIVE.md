@@ -172,3 +172,13 @@ LIT 0 in either description order. A mismatch returns an empty tuple
 and stops the build before cc. Only the planner accepts renamed inputs.
 Python still traverses and validates the exact graph and chunks, resolves
 the offset addition operands, checks emitted tokens and controls cc.
+
+## GH-163 addition operands
+
+EMIT now uses the same reference matching rule as CONDITIONAL. Both
+ADD references must be distinct and resolve to ARG y followed by LIT 7
+or LIT 9. Either description order works. The matched literal selects
+the decimal token. Unsupported pairs return an empty tuple before cc.
+Renaming remains confined to planner tests. Python traverses the fixed
+graph, validates chunks and provenance, checks the tokens against the
+admitted state and controls compilation.
