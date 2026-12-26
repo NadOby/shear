@@ -154,5 +154,12 @@ boundaries. SHEAR matches each edge to exactly one description and
 recognizes ARG x or EVAL entry/0.5 followed by CALL offset 1.
 Missing, ambiguous or unsupported matches yield false in that slot,
 so the host rejects the plan before cc. Only the two frozen graphs
-are supported. Discovering the argument dependency of the call and
-checking its instruction in SHEAR remain open.
+are supported.
+
+## GH-159 call argument
+
+Python supplies a third description from the validated argument at
+fixed index 5. PLAN matches the EVAL operand against that name and
+requires exactly ARG x before selecting the call. Matching renamed
+references work at the planner boundary only. Python still traverses
+the fixed graph, checks every address and instruction, and controls cc.

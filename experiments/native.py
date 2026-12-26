@@ -48,10 +48,11 @@ def prepare_emitter():
 
     def operation(slot):
         shape = ("arg", slot)
-        call = ("tuple", ("lit", "EVAL"), ("lit", "entry/0.5"),
+        call = ("tuple", ("lit", "EVAL"), ("arg", "dependency"),
                 ("lit", "CALL"), ("lit", "offset"), ("lit", 1))
         identity = ("tuple", ("lit", "ARG"), ("lit", "x"))
-        return ("if", ("eq", shape, call), ("lit", "call"),
+        resolved = ("if", ("eq", ("arg", "argument"), identity), ("lit", "call"), ("lit", False))
+        return ("if", ("eq", shape, call), resolved,
                 ("if", ("eq", shape, identity), ("lit", "identity"), ("lit", False)))
 
     def select(name):
@@ -75,7 +76,8 @@ def prepare_emitter():
         branch = ("if", ("eq", ("arg", name), ("lit", expected)), branch, ("tuple",))
     return prepare(make_state({
         EMIT: Function(("opcode", "amount"), body),
-        PLAN: Function(("then", "else", "first", "left", "second", "right"), plan),
+        PLAN: Function(("then", "else", "dependency", "argument",
+                        "first", "left", "second", "right"), plan),
         CONDITIONAL: Function(("comparison", "threshold", "edge", "then", "else"), branch),
     }))
 
@@ -120,8 +122,8 @@ def translate(session, version, emitter):
     root = read(ENTRY, 0, ("EVAL", ID("entry/0.1")),
          ("BRANCH", ID("entry/0.4"), ID("entry/0.6")))
     comparison = binary(ENTRY, 1, "lt")
-    for i in (2, 5):
-        read(ENTRY, i, ("ARG", "x"))
+    read(ENTRY, 2, ("ARG", "x"))
+    argument = read(ENTRY, 5, ("ARG", "x"))
     threshold = read(ENTRY, 3, ("LIT", 0))[0][1]
     identity = read(ENTRY, 6, ("ARG", "x"))
     call = read(ENTRY, 4, ("EVAL", ID("entry/0.5")), ("CALL", OFFSET, 1))
@@ -141,6 +143,7 @@ def translate(session, version, emitter):
                                  for instruction in chunk[:-1] for item in instruction)
 
     successors = emitter.run(PLAN, yes.value, no.value,
+                             *describe(ID("entry/0.5"), argument),
                              *describe(ID("entry/0.6"), identity),
                              *describe(ID("entry/0.4"), call))
     if successors != ("call", "identity"):
