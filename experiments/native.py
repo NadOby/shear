@@ -72,13 +72,21 @@ def prepare_emitter():
     branch = ("tuple", ("lit", "if"), ("lit", "(x.number"), ("lit", "<"),
               ("lit", "0)"), ("lit", "{"), ("lit", "return"), result("then"), ("lit", "}"),
               ("lit", "return"), result("else"))
-    for name, expected in (("comparison", "LT"), ("threshold", 0), ("edge", "BRANCH")):
+    lhs = (("arg", "lhs"), ("tuple", ("lit", "ARG"), ("lit", "x")))
+    rhs = (("arg", "rhs"), ("tuple", ("lit", "LIT"), ("lit", 0)))
+    supplied = ("tuple", ("arg", "first"), ("arg", "left"), ("arg", "second"), ("arg", "right"))
+    matches = ("if", ("eq", supplied, ("tuple", *lhs, *rhs)), ("lit", True),
+               ("eq", supplied, ("tuple", *rhs, *lhs)))
+    branch = ("if", ("eq", ("arg", "lhs"), ("arg", "rhs")), ("tuple",),
+              ("if", matches, branch, ("tuple",)))
+    for name, expected in (("comparison", "LT"), ("edge", "BRANCH")):
         branch = ("if", ("eq", ("arg", name), ("lit", expected)), branch, ("tuple",))
     return prepare(make_state({
         EMIT: Function(("opcode", "amount"), body),
         PLAN: Function(("then", "else", "dependency", "argument",
                         "first", "left", "second", "right"), plan),
-        CONDITIONAL: Function(("comparison", "threshold", "edge", "then", "else"), branch),
+        CONDITIONAL: Function(("comparison", "lhs", "rhs", "first", "left",
+                               "second", "right", "edge", "then", "else"), branch),
     }))
 
 
@@ -117,14 +125,14 @@ def translate(session, version, emitter):
         right = ID(f"{owner.value}/0.{index + 2}")
         chunk = read(owner, index, ("EVAL", left), ("INT", op),
                      ("EVAL", right), ("INT", op), (op.upper(),))
-        return chunk[4][0]
+        return chunk
 
     root = read(ENTRY, 0, ("EVAL", ID("entry/0.1")),
          ("BRANCH", ID("entry/0.4"), ID("entry/0.6")))
     comparison = binary(ENTRY, 1, "lt")
-    read(ENTRY, 2, ("ARG", "x"))
+    variable = read(ENTRY, 2, ("ARG", "x"))
     argument = read(ENTRY, 5, ("ARG", "x"))
-    threshold = read(ENTRY, 3, ("LIT", 0))[0][1]
+    threshold = read(ENTRY, 3, ("LIT", 0))
     identity = read(ENTRY, 6, ("ARG", "x"))
     call = read(ENTRY, 4, ("EVAL", ID("entry/0.5")), ("CALL", OFFSET, 1))
     arithmetic = binary(OFFSET, 0, "add")
@@ -133,7 +141,7 @@ def translate(session, version, emitter):
     if len(records) != len(admitted):
         raise AdmissionRejected("unexpected artifacts")
 
-    tokens = emitter.run(EMIT, arithmetic, amount)
+    tokens = emitter.run(EMIT, arithmetic[4][0], amount)
     if tokens != ("y.number", "+", str(amount)):
         raise ValueError("unsupported offset expression")
     expression = " ".join(tokens)
@@ -148,7 +156,9 @@ def translate(session, version, emitter):
                              *describe(ID("entry/0.4"), call))
     if successors != ("call", "identity"):
         raise ValueError("unsupported successor plan")
-    branch = emitter.run(CONDITIONAL, comparison, threshold, opcode, *successors)
+    branch = emitter.run(CONDITIONAL, comparison[4][0], comparison[0][1].value,
+                         comparison[2][1].value, *describe(ID("entry/0.2"), variable),
+                         *describe(ID("entry/0.3"), threshold), opcode, *successors)
     if branch != ("if", "(x.number", "<", "0)", "{", "return", "offset(x);", "}", "return", "x;"):
         raise ValueError("unsupported entry conditional")
     conditional = " ".join(branch)
