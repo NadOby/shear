@@ -252,13 +252,21 @@ continued frames (MIGRATE), closures (CLOSURES) and moved nodes (MOVE).
 The [step tables](../tests/live_support.py) expect (2, 7, "old tail")
 then 7 and "migrated" for MIGRATE, 24, 309 and "absent" in separate
 closure scenarios, and 11 from whole after MOVE. Moving a node does
-not exercise B1 deletion and ID reuse. These examples also leave the
-B2 argument write, B4 nested denial and B5 converter retries to the
-reference witnesses. [#148](https://github.com/NadOby/shear/issues/148) tracks
-matching admitted failure and recovery observations for A4, B2 and B4.
+not exercise B1 deletion and ID reuse. B5 converter retries remain host tests.
+
+[Admitted recovery tests](../tests/test_admitted_recovery.py) compare
+the complete A4 errors for wrong arity, duplicate filters and an empty
+kind, then retry with a valid kind. B2 observes the argument write of 7
+before both missing-target failures and retries with the renamed function.
+Host activation invalidates preparation, so the test prepares a new
+session on the same runtime before both failures. B4 checks nested denial,
+a granted retry and a fresh ungranted call with unchanged state and counter.
+Each route reuses its runtime. Admission failures fail the test outside
+the language error comparison.
 [Decimal admission](syntax.md#decimal-conversion) follows the reference
 host setting (#143). This audit covers the current executable subset.
-Reassess the gate after #148 before reconsidering native compilation.
+These comparisons cover the remaining #148 cases within the current
+subset. They establish no broader VM or host-effect guarantees.
 
 ## Boundaries and dependencies
 
