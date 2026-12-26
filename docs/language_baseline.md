@@ -254,9 +254,11 @@ then 7 and "migrated" for MIGRATE, 24, 309 and "absent" in separate
 closure scenarios, and 11 from whole after MOVE. Moving a node does
 not exercise B1 deletion and ID reuse. These examples also leave the
 B2 argument write, B4 nested denial and B5 converter retries to the
-reference witnesses.
+reference witnesses. [#148](https://github.com/NadOby/shear/issues/148) tracks
+matching admitted failure and recovery observations for A4, B2 and B4.
 [Decimal admission](syntax.md#decimal-conversion) follows the reference
-host setting (#143). The gate remains open pending full evidence review.
+host setting (#143). This audit covers the current executable subset.
+Reassess the gate after #148 before reconsidering native compilation.
 
 ## Boundaries and dependencies
 
@@ -292,13 +294,13 @@ host setting (#143). The gate remains open pending full evidence review.
       cited revision. Track A then B separately from inventory closure.
 - [x] Record owner dispositions for every row, including compatibility
       exceptions and the exact boundary of any further deferral.
-- [ ] Reconcile the governing sections and operation coverage with those
+- [x] Reconcile the governing sections and operation coverage with those
       dispositions. Resolve contradictory status labels explicitly.
-- [ ] Map every discriminator to an executable expected observation or add
+- [x] Map every discriminator to an executable expected observation or add
       a focused witness in the follow-up. Include rejected operations,
       unchanged state and successful retry, comparing host and admitted
       routes where supported. Document unsupported routes.
-- [ ] Verify against [contributor checks](contributor_reference.md#testing),
+- [x] Verify against [contributor checks](contributor_reference.md#testing),
       frozen acceptance, probes and goldens without weakening thresholds.
       Independently review the resulting contract and evidence before
       declaring the language finalized and reconsidering #137.
