@@ -4,7 +4,7 @@ import unittest
 
 from shear import EntityID
 from shear.continuity import CASES, Case, Expect, check
-from shear.lang import define, function_at, function_of, load
+from shear.lang import LanguageError, define, function_at, function_of, load, run
 from shear.runtime import ActivationRejected, Runtime
 from shear.syntax import parse
 from shear.transforms import transform_with_mapping
@@ -148,13 +148,24 @@ class RebaseTests(unittest.TestCase):
     def test_recreated_label_node_reuses_name_and_allows_disjoint_rebase(self):
         from shear.transforms import rebase
 
-        wrap = {(F, "left"): ("mul", ("lit", 1), ("arg", "x"))}
+        def error_node(state):
+            with self.assertRaises(LanguageError) as caught:
+                run(Runtime(state), F, 7)
+            origin, kind, detail, (function, node) = caught.exception.error
+            self.assertEqual((origin, kind, detail, function), ("program", "probe", 7, F))
+            return node
+
+        failure = ("raise", ("lit", "probe"), ("arg", "x"))
+        wrap = {(F, "left"): ("mul", ("lit", 1), failure)}
         first = define(self.state, wrap).destination
         created = first.values.keys() - self.state.values.keys()
-        self.assertTrue(created)
+        saved = error_node(first)
+        self.assertIn(saved, created)
         removed = define(first, {(F, "left"): ("lit", 1)}).destination
         self.assertTrue(created.isdisjoint(removed.values))
+        self.assertEqual(run(Runtime(removed), F, 7), 3)
         again = define(removed, wrap)
+        self.assertEqual(error_node(again.destination), saved)
         self.assertEqual(again.destination.values.keys() - removed.values.keys(), created)
 
         other = define(removed, {(F, "right"): ("lit", 20)})

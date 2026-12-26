@@ -290,11 +290,12 @@ names (syntax.md §2); in backquotes they stay ordinary names.
 
 ## 10. Embedded compiler and VM
 
-**Provisional:**
+**Decided for this profile:**
 
-The compiler written in SHEAR does not lower `catch` or `raise`; it stays
-within what it covers (`self_hosting.LOWERED`), and the interpreter written in
-SHEAR keeps `vm_trap`. Both are follow-ups (section 13).
+The [compiler written in SHEAR](../shear/examples/compiler_source.py)
+lowers `catch` and `raise` in both expanded and node modes. Hosted
+execution runs the admitted instructions on the host machine. The
+interpreter written in SHEAR still uses `vm_trap` (section 13, #115).
 
 ## 11. Corpus
 
@@ -350,6 +351,6 @@ The `errors` tag and three examples (`shear/examples/errors.py`):
   reported as a `limit` error (bytecode.md section 8).
 - Reason codes for rejected activations instead of text.
 - A cause chain for an error raised while handling another.
-- Lowering `catch` and `raise` in the compiler written in SHEAR, running them
-  in the interpreter written in SHEAR, and replacing its `vm_trap`.
+- Running `catch` and `raise` in the interpreter written in SHEAR and
+  replacing its `vm_trap` (#115).
 - Rollback of cell writes on failure: not wanted for now.

@@ -13,7 +13,7 @@ import textwrap
 import unittest
 
 from shear import bytecode, continuity, lang, operations
-from shear.examples import self_hosting
+from shear.examples import compiler_source, self_hosting
 
 KINDS = frozenset(operations.OPERATIONS)
 
@@ -58,7 +58,11 @@ class OperationTableTests(unittest.TestCase):
 
     def test_the_self_hosted_compiler_lowers_known_operations(self) -> None:
         # ``label`` is input form only: transparent, it costs no node.
-        self.assertLessEqual(self_hosting.LOWERED, KINDS | {"label"})
+        # Invalid nodes carry a problem and lower separately to RAISE.
+        nodes = KINDS - {operations.INVALID}
+        self.assertEqual(compiler_source.NODE_LOWERED, nodes)
+        node_only = {"quote", "unquote", "function", "activate", "trial"}
+        self.assertEqual(self_hosting.LOWERED, (nodes - node_only) | {"label"})
 
     def test_ordered_and_positional_shapes_are_consistent(self) -> None:
         for kind, shape in operations.OPERATIONS.items():
