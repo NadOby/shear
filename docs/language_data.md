@@ -6,7 +6,9 @@
 `tests/test_data_graph_form.py` covers graph form and the frames of tail calls.
 Closures are specified in closures.md and tested in `tests/test_closures.py`.
 
-**Decided.** Integer arithmetic on admitted values gives exact mathematical
+**Decided:**
+
+Integer arithmetic on admitted values gives exact mathematical
 results subject to available resources. Crossing a machine word boundary
 neither wraps nor raises an overflow error. Host limits on decimal text
 conversion can restrict parsing or printing independently of arithmetic.
