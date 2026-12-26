@@ -99,7 +99,7 @@ class Native(unittest.TestCase):
                     self.assertFalse(dest.exists())
         self.check_cli(build(session, version, dest, self.emitter), ["-1"], 0, "6\n")
 
-    def test_binary_guards(self):
+    def test_binary_instructions(self):
         session = prepare(graph(7))
         version = session.target_runtime.active
         dest = self.root / "guards"
@@ -108,12 +108,17 @@ class Native(unittest.TestCase):
             (EMIT, "add", "lt", "unsupported offset expression"),
             (CONDITIONAL, "lt", "add", "unsupported entry conditional"),
         ):
-            for index in (0, 1):
-                for invalid in ((), ("BOOL", op), ("INT", other)):
+            guards = ((), ("BOOL", op), ("INT", other))
+            names = ("offset/0.1", "offset/0.2") if target == EMIT else ("entry/0.2", "entry/0.3")
+            for index, name in ((0, None), (1, None), (3, names[0]), (4, names[1])):
+                evaluations = ((), ("EVAL",), (name,), ("ARG", name), ("EVAL", name, name))
+                for invalid in guards if index < 2 else evaluations:
                     def corrupt(function, *args):
                         if function != target:
                             return run(function, *args)
                         self.assertEqual(args[:2], (("INT", op),) * 2)
+                        if index >= 3:
+                            self.assertEqual(args[index], ("EVAL", name))
                         altered = list(args)
                         altered[index] = invalid
                         tokens = run(function, *altered)
@@ -134,12 +139,12 @@ class Native(unittest.TestCase):
         version = session.target_runtime.active
         dest = self.root / "invalid"
         arg, zero = ("ARG", "x"), ("LIT", 0)
-        operands = ("a", "b", "a", arg, "b", zero)
+        operands = (("EVAL", "a"), ("EVAL", "b"), "a", arg, "b", zero)
         conditional = partial(admitted_run, self.emitter, CONDITIONAL, ("INT", "lt"), ("INT", "lt"))
         for op, edge in (("LT", "JUMP"), ("GT", "BRANCH")):
             self.assertEqual(conditional(op, *operands, edge, "call", "identity", "c", "c"), ())
         expected = ("if", "(x.number", "<", "0)", "{", "return", "offset(x);", "}", "return", "x;")
-        for valid in (operands, ("x1", "x2", "x2", zero, "x1", arg)):
+        for valid in (operands, (("EVAL", "x1"), ("EVAL", "x2"), "x2", zero, "x1", arg)):
             self.assertEqual(conditional("LT", *valid, "BRANCH", "call", "identity", "renamed", "renamed"), expected)
         run_emitter = self.emitter.run
         for names in (("other", "entry/0.1"), ("entry/0.1", ""), ("", "")):
@@ -155,11 +160,11 @@ class Native(unittest.TestCase):
                 cc.assert_not_called()
                 self.assertFalse(dest.exists())
 
-        for invalid_pair in (("b", "a", "a", arg, "b", zero),
-                             ("a", "b", "c", arg, "b", zero),
-                             ("a", "a", "a", arg, "a", zero),
-                             ("a", "b", "a", ("ARG", "y"), "b", zero),
-                             ("a", "b", "a", arg, "b", ("LIT", 1))):
+        for invalid_pair in ((("EVAL", "b"), ("EVAL", "a"), "a", arg, "b", zero),
+                             (("EVAL", "a"), ("EVAL", "b"), "c", arg, "b", zero),
+                             (("EVAL", "a"), ("EVAL", "a"), "a", arg, "a", zero),
+                             (("EVAL", "a"), ("EVAL", "b"), "a", ("ARG", "y"), "b", zero),
+                             (("EVAL", "a"), ("EVAL", "b"), "a", arg, "b", ("LIT", 1))):
             def corrupt_pair(function, *args):
                 if function == CONDITIONAL:
                     return run_emitter(function, *args[:3], *invalid_pair, *args[9:])
@@ -225,16 +230,16 @@ class Native(unittest.TestCase):
         self.assertFalse(dest.exists())
         arg, lit = ("ARG", "y"), ("LIT", 9)
         emit = partial(admitted_run, self.emitter, EMIT, ("INT", "add"), ("INT", "add"))
-        self.assertEqual(emit("ADD", "u", "v", "v", lit, "u", arg), ("y.number", "+", "9"))
-        self.assertEqual(emit("ADD", "a", "b", "a", arg, "b", ("LIT", 7)), ("y.number", "+", "7"))
-        self.assertEqual(emit("SUB", "a", "b", "a", arg, "b", lit), ())
+        self.assertEqual(emit("ADD", ("EVAL", "u"), ("EVAL", "v"), "v", lit, "u", arg), ("y.number", "+", "9"))
+        self.assertEqual(emit("ADD", ("EVAL", "a"), ("EVAL", "b"), "a", arg, "b", ("LIT", 7)), ("y.number", "+", "7"))
+        self.assertEqual(emit("SUB", ("EVAL", "a"), ("EVAL", "b"), "a", arg, "b", lit), ())
         clean = prepare(graph(9))
         run = self.emitter.run
-        for pair in (("b", "a", "a", arg, "b", lit),
-                     ("a", "b", "c", arg, "b", lit),
-                     ("a", "a", "a", arg, "a", lit),
-                     ("a", "b", "a", ("ARG", "x"), "b", lit),
-                     ("a", "b", "a", arg, "b", ("LIT", 8))):
+        for pair in ((("EVAL", "b"), ("EVAL", "a"), "a", arg, "b", lit),
+                     (("EVAL", "a"), ("EVAL", "b"), "c", arg, "b", lit),
+                     (("EVAL", "a"), ("EVAL", "a"), "a", arg, "a", lit),
+                     (("EVAL", "a"), ("EVAL", "b"), "a", ("ARG", "x"), "b", lit),
+                     (("EVAL", "a"), ("EVAL", "b"), "a", arg, "b", ("LIT", 8))):
             self.assertEqual(emit("ADD", *pair), ())
 
             def corrupt(function, *args):
