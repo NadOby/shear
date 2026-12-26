@@ -13,7 +13,7 @@ from shear.hosted_bootstrap.artifacts import artifact_id
 from shear.lang import Function, LanguageError, links, run
 from tests.live_support import admitted_run, no_host_lowering
 from tests.test_lang import make_state
-from .native import ENTRY, ID, OFFSET, build, graph, prepare, prepare_emitter, EMIT, PLAN, CONDITIONAL
+from .native import ENTRY, ID, OFFSET, build, graph, prepare, prepare_emitter, ENDS, EMIT, PLAN, CONDITIONAL
 
 ERROR = "LanguageError language/wrong_kind expected int: entry: lt operands must be int\n"
 
@@ -75,6 +75,29 @@ class Native(unittest.TestCase):
                              ["01"], ["-0"], ["True"], ["-2147483649"],
                              ["2147483648"], ["9" * 100]):
                     self.check_cli(binary, args, 2)
+
+    def test_terminators(self):
+        session = prepare(graph(7))
+        dest = self.root / "ends"
+        run = self.emitter.run
+        for index in range(10):
+            for replacement in ((), ((),), (("STOP",),), (("END", 0),)):
+                def corrupt(function, tails):
+                    self.assertEqual(function, ENDS)
+                    self.assertEqual(tails, (("END",),) * 10)
+                    return run(function, tails[:index] + replacement + tails[index + 1:])
+
+                with self.subTest(index=index, replacement=replacement), (
+                    patch.object(type(self.emitter), "run", side_effect=corrupt)
+                ) as calls, patch("subprocess.run") as cc:
+                    with self.assertRaisesRegex(ValueError, "unsupported chunk terminators"):
+                        build(session, session.target_runtime.active, dest, self.emitter)
+                    calls.assert_called_once()
+                    cc.assert_not_called()
+                    self.assertFalse(dest.exists())
+        binary = build(session, session.target_runtime.active, dest, self.emitter)
+        self.check_cli(binary, ["-1"], 0, "6\n")
+        self.check_cli(binary, ["1"], 0, "1\n")
 
     def test_invalid_successors(self):
         session = prepare(graph(7))
@@ -219,7 +242,7 @@ class Native(unittest.TestCase):
         plans = [("call",), ("identity", "call"), ("call", "call"), ("call", "unknown")]
         for replies in [[("bad",)], [offset, ("call", "identity"), ("return", "x;")],
                         *([offset, plan] for plan in plans)]:
-            with patch.object(type(self.emitter), "run", side_effect=replies), patch("subprocess.run") as cc:
+            with patch.object(type(self.emitter), "run", side_effect=[True, *replies]), patch("subprocess.run") as cc:
                 with self.assertRaises(ValueError):
                     build(session, version, dest, self.emitter)
                 cc.assert_not_called()

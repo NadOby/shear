@@ -216,3 +216,12 @@ requires exactly ("EVAL", target) for the nonempty comparison name.
 A missing or malformed pair, wrong opcode or mismatched name yields no
 tokens. Renaming both sides works only at the emitter boundary. Python
 still checks the fixed graph and rejects empty output before invoking cc.
+
+## GH-173 chunk terminators
+
+After provenance and exact chunk checks, Python sends the ten actual
+trailing instructions in read order to ENDS. This admitted SHEAR
+function compares the whole tuple with ten singleton ("END",) tuples.
+Only true permits token emission. The experiment removes or corrupts
+each position at this boundary because Python already rejects malformed
+chunks upstream. Python retains topology, packaging and toolchain control.

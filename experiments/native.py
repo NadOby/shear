@@ -35,6 +35,7 @@ def prepare(state):
 
 
 PLAN = ID("plan")
+ENDS = ID("ends")
 EMIT = ID("emit")
 CONDITIONAL = ID("conditional")
 
@@ -100,6 +101,8 @@ def prepare_emitter():
         return tokens
 
     return prepare(make_state({
+        ENDS: Function(("tails",), ("eq", ("arg", "tails"),
+                                    ("tuple", *(("tuple", ("lit", "END")),) * 10))),
         EMIT: Function((*guards, "opcode", "lhs", "rhs", "first", "left", "second", "right"), guarded("add", body)),
         PLAN: Function(("then", "else", "dependency", "argument",
                         "first", "left", "second", "right"), plan),
@@ -120,6 +123,8 @@ def translate(session, version, emitter):
     admitted = session.admitted(version)
     records = {}
 
+    tails = []
+
     def read(owner, index, *instructions):
         node = ID(f"{owner.value}/0.{index}")
         key = node, state.values[node].version_id
@@ -135,6 +140,7 @@ def translate(session, version, emitter):
         expected = (*instructions, ("END",))
         if canonical_serialize(canonicalize(chunk)) != canonical_serialize(canonicalize(expected)):
             raise ValueError(f"unsupported chunk at {node.value}")
+        tails.append(chunk[-1])
         records[node.value] = [key[1].value, artifact.artifact_id]
         return chunk
 
@@ -159,6 +165,9 @@ def translate(session, version, emitter):
     literal = read(OFFSET, 2, ("LIT", constants[state.id]))
     if len(records) != len(admitted):
         raise AdmissionRejected("unexpected artifacts")
+
+    if emitter.run(ENDS, tuple(tails)) is not True:
+        raise ValueError("unsupported chunk terminators")
 
     def describe(node, chunk):
         return node.value, tuple(item.value if isinstance(item, ID) else item
