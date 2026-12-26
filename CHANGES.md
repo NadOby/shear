@@ -2101,3 +2101,7 @@ negative and inconclusive experiments.
 
 - Compile short flat groups with registered External leaves using ordinary SHEAR locals for Unknown propagation. Compile negation chains over leaves with a single path-length budget check.
 - Measure cold preparation and scope retention, witness each frozen grader route, and distinguish live root callbacks from registered verdicts.
+
+### Authenticated bytecode regions (GH-130)
+
+- Compare expression chunks, function layouts and basic blocks in a [provisional compatibility contract](docs/experimental/GH-130-REGIONS.md). Retain expression chunks pending evidence for a checked function layout.

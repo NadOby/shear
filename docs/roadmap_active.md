@@ -8,13 +8,18 @@ a PR alone requires no roadmap edit.
 Workflow, decisions and historical definitions:
 [Roadmap](roadmap.md).
 
-## Next architectural experiment
+## Language design first
 
-### Complete constraint semantics with ordinary SHEAR functions
+[Issue #138](https://github.com/NadOby/shear/issues/138) is the next
+priority. Establish the language baseline, resolve the outstanding
+semantic decisions and distinguish guarantees from implementation choices.
+[Issue #123](https://github.com/NadOby/shear/issues/123) established
+scoped constraint feasibility. [Performance](https://github.com/NadOby/shear/issues/135)
+and [evaluator migration](https://github.com/NadOby/shear/issues/136)
+remain separate follow-ups.
 
-[Issue #123](https://github.com/NadOby/shear/issues/123) – next priority.
-Depends on completed Task 32 (#119). Test full constraint equivalence
-against Task 24's frozen oracles.
+Defer [native compilation](https://github.com/NadOby/shear/issues/137)
+until the language design is finalized.
 
 ## Deferred tasks
 
