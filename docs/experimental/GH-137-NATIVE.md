@@ -80,3 +80,28 @@ SHEAR backend is emitting one validated C expression in SHEAR. Live
 replacement would separately need version retention and active call
 resolution under B2/B3. Require independent plan review before coding
 and result review before publication.
+
+## Reproduction and observations
+
+From the repository root with Python 3.14 and an unused output path, run
+
+    python3 -m experiments.verify -v
+    python3 -m experiments.native /tmp/shear-native
+    for n in 7 9; do
+        dir=/tmp/shear-native/$n
+        cat "$dir/manifest.json" "$dir/program.c"
+        objdump -d "$dir/program" | sed -n '/<offset>:/,/<main>:/p'
+        readelf -d "$dir/program" | grep NEEDED
+    done
+
+On x86_64-pc-linux-gnu with GCC 16.2.1 the entry comparison used
+cmp and jge around a direct call to offset. In offset the immediate
+loaded before add changed from 0x7 to 0x9. Both binaries listed only
+libc.so.6. Each manifest names the compiler source StateID, target
+StateID and node pairs [VersionID, artifact ID] alongside the build
+command and SHA-256 digests. The driver implements the token protocol.
+The translator specializes the validated fixed topology, including
+eliding redundant integer guards for known constants and the callee
+argument already checked by entry. It uses private hosted internals
+only within this experiment. Run verification separately on this host
+because it requires a C toolchain.
