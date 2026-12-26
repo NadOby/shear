@@ -34,7 +34,19 @@ def prepare(state):
     return session
 
 
-def translate(session, version):
+EMIT = ID("emit")
+
+
+def prepare_emitter():
+    amount = ("arg", "amount")
+    digit = ("if", ("eq", amount, ("lit", 7)), ("lit", "7"),
+             ("if", ("eq", amount, ("lit", 9)), ("lit", "9"), ("lit", False)))
+    tokens = ("tuple", ("lit", "y.number"), ("lit", "+"), digit)
+    body = ("if", ("eq", ("arg", "opcode"), ("lit", "ADD")), tokens, ("tuple",))
+    return prepare(make_state({EMIT: Function(("opcode", "amount"), body)}))
+
+
+def translate(session, version, emitter):
     state = version.state
     target = session._bound()
     if version is not session.target_runtime.active or target.compiler_generation != 1:
@@ -69,11 +81,11 @@ def translate(session, version):
         right = ID(f"{owner.value}/0.{index + 2}")
         chunk = read(owner, index, ("EVAL", left), ("INT", op),
                      ("EVAL", right), ("INT", op), (op.upper(),))
-        return {"LT": "<", "ADD": "+"}[chunk[4][0]]
+        return chunk[4][0]
 
     read(ENTRY, 0, ("EVAL", ID("entry/0.1")),
          ("BRANCH", ID("entry/0.4"), ID("entry/0.6")))
-    comparison = binary(ENTRY, 1, "lt")
+    comparison = {"LT": "<"}[binary(ENTRY, 1, "lt")]
     for i in (2, 5, 6):
         read(ENTRY, i, ("ARG", "x"))
     threshold = read(ENTRY, 3, ("LIT", 0))[0][1]
@@ -85,6 +97,10 @@ def translate(session, version):
     if len(records) != len(admitted):
         raise AdmissionRejected("unexpected artifacts")
 
+    tokens = emitter.run(EMIT, arithmetic, amount)
+    if tokens != ("y.number", "+", str(amount)):
+        raise ValueError("unsupported offset expression")
+    expression = " ".join(tokens)
     source = f'''#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -93,9 +109,7 @@ def translate(session, version):
 typedef struct {{ bool boolean; int64_t number; }} Value;
 
 static Value offset(Value y) {{
-    int64_t left = y.number;
-    int64_t right = {amount};
-    return (Value){{false, left {arithmetic} right}};
+    return (Value){{false, {expression}}};
 }}
 
 static Value entry(Value x) {{
@@ -112,11 +126,12 @@ static Value entry(Value x) {{
 
 ''' + Path(__file__).with_name("driver.c").read_text()
     return source, dict(compiler=session.compiler_source_state.id.value,
+                        emitter=emitter.target_runtime.active.state.id.value,
                         generation=1, state=state.id.value, nodes=records)
 
 
-def build(session, version, destination):
-    source, manifest = translate(session, version)
+def build(session, version, destination, emitter):
+    source, manifest = translate(session, version, emitter)
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "program.c").write_text(source)
@@ -138,6 +153,7 @@ def build(session, version, destination):
 if __name__ == "__main__":
     output = Path(sys.argv[1])
     output.mkdir()
+    emitter = prepare_emitter()
     for n in (7, 9):
         session = prepare(graph(n))
-        build(session, session.target_runtime.active, output / str(n))
+        build(session, session.target_runtime.active, output / str(n), emitter)

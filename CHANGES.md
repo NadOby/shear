@@ -5,6 +5,9 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-151. Moved native offset expression token generation into an admitted
+  SHEAR function in the offline experiment.
+
 - GH-137. Added an offline experiment translating admitted SHEAR chunks
   for two fixed graph revisions to standalone native programs via C11.
   See [reproduction and limits](docs/experimental/GH-137-NATIVE.md).

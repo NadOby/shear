@@ -12,13 +12,14 @@ from shear.hosted_bootstrap import AdmissionRejected
 from shear.lang import Function, LanguageError, links, run
 from tests.live_support import admitted_run, no_host_lowering
 from tests.test_lang import make_state
-from .native import ENTRY, ID, OFFSET, build, graph, prepare
+from .native import ENTRY, ID, OFFSET, build, graph, prepare, prepare_emitter, EMIT
 
 ERROR = "LanguageError language/wrong_kind expected int: entry: lt operands must be int\n"
 
 
 class Native(unittest.TestCase):
     def setUp(self):
+        self.emitter = prepare_emitter()
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.empty = self.root / "empty"
         self.empty.mkdir()
@@ -42,8 +43,10 @@ class Native(unittest.TestCase):
                 session = prepare(state)
                 dest = self.root / f"{minus}-{i}"
                 with no_host_lowering():
-                    binary = build(session, session.target_runtime.active, dest)
+                    binary = build(session, session.target_runtime.active, dest, self.emitter)
                 source = (dest / "program.c").read_bytes()
+                expected_expression = b"y.number + 7" if state is before else b"y.number + 9"
+                self.assertIn(b"return (Value){false, " + expected_expression + b"};", source)
                 if original is not None:
                     self.assertEqual(source, original)
                 original = source
@@ -70,6 +73,18 @@ class Native(unittest.TestCase):
                              ["01"], ["-0"], ["True"], ["-2147483649"],
                              ["2147483648"], ["9" * 100]):
                     self.check_cli(binary, args, 2)
+
+    def test_unsupported_operand(self):
+        session = prepare(graph(8))
+        dest = self.root / "operand"
+        with patch("subprocess.run") as cc, self.assertRaises(ValueError):
+            build(session, session.target_runtime.active, dest, self.emitter)
+        cc.assert_not_called()
+        self.assertFalse(dest.exists())
+        self.assertEqual(admitted_run(self.emitter, EMIT, "ADD", 8), ("y.number", "+", False))
+        clean = prepare(graph(9))
+        binary = build(clean, clean.target_runtime.active, dest, self.emitter)
+        self.check_cli(binary, ["-1"], 0, "8\n")
 
     def test_rejections(self):
         x = ("arg", "x")
@@ -98,11 +113,11 @@ class Native(unittest.TestCase):
                     error = (subprocess.CalledProcessError if reason == "cc" else
                              ValueError if reason == "dead" else AdmissionRejected)
                     with self.assertRaises(error):
-                        build(session, version, dest)
+                        build(session, version, dest, self.emitter)
                     self.assertEqual(cc.call_count, int(reason == "cc"))
                 self.assertFalse(dest.exists())
                 clean = prepare(graph(7))
-                self.check_cli(build(clean, clean.target_runtime.active, dest), ["-1"], 0, "6\n")
+                self.check_cli(build(clean, clean.target_runtime.active, dest, self.emitter), ["-1"], 0, "6\n")
 
 
 if __name__ == "__main__":
