@@ -181,8 +181,28 @@ class Native(unittest.TestCase):
             build(session, session.target_runtime.active, dest, self.emitter)
         cc.assert_not_called()
         self.assertFalse(dest.exists())
-        self.assertEqual(admitted_run(self.emitter, EMIT, "ADD", 8), ("y.number", "+", False))
+        arg, lit = ("ARG", "y"), ("LIT", 9)
+        emit = partial(admitted_run, self.emitter, EMIT)
+        self.assertEqual(emit("ADD", "u", "v", "v", lit, "u", arg), ("y.number", "+", "9"))
+        self.assertEqual(emit("ADD", "a", "b", "a", arg, "b", ("LIT", 7)), ("y.number", "+", "7"))
+        self.assertEqual(emit("SUB", "a", "b", "a", arg, "b", lit), ())
         clean = prepare(graph(9))
+        run = self.emitter.run
+        for pair in (("b", "a", "a", arg, "b", lit),
+                     ("a", "b", "c", arg, "b", lit),
+                     ("a", "a", "a", arg, "a", lit),
+                     ("a", "b", "a", ("ARG", "x"), "b", lit),
+                     ("a", "b", "a", arg, "b", ("LIT", 8))):
+            self.assertEqual(emit("ADD", *pair), ())
+
+            def corrupt(function, *args):
+                return run(function, args[0], *pair) if function == EMIT else run(function, *args)
+
+            with patch.object(type(self.emitter), "run", side_effect=corrupt), patch("subprocess.run") as cc:
+                with self.assertRaisesRegex(ValueError, "unsupported offset expression"):
+                    build(clean, clean.target_runtime.active, dest, self.emitter)
+                cc.assert_not_called()
+                self.assertFalse(dest.exists())
         binary = build(clean, clean.target_runtime.active, dest, self.emitter)
         self.check_cli(binary, ["-1"], 0, "8\n")
 

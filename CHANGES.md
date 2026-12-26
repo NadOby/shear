@@ -5,6 +5,8 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-163. Resolved ADD references and selected the offset literal in admitted SHEAR.
+
 - GH-161. Resolved both native LT operands in admitted SHEAR and rejected
   ambiguous references before compilation.
 - GH-159. Resolved the native call argument reference and checked its
