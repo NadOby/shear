@@ -182,3 +182,12 @@ the decimal token. Unsupported pairs return an empty tuple before cc.
 Renaming remains confined to planner tests. Python traverses the fixed
 graph, validates chunks and provenance, checks the tokens against the
 admitted state and controls compilation.
+
+## GH-165 branch condition
+
+CONDITIONAL matches the entry EVAL reference to the name supplied with
+the validated LT comparison before emitting tokens. A mismatch or an
+absent target (empty name in planner tests) returns an empty tuple.
+Consistent renaming works at this boundary. Python still traverses the
+fixed graph, validates exact chunks and provenance, supplies the named
+comparison and successor plans, checks output tokens and invokes cc.

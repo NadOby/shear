@@ -84,12 +84,15 @@ def prepare_emitter():
     branch = resolve("x", 0, branch)
     for name, expected in (("comparison", "LT"), ("edge", "BRANCH")):
         branch = ("if", ("eq", ("arg", name), ("lit", expected)), branch, ("tuple",))
+    branch = ("if", ("eq", ("arg", "condition"), ("arg", "target")), branch, ("tuple",))
+    branch = ("if", ("eq", ("arg", "target"), ("lit", "")), ("tuple",), branch)
     return prepare(make_state({
         EMIT: Function(("opcode", "lhs", "rhs", "first", "left", "second", "right"), body),
         PLAN: Function(("then", "else", "dependency", "argument",
                         "first", "left", "second", "right"), plan),
         CONDITIONAL: Function(("comparison", "lhs", "rhs", "first", "left",
-                               "second", "right", "edge", "then", "else"), branch),
+                               "second", "right", "edge", "then", "else",
+                               "condition", "target"), branch),
     }))
 
 
@@ -163,7 +166,8 @@ def translate(session, version, emitter):
         raise ValueError("unsupported successor plan")
     branch = emitter.run(CONDITIONAL, comparison[4][0], comparison[0][1].value,
                          comparison[2][1].value, *describe(ID("entry/0.2"), variable),
-                         *describe(ID("entry/0.3"), threshold), opcode, *successors)
+                         *describe(ID("entry/0.3"), threshold), opcode, *successors,
+                         root[0][1].value, ID("entry/0.1").value)
     if branch != ("if", "(x.number", "<", "0)", "{", "return", "offset(x);", "}", "return", "x;"):
         raise ValueError("unsupported entry conditional")
     conditional = " ".join(branch)

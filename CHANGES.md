@@ -5,6 +5,8 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-165. Checked the entry condition reference in admitted SHEAR before branch emission.
+
 - GH-163. Resolved ADD references and selected the offset literal in admitted SHEAR.
 
 - GH-161. Resolved both native LT operands in admitted SHEAR and rejected
