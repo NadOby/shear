@@ -145,6 +145,14 @@ to a call or identity operation. Python accepts only the ordered pair
 emitter, which selects each return expression independently. The host
 still checks the complete token sequence before invoking cc.
 
-Python still walks both arms by fixed index and verifies their chunks.
-The planner knows the two IDs in advance. Deriving operations from the
-successor chunks themselves remains open.
+## GH-157 successor instructions
+
+Python still walks both arms by fixed index and verifies exact chunks.
+It pairs each node name with the flattened instructions before END,
+converting IDs to strings. These two shapes have fixed instruction
+boundaries. SHEAR matches each edge to exactly one description and
+recognizes ARG x or EVAL entry/0.5 followed by CALL offset 1.
+Missing, ambiguous or unsupported matches yield false in that slot,
+so the host rejects the plan before cc. Only the two frozen graphs
+are supported. Discovering the argument dependency of the call and
+checking its instruction in SHEAR remain open.

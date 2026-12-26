@@ -5,6 +5,9 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-157. Resolved native branch operations from validated instruction
+  descriptions in admitted SHEAR, independent of description order.
+
 - GH-155. Derived the ordered native branch plan in admitted SHEAR and
   used it to emit both return expressions.
 
