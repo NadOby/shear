@@ -1,6 +1,8 @@
 """Acceptance tests for text syntax version 0 (docs/syntax.md)."""
 
 import dataclasses
+import subprocess
+import sys
 import unittest
 
 from shear import EntityID, Runtime, canonical_serialize, canonicalize, transform_with_mapping
@@ -29,6 +31,42 @@ def same(a: object, b: object) -> bool:
 
 def runtime(text: str) -> Runtime:
     return Runtime(load(parse(text)))
+
+
+def check_decimal_conversion(cap: int) -> None:
+    """Run only in a child interpreter with its own conversion policy."""
+    case = unittest.TestCase()
+    prefix = "cell x: int = -"
+    oversized = prefix + "9" * (cap + 1)
+    state = load(parse(oversized))
+    printed = render_program(state)
+    sys.set_int_max_str_digits(cap)
+    for size in (cap - 1, cap):
+        source = prefix + "9" * size
+        program = parse(source)
+        text = render_program(load(program))
+        case.assertIn(source, text)
+        case.assertEqual(parse(text), program)
+
+    for source in (oversized, printed):
+        with case.assertRaisesRegex(ValueError, f"limit .*{cap} digits"):
+            parse(source)
+    with case.assertRaisesRegex(ValueError, f"limit .*{cap} digits"):
+        render_program(state)
+    case.assertEqual(sys.get_int_max_str_digits(), cap)
+    small = parse(prefix + "1")
+    case.assertEqual(parse(render_program(load(small))), small)
+
+
+class DecimalConversionTests(unittest.TestCase):
+    def test_host_limits_and_recovery(self):
+        for cap in (640, 4300):
+            with self.subTest(cap=cap):
+                subprocess.run([
+                    sys.executable, "-X", "int_max_str_digits=5000", "-c",
+                    "from tests.test_syntax import check_decimal_conversion; "
+                    f"check_decimal_conversion({cap})",
+                ], check=True)
 
 
 class ParseTests(unittest.TestCase):
