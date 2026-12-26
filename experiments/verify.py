@@ -99,13 +99,43 @@ class Native(unittest.TestCase):
                     self.assertFalse(dest.exists())
         self.check_cli(build(session, version, dest, self.emitter), ["-1"], 0, "6\n")
 
+    def test_binary_guards(self):
+        session = prepare(graph(7))
+        version = session.target_runtime.active
+        dest = self.root / "guards"
+        run = self.emitter.run
+        for target, op, other, error in (
+            (EMIT, "add", "lt", "unsupported offset expression"),
+            (CONDITIONAL, "lt", "add", "unsupported entry conditional"),
+        ):
+            for index in (0, 1):
+                for invalid in ((), ("BOOL", op), ("INT", other)):
+                    def corrupt(function, *args):
+                        if function != target:
+                            return run(function, *args)
+                        self.assertEqual(args[:2], (("INT", op),) * 2)
+                        altered = list(args)
+                        altered[index] = invalid
+                        tokens = run(function, *altered)
+                        self.assertEqual(tokens, ())
+                        return tokens
+
+                    with self.subTest(op=op, index=index, invalid=invalid), (
+                        patch.object(type(self.emitter), "run", side_effect=corrupt)
+                    ), patch("subprocess.run") as cc:
+                        with self.assertRaisesRegex(ValueError, error):
+                            build(session, version, dest, self.emitter)
+                        cc.assert_not_called()
+                        self.assertFalse(dest.exists())
+        self.check_cli(build(session, version, dest, self.emitter), ["-1"], 0, "6\n")
+
     def test_invalid_emission(self):
         session = prepare(graph(7))
         version = session.target_runtime.active
         dest = self.root / "invalid"
         arg, zero = ("ARG", "x"), ("LIT", 0)
         operands = ("a", "b", "a", arg, "b", zero)
-        conditional = partial(admitted_run, self.emitter, CONDITIONAL)
+        conditional = partial(admitted_run, self.emitter, CONDITIONAL, ("INT", "lt"), ("INT", "lt"))
         for op, edge in (("LT", "JUMP"), ("GT", "BRANCH")):
             self.assertEqual(conditional(op, *operands, edge, "call", "identity", "c", "c"), ())
         expected = ("if", "(x.number", "<", "0)", "{", "return", "offset(x);", "}", "return", "x;")
@@ -132,7 +162,7 @@ class Native(unittest.TestCase):
                              ("a", "b", "a", arg, "b", ("LIT", 1))):
             def corrupt_pair(function, *args):
                 if function == CONDITIONAL:
-                    return run_emitter(function, args[0], *invalid_pair, *args[7:])
+                    return run_emitter(function, *args[:3], *invalid_pair, *args[9:])
                 return run_emitter(function, *args)
 
             with patch.object(type(self.emitter), "run", side_effect=corrupt_pair), patch("subprocess.run") as cc:
@@ -153,8 +183,7 @@ class Native(unittest.TestCase):
         self.assertEqual(plan("a", arg, "c", call), ("identity", False))
         bad = (*call[:3], "unknown", 1)
         self.assertEqual(plan("a", bad, "b", arg), (False, "identity"))
-        reversed_tokens = admitted_run(self.emitter, CONDITIONAL, "LT", *operands, "BRANCH",
-                                       "identity", "call", "c", "c")
+        reversed_tokens = conditional("LT", *operands, "BRANCH", "identity", "call", "c", "c")
         self.assertEqual(reversed_tokens[6::3], ("x;", "offset(x);"))
         invalid = [(call[1], arg, "a", call, "a", arg),
                    (call[1], arg, "a", arg, "c", call),
@@ -195,7 +224,7 @@ class Native(unittest.TestCase):
         cc.assert_not_called()
         self.assertFalse(dest.exists())
         arg, lit = ("ARG", "y"), ("LIT", 9)
-        emit = partial(admitted_run, self.emitter, EMIT)
+        emit = partial(admitted_run, self.emitter, EMIT, ("INT", "add"), ("INT", "add"))
         self.assertEqual(emit("ADD", "u", "v", "v", lit, "u", arg), ("y.number", "+", "9"))
         self.assertEqual(emit("ADD", "a", "b", "a", arg, "b", ("LIT", 7)), ("y.number", "+", "7"))
         self.assertEqual(emit("SUB", "a", "b", "a", arg, "b", lit), ())
@@ -209,7 +238,7 @@ class Native(unittest.TestCase):
             self.assertEqual(emit("ADD", *pair), ())
 
             def corrupt(function, *args):
-                return run(function, args[0], *pair) if function == EMIT else run(function, *args)
+                return run(function, *args[:3], *pair) if function == EMIT else run(function, *args)
 
             with patch.object(type(self.emitter), "run", side_effect=corrupt), patch("subprocess.run") as cc:
                 with self.assertRaisesRegex(ValueError, "unsupported offset expression"):
