@@ -2105,3 +2105,7 @@ negative and inconclusive experiments.
 ### Authenticated bytecode regions (GH-130)
 
 - Compare expression chunks, function layouts and basic blocks in a [provisional compatibility contract](docs/experimental/GH-130-REGIONS.md). Retain expression chunks pending evidence for a checked function layout.
+
+### Language baseline inventory (GH-138)
+
+- Map the [language contract](docs/language_baseline.md) to executable examples and group open decisions by dependency. Language finalization remains pending.
