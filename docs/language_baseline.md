@@ -2,8 +2,9 @@
 
 [GH-138](https://github.com/NadOby/shear/issues/138) inventories the
 language at `ff0d403`. **The owner has decided batches A and B.**
-[#137](https://github.com/NadOby/shear/issues/137) remains deferred pending
-the completion checks below. Decimal text limits were resolved in
+The [completion gate](#completion-gate) passed for the current executable
+subset with #148 at `391b430`. The [#137 experiment](experimental/GH-137-NATIVE.md)
+may proceed within that contract. Decimal text limits were resolved in
 [#143](https://github.com/NadOby/shear/issues/143). Host effects remain
 separate in #57.
 

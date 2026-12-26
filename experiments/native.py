@@ -1,0 +1,143 @@
+"""Offline GH-137 translator. Run with python3 -m experiments.native DIR."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+from shear import EntityID as ID, Runtime
+from shear.canonical import canonicalize, canonical_serialize
+from shear.hosted_bootstrap import AdmissionRejected, HostedSession
+from shear.hosted_bootstrap.artifacts import TARGET
+from shear.lang import Function, links
+from tests.test_lang import make_state
+
+ENTRY, OFFSET = ID("entry"), ID("offset")
+CC = ["cc", "-std=c11", "-O0", "-fno-inline", "-Wall", "-Wextra", "-Werror",
+      "program.c", "-o", "program"]
+
+
+def graph(n):
+    x = ("arg", "x")
+    return make_state({
+        ENTRY: Function(("x",), ("if", ("lt", x, ("lit", 0)),
+                                 ("call", "offset", x), x)),
+        ID("entry.links"): links(ENTRY, offset=OFFSET),
+        OFFSET: Function(("y",), ("add", ("arg", "y"), ("lit", n))),
+    })
+
+
+def prepare(state):
+    session = HostedSession(Runtime(state))
+    session.prepare()
+    return session
+
+
+def translate(session, version):
+    state = version.state
+    target = session._bound()
+    if version is not session.target_runtime.active or target.compiler_generation != 1:
+        raise AdmissionRejected("wrong active version or generation")
+    constants = {graph(n).id: n for n in (7, 9)}
+    if state.id not in constants:
+        raise ValueError("outside the frozen graph subset")
+    admitted = session.admitted(version)
+    records = {}
+
+    def read(owner, index, *instructions):
+        node = ID(f"{owner.value}/0.{index}")
+        key = node, state.values[node].version_id
+        chunk = target._resolver.for_version(version, node, owner)
+        artifact = admitted[key]
+        artifact.verify()
+        if (artifact.chunk is not chunk or artifact.domain != TARGET
+                or artifact.state_id != state.id or artifact.owner != owner
+                or (artifact.entity, artifact.version) != key
+                or artifact.produced_by != 1 or artifact.generation is not None
+                or artifact.reused_from is not None):
+            raise AdmissionRejected("unexpected target provenance")
+        expected = (*instructions, ("END",))
+        if canonical_serialize(canonicalize(chunk)) != canonical_serialize(canonicalize(expected)):
+            raise ValueError(f"unsupported chunk at {node.value}")
+        records[node.value] = [key[1].value, artifact.artifact_id]
+        return chunk
+
+    # Fixed topology makes all edges explicit, including the untaken arm.
+    def binary(owner, index, op):
+        left = ID(f"{owner.value}/0.{index + 1}")
+        right = ID(f"{owner.value}/0.{index + 2}")
+        chunk = read(owner, index, ("EVAL", left), ("INT", op),
+                     ("EVAL", right), ("INT", op), (op.upper(),))
+        return {"LT": "<", "ADD": "+"}[chunk[4][0]]
+
+    read(ENTRY, 0, ("EVAL", ID("entry/0.1")),
+         ("BRANCH", ID("entry/0.4"), ID("entry/0.6")))
+    comparison = binary(ENTRY, 1, "lt")
+    for i in (2, 5, 6):
+        read(ENTRY, i, ("ARG", "x"))
+    threshold = read(ENTRY, 3, ("LIT", 0))[0][1]
+    call = read(ENTRY, 4, ("EVAL", ID("entry/0.5")), ("CALL", OFFSET, 1))
+    callee = {OFFSET: "offset"}[call[1][1]]
+    arithmetic = binary(OFFSET, 0, "add")
+    read(OFFSET, 1, ("ARG", "y"))
+    amount = read(OFFSET, 2, ("LIT", constants[state.id]))[0][1]
+    if len(records) != len(admitted):
+        raise AdmissionRejected("unexpected artifacts")
+
+    source = f'''#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef struct {{ bool boolean; int64_t number; }} Value;
+
+static Value offset(Value y) {{
+    int64_t left = y.number;
+    int64_t right = {amount};
+    return (Value){{false, left {arithmetic} right}};
+}}
+
+static Value entry(Value x) {{
+    if (x.boolean) {{
+        fputs("LanguageError language/wrong_kind expected int: entry: lt operands must be int\\n", stderr);
+        exit(1);
+    }}
+    int64_t left = x.number;
+    int64_t right = {threshold};
+    if (left {comparison} right)
+        return {callee}(x);
+    return x;
+}}
+
+''' + Path(__file__).with_name("driver.c").read_text()
+    return source, dict(compiler=session.compiler_source_state.id.value,
+                        generation=1, state=state.id.value, nodes=records)
+
+
+def build(session, version, destination):
+    source, manifest = translate(session, version)
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "program.c").write_text(source)
+        subprocess.run(CC, cwd=root, check=True)
+        executable = (root / "program").read_bytes()
+        manifest.update(command=CC, source=sha256(source.encode()).hexdigest(),
+                        binary=sha256(executable).hexdigest(),
+                        cc=subprocess.check_output(["cc", "--version"], text=True),
+                        target=subprocess.check_output(["cc", "-dumpmachine"], text=True).strip())
+        destination.mkdir()
+        (destination / "manifest.json").write_text(json.dumps(manifest, indent=2))
+        (destination / "program.c").write_text(source)
+        binary = destination / "program"
+        binary.write_bytes(executable)
+        binary.chmod(0o755)
+        return binary.resolve()
+
+
+if __name__ == "__main__":
+    output = Path(sys.argv[1])
+    output.mkdir()
+    for n in (7, 9):
+        session = prepare(graph(n))
+        build(session, session.target_runtime.active, output / str(n))

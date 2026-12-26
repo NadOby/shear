@@ -3,6 +3,12 @@
 This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
+## 2026-12
+
+- GH-137. Added an offline experiment translating admitted SHEAR chunks
+  for two fixed graph revisions to standalone native programs via C11.
+  See [reproduction and limits](docs/experimental/GH-137-NATIVE.md).
+
 ## 2026-09
 
 ### Semantic identity model
@@ -2146,3 +2152,8 @@ negative and inconclusive experiments.
 - Compared A4 error details, B2 argument writes before missing-target
   failures and B4 trial grant denial with reference execution, including
   recovery on the same runtime.
+
+### Native experiment plan (GH-137)
+
+- Recorded completion of the executable language baseline and fixed the
+  two-function experiment, build boundary and expected observations.

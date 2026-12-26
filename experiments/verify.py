@@ -1,0 +1,109 @@
+"""Run on the experiment host with python3 -m experiments.verify -v."""
+from dataclasses import replace
+from functools import partial
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from shear import Runtime
+from shear.hosted_bootstrap import AdmissionRejected
+from shear.lang import Function, LanguageError, links, run
+from tests.live_support import admitted_run, no_host_lowering
+from tests.test_lang import make_state
+from .native import ENTRY, ID, OFFSET, build, graph, prepare
+
+ERROR = "LanguageError language/wrong_kind expected int: entry: lt operands must be int\n"
+
+
+class Native(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.empty = self.root / "empty"
+        self.empty.mkdir()
+
+    def check_cli(self, binary, args, status, out="", err=""):
+        result = subprocess.run([binary, *args], env={}, cwd=self.empty,
+                                capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (status, out, err), args)
+
+    def test_revisions(self):
+        before, after = graph(7), graph(9)
+        self.assertEqual(before.values.keys(), after.values.keys())
+        self.assertEqual([k for k in before.values if before.values[k] != after.values[k]],
+                         [ID("offset/0.2")])
+        for state, low, minus in [(before, -2147483641, 6), (after, -2147483639, 8)]:
+            cases = [(-2147483648, low), (-1, minus), (0, 0), (1, 1),
+                     (2147483647, 2147483647)]
+            original = None
+            for i in range(2):
+                session = prepare(state)
+                dest = self.root / f"{minus}-{i}"
+                with no_host_lowering():
+                    binary = build(session, session.target_runtime.active, dest)
+                source = (dest / "program.c").read_bytes()
+                if original is not None:
+                    self.assertEqual(source, original)
+                original = source
+                for execute in (partial(run, Runtime(state), ENTRY),
+                                partial(admitted_run, session, ENTRY)):
+                    for x, expected in cases:
+                        self.assertEqual(execute(x), expected)
+                    for b in (True, False):
+                        with self.assertRaises(LanguageError) as caught:
+                            execute(b)
+                        exc = caught.exception
+                        self.assertEqual(exc.error, (
+                            "language", "wrong_kind",
+                            (("expected", "int"), ("got", "bool"), ("operation", "lt")),
+                            (ENTRY, ID("entry/0.1"))))
+                        self.assertEqual(str(exc), "entry: lt operands must be int")
+                        self.assertEqual(execute(-1), minus)
+                for x, expected in cases:
+                    self.check_cli(binary, [str(x)], 0, f"{expected}\n")
+                for token in ("true", "false"):
+                    self.check_cli(binary, [token], 1, err=ERROR)
+                    self.check_cli(binary, ["-1"], 0, f"{minus}\n")
+                for args in ([], ["0", "1"], [""], ["+1"], [" 1"], ["1 "],
+                             ["01"], ["-0"], ["True"], ["-2147483649"],
+                             ["2147483648"], ["9" * 100]):
+                    self.check_cli(binary, args, 2)
+
+    def test_rejections(self):
+        x = ("arg", "x")
+        dead = make_state({
+            ENTRY: Function(("x",), ("if", ("lit", False), ("mul", x, x), x)),
+            OFFSET: Function(("y",), ("add", ("arg", "y"), ("lit", 7))),
+            ID("entry.links"): links(ENTRY, offset=OFFSET),
+        })
+        for reason in ("missing", "invalidated", "forged", "stale", "dead", "cc"):
+            with self.subTest(reason=reason):
+                session = prepare(dead if reason == "dead" else graph(7))
+                version = session.target_runtime.active
+                registry = session._bound()._artifacts
+                if reason in ("missing", "forged"):
+                    key = next(k for k in session.admitted(version) if k[0] == ID("entry/0.6"))
+                if reason == "missing":
+                    del registry._artifacts[key]
+                elif reason == "invalidated":
+                    registry.invalidate()
+                elif reason == "forged":
+                    registry._artifacts[key] = replace(registry._artifacts[key], artifact_id="bad")
+                elif reason == "stale":
+                    version = Runtime(graph(9)).active
+                dest = self.root / reason
+                with patch("subprocess.run", side_effect=subprocess.CalledProcessError(1, "cc")) as cc:
+                    error = (subprocess.CalledProcessError if reason == "cc" else
+                             ValueError if reason == "dead" else AdmissionRejected)
+                    with self.assertRaises(error):
+                        build(session, version, dest)
+                    self.assertEqual(cc.call_count, int(reason == "cc"))
+                self.assertFalse(dest.exists())
+                clean = prepare(graph(7))
+                self.check_cli(build(clean, clean.target_runtime.active, dest), ["-1"], 0, "6\n")
+
+
+if __name__ == "__main__":
+    unittest.main()
