@@ -105,3 +105,19 @@ eliding redundant integer guards for known constants and the callee
 argument already checked by entry. It uses private hosted internals
 only within this experiment. Run verification separately on this host
 because it requires a C toolchain.
+
+## GH-151 expression emission
+
+After target validation, a separate admitted SHEAR graph receives the
+ADD opcode and integer literal. It emits the C tokens for `y.number + 7`
+or `y.number + 9`. Unsupported operations yield an empty tuple and
+unsupported literals yield a non-text token. The host checks the exact
+tokens against the validated operand before joining with spaces. The
+manifest includes the emitter StateID. The earlier disassembly describes
+GH-137. The new expression allows the immediate directly in the add.
+
+This moves one instruction selection and literal spelling into SHEAR.
+Compiling the compiler still needs general graph traversal and emission
+for its full operation set. Python still constructs and admits both
+graphs, checks provenance and bounds, supplies fixed names, control flow,
+types and the driver, and invokes cc. Neither graph gains tool access.
