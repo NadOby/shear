@@ -121,3 +121,17 @@ Compiling the compiler still needs general graph traversal and emission
 for its full operation set. Python still constructs and admits both
 graphs, checks provenance and bounds, supplies fixed names, control flow,
 types and the driver, and invokes cc. Neither graph gains tool access.
+
+## GH-153 entry conditional
+
+The admitted emitter now also selects a braced conditional for LT,
+integer zero and BRANCH. The host checks both successor IDs and the
+offset call target against the frozen graph before requesting tokens.
+It accepts only the exact conditional for these fixed names and checks
+both responses before invoking cc. The boolean error guard remains in C.
+
+This handles one branch shape. Python still traverses the artifacts,
+validates provenance, supplies the surrounding functions and driver,
+and invokes cc. A compiler that can translate itself would need to
+discover successors and emit nested control flow across its operation
+set without a host template for each graph.
