@@ -200,7 +200,7 @@ graph-form operation kind that failed (`add`, `item`, `if`, `apply`,
 | `activation_rejected` | runtime | `reason`, and `cell`, `constraint`, `relation` when the runtime names them | the runtime rejects an activation or a trial candidate |
 | `activation_conflict` | runtime | `reason` | an activation conflicts with one made since its source state |
 | `no_capability` | runtime | `operation` | `activate` or `trial` runs without the activation capability, including in code under trial |
-| `depth_limit` | limit | `limit` | a call would exceed `CALL_DEPTH_LIMIT` |
+| `depth_limit` | limit | `limit` | a call would exceed the run’s configured depth limit (bytecode.md §4) |
 
 `problem` and `reason` are text taken from today's messages; they are the only
 free text in a detail.

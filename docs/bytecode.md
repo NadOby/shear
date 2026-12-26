@@ -412,10 +412,8 @@ machine.
   leaves into their parent would give up per-node precision for them; not
   done, since nothing needs it.
 
-- **The depth limit** is one constant for every run, and counts calls, not
-  memory. A run whose calls hold large values can use more than a run of the
-  same depth with small ones. Whether it should be an option of `run`, or a
-  budget like a constraint's (constraint_model.md), is open.
+- **The depth limit** counts live calls (§4). Two runs at the same depth
+  can use different amounts of memory depending on the values they hold.
 
 - **Chunk lifetime is the value's.** Nothing bounds the number of chunks
   alive at once except the values themselves.

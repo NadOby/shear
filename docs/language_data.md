@@ -134,7 +134,7 @@ code in flight (metaprogramming.md section 5), results and ordinary error
 ordering are otherwise unchanged.
 
 A tail closure application obeys the same rule: it replaces its caller
-rather than consuming another entry of `CALL_DEPTH_LIMIT`.
+without increasing the live call count (bytecode.md §4).
 
 ## 5. Corpus
 
