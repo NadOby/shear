@@ -243,3 +243,13 @@ extra operands yield no tokens. Tests inject these after Python's exact
 chunk checks and verify rejection before compiler invocation or output,
 then retry cleanly. Python retains provenance checks, fixed traversal,
 BRANCH decoding, token verification and packaging.
+
+### Ordered branch targets (GH-179)
+
+PLAN now compares the complete instruction with `("BRANCH", then, else)`
+before resolving either successor. Python supplies the ordered names from
+the fixed topology independently of the instruction. A wrong opcode,
+missing or extra operand, reversed edge or unknown target yields an empty
+plan. The successor descriptions can still arrive in either order.
+Python retains exact chunk and provenance checks, passes the validated
+opcode to CONDITIONAL and verifies the plan and tokens before invoking cc.
