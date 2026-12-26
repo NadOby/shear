@@ -1552,8 +1552,12 @@ def run(
     entry: EntityID,
     *args: Any,
     may_activate: bool = False,
+    call_depth_limit: int | None = None,
 ) -> Any:
     """Evaluate ``entry`` and return its result.
+
+    A positive integer call_depth_limit counts the entry and waiting calls.
+    None selects the compatibility default.
 
     The runtime's program must be in graph form (:func:`load`). Nodes lower
     to bytecode that a virtual machine runs (bytecode.md); see
@@ -1578,4 +1582,5 @@ def run(
         entry,
         *args,
         may_activate=may_activate,
+        call_depth_limit=call_depth_limit,
     )

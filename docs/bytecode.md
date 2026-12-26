@@ -20,7 +20,7 @@ part of semantic state: it does not change any `EntityID`, `VersionID` or
 Task 7 changed no observable language semantics except the recursion limit.
 A call no longer uses the host's stack, so the number of calls that may wait
 on each other moved from about 200 (the host's recursion limit, five Python
-frames a call) to `CALL_DEPTH_LIMIT`, 100,000 (section 4).
+frames a call) to a configurable maximum, defaulting to 100,000 (section 4).
 
 The corpus programs `map_long_tuple` (a `map` over two thousand elements)
 and `deep_recursion` (a sum ten thousand calls deep) run, where the first
@@ -227,9 +227,13 @@ calls push control state; `END` and `RETURN` restore it.
   cannot know the lexical scope around it. A closure snapshots only its
   declared names from that same environment.
 
-- **Depth limit** (**Provisional**). A call that is not in tail position
-  raises `CallDepthExceeded` when `CALL_DEPTH_LIMIT` calls (100,000, the
-  entry among them) are already waiting. A tail call replaces its caller and
+- **Depth limit** (**Decided**). The execution configuration sets a positive
+  maximum number of live calls including entry. Both `lang.run` and
+  `machine.run` accept the keyword `call_depth_limit`. Omission or `None`
+  selects the compatibility default (`CALL_DEPTH_LIMIT`, 100,000).
+  Invalid limits, including booleans, raise host `ValueError` before entry.
+  A trial inherits the maximum with a fresh count. At the maximum a
+  non-tail call raises `CallDepthExceeded` with the configured limit. A tail call replaces its caller and
   adds no depth. The rule is independent of whether the target is a direct
   function, function reference or closure. Task 20 exposes this as the
   catchable `("limit", "depth_limit", ...)` error value.

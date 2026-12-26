@@ -3,7 +3,7 @@
 [GH-138](https://github.com/NadOby/shear/issues/138) inventories the
 language at `ff0d403`. **The baseline still needs owner decisions.**
 Closing this inventory leaves [#137](https://github.com/NadOby/shear/issues/137)
-deferred. The decision batches below are proposals. Existing Decided
+deferred. Batch A is decided. Later batches remain proposals. Existing Decided
 rules and scoped owner approvals stand. Examples demonstrate behavior,
 including provisional behavior, without changing its status.
 
@@ -36,7 +36,7 @@ Test names in prose omit the `test_` prefix.
   See [one_old_node_and_two_equal_new_ones_keep_neither and rebase cases](../tests/test_continuity_inference.py).
 - [Local names §2](language_data.md) bind a let value only in its body
   and reject shadowing. [Source resolution §§1–7](name_resolution.md)
-  provisionally resolves globals against all declarations to entity links.
+  resolves globals against all declarations to entity links.
   [Syntax](syntax.md) is a view. Reconciliation proposes a transformation
   and leaves the input intact on failure. See [let_rejects_shadowing_and_bad_names](../tests/test_data_ops.py)
   and [bare_top_level_rename_replaces_function_entity](../tests/test_reconcile.py).
@@ -124,15 +124,26 @@ Recommendations do not authorize changes.
 
 ### A. Value, source and failure contract
 
-Resolve together in [#140](https://github.com/NadOby/shear/issues/140) before specifying how the same observations survive edits.
+**Decided in [#140](https://github.com/NadOby/shear/issues/140).**
+The owner accepted A1–A4 and chose execution configuration for A5.
+Compare executions with equal depth limits. The reference default of
+100,000 preserves compatibility. The language does not fix that number.
+The first column describes gaps at the inventory revision.
 
-| Gap and evidence | Smallest discriminator | Recommendation, alternative and compatibility |
+Executable witnesses include forward references in test_syntax_units,
+bare rename and cell edits in test_reconcile, nested holes and exact
+addition in test_lang, malformed filters, empty kinds, attribution and
+tail recursion in test_error_handling, and configured waiting calls and
+recovery in test_error_values. These are reference execution guarantees.
+Hosted and self-hosted subsets gain no new syntax or execution options.
+
+| Gap and evidence | Smallest discriminator | Decision and compatibility |
 | --- | --- | --- |
 | A1. Source scope and edit identity. [Resolution §§1–7](name_resolution.md) is provisional despite reconciler tests. | Declare a caller before its callee. Rename only a standalone declaration. Edit a cell initializer. | Keep one complete global namespace, reject local/global collisions, treat bare rename as replacement and reject cell declaration edits. Declaration-order lookup breaks forward calls. Guessing continuity or resetting cells changes identity or live data. |
 | A2. [Quotation §2](metaprogramming.md) leaves nesting provisional. | Place an unquote inside a quoted template inside another quote, with a bound outer argument. | Preserve outer substitution and the existing literal escape. Depth-sensitive holes change generated code. Keep quoted names separate from enclosing bindings except at escapes. |
 | A3. The [data spec](language_data.md) fixes index kinds but gives no portable arithmetic width or overflow contract. | Add one to 9223372036854775807 and compare with zero. | Require exact integer results for admitted operands subject to available resources. Wrapping changes branches and trapping adds observable failures. Pin large-value round trips separately from host parser limits. |
 | A4. [Error §§2–6](error_handling.md) leaves filter validity, kind checks, detail ordering and attribution partly provisional. | Catch a wrong-arity call and inspect its detail and node. Run a duplicate-kind filter and raise an empty kind. | Adopt the current catalogue, sorted named details for machine errors, caller attribution on failed entry and current malformed-form checks. Looser filters or different attribution change tuple equality and recovery. Keep rendered prose outside the value. |
-| A5. [Bytecode §§1,4](bytecode.md) reports 100,000 calls but labels counting provisional. | With 100,000 live calls including entry, compare a further waiting call with a tail call. | Preserve the current count and catchable depth failure for the former, constant depth for the latter. An implementation-selected threshold changes which handlers run. Host recursion, memory failure and execution fuel remain separate. |
+| A5. [Bytecode §§1,4](bytecode.md) reports 100,000 calls but labels counting provisional. | At the configured maximum of live calls including entry, compare a further waiting call with a tail call. | Preserve the current count and catchable depth failure for the former, constant depth for the latter. Select the maximum per execution. Changing it can change which handlers run. Host recursion, memory failure and execution fuel remain separate. |
 
 ### B. Identity and effects across updates
 

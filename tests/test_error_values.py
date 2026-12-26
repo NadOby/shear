@@ -320,6 +320,15 @@ class CatchFrameTests(unittest.TestCase):
             EntityID("g.links"): links(G, g=G),
         })))
 
+        for invalid in (0, -1, True, 2.5):
+            with self.assertRaises(ValueError):
+                run(runtime, F, 0, call_depth_limit=invalid)
+        failure = run(runtime, F, 1, call_depth_limit=2)
+        self.assertEqual(failure[1][:3], ("limit", "depth_limit", (("limit", 2),)))
+        self.assertEqual(runtime.active.holds, frozenset())
+        self.assertEqual(run(runtime, F, 0, call_depth_limit=2), ("ok", 0))
+        self.assertEqual(run(runtime, F, 1, call_depth_limit=3), ("ok", 1))
+
         self.assertEqual(
             run(runtime, F, CALL_DEPTH_LIMIT - 2),
             ("ok", CALL_DEPTH_LIMIT - 2),

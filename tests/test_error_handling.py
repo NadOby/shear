@@ -241,6 +241,12 @@ class RaiseTests(unittest.TestCase):
     def assertSame(self, actual: Any, expected: Any) -> None:
         self.assertTrue(same(actual, expected), f"{actual!r} != {expected!r}")
 
+    def test_empty_raise_kind_is_caught_and_a_valid_kind_still_works(self) -> None:
+        body = ("catch", ("raise", ("arg", "kind"), ("lit", ())))
+        runtime = runtime_of({F: Function(("kind",), body)})
+        self.assertEqual(run(runtime, F, "")[1][:2], ("language", "malformed"))
+        self.assertEqual(run(runtime, F, "again")[1][:2], ("program", "again"))
+
     def test_raise_fails_with_a_program_error(self) -> None:
         runtime = runtime_of({
             F: Function(
@@ -514,6 +520,7 @@ class UnwindingTests(unittest.TestCase):
             EntityID("f.links"): links(F, loop=loop),
         })
 
+        self.assertEqual(run(runtime, F, 20, call_depth_limit=2), ("ok", "end"))
         self.assertTrue(same(run(runtime, F, CALL_DEPTH_LIMIT + 10), ("ok", "end")))
 
 
