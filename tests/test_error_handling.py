@@ -520,6 +520,7 @@ class UnwindingTests(unittest.TestCase):
             EntityID("f.links"): links(F, loop=loop),
         })
 
+        self.assertEqual(run(runtime, loop, 20, call_depth_limit=1), "end")
         self.assertEqual(run(runtime, F, 20, call_depth_limit=2), ("ok", "end"))
         self.assertTrue(same(run(runtime, F, CALL_DEPTH_LIMIT + 10), ("ok", "end")))
 
