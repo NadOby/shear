@@ -8,18 +8,29 @@ a PR alone requires no roadmap edit.
 Workflow, decisions and historical definitions:
 [Roadmap](roadmap.md).
 
-## Language design first
+## Native execution
 
-[Issue #138](https://github.com/NadOby/shear/issues/138) is the next
-priority. Establish the language baseline, resolve the outstanding
-semantic decisions and distinguish guarantees from implementation choices.
-[Issue #123](https://github.com/NadOby/shear/issues/123) established
-scoped constraint feasibility. [Performance](https://github.com/NadOby/shear/issues/135)
-and [evaluator migration](https://github.com/NadOby/shear/issues/136)
-remain separate follow-ups.
+The [language baseline](language_baseline.md#completion-gate) passed for
+the current executable subset. [D3](roadmap.md#decision-d3-hosted-execution-route)
+names LLVM as the first machine-code producer for Linux. The semantic
+graph remains authoritative. A custom MLIR dialect is optional.
 
-Defer [native compilation](https://github.com/NadOby/shear/issues/137)
-until the language design is finalized.
+[**#184 — Direct LLVM IR parity**](https://github.com/NadOby/shear/issues/184)
+is the proposed next experiment. Compare the same two graph revisions
+against the [C11 reference](experimental/GH-137-NATIVE.md), then stop for
+review. Preserve admission, failure behavior, provenance and standalone
+execution. Generating IR from C with Clang gives a comparison baseline.
+Direct emission must generate the computation without C.
+
+## Separate work
+
+- [#181](https://github.com/NadOby/shear/issues/181) asks whether admitted
+  SHEAR can validate the entire ordered entry chunk. Revisit if parity
+  exposes a need for that additional check.
+- [#135](https://github.com/NadOby/shear/issues/135) investigates constraint
+  performance before [#136](https://github.com/NadOby/shear/issues/136)
+  assesses default migration. The [scoped result](experimental/GH-123-QUALIFICATION.md)
+  leaves the public evaluator unchanged.
 
 ## Deferred tasks
 
