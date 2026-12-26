@@ -191,3 +191,12 @@ absent target (empty name in planner tests) returns an empty tuple.
 Consistent renaming works at this boundary. Python still traverses the
 fixed graph, validates exact chunks and provenance, supplies the named
 comparison and successor plans, checks output tokens and invokes cc.
+
+## GH-167 binary guards
+
+Python passes the two guard instructions from each validated binary
+chunk in operand order. EMIT requires two ("INT", "add") descriptors
+and CONDITIONAL requires two ("INT", "lt") descriptors. Either missing
+(represented by an empty tuple in emitter tests) or incorrect guard
+yields no tokens. Python retains exact chunk and provenance checks and
+rejects empty output before invoking cc.

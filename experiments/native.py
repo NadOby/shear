@@ -86,13 +86,21 @@ def prepare_emitter():
         branch = ("if", ("eq", ("arg", name), ("lit", expected)), branch, ("tuple",))
     branch = ("if", ("eq", ("arg", "condition"), ("arg", "target")), branch, ("tuple",))
     branch = ("if", ("eq", ("arg", "target"), ("lit", "")), ("tuple",), branch)
+    guards = ("lhs_guard", "rhs_guard")
+
+    def guarded(operation, tokens):
+        expected = ("tuple", ("lit", "INT"), ("lit", operation))
+        for name in guards:
+            tokens = ("if", ("eq", ("arg", name), expected), tokens, ("tuple",))
+        return tokens
+
     return prepare(make_state({
-        EMIT: Function(("opcode", "lhs", "rhs", "first", "left", "second", "right"), body),
+        EMIT: Function((*guards, "opcode", "lhs", "rhs", "first", "left", "second", "right"), guarded("add", body)),
         PLAN: Function(("then", "else", "dependency", "argument",
                         "first", "left", "second", "right"), plan),
-        CONDITIONAL: Function(("comparison", "lhs", "rhs", "first", "left",
+        CONDITIONAL: Function((*guards, "comparison", "lhs", "rhs", "first", "left",
                                "second", "right", "edge", "then", "else",
-                               "condition", "target"), branch),
+                               "condition", "target"), guarded("lt", branch)),
     }))
 
 
@@ -151,7 +159,8 @@ def translate(session, version, emitter):
         return node.value, tuple(item.value if isinstance(item, ID) else item
                                  for instruction in chunk[:-1] for item in instruction)
 
-    tokens = emitter.run(EMIT, arithmetic[4][0], arithmetic[0][1].value, arithmetic[2][1].value,
+    tokens = emitter.run(EMIT, arithmetic[1], arithmetic[3],
+                         arithmetic[4][0], arithmetic[0][1].value, arithmetic[2][1].value,
                          *describe(ID("offset/0.1"), parameter),
                          *describe(ID("offset/0.2"), literal))
     if tokens != ("y.number", "+", str(constants[state.id])):
@@ -164,7 +173,8 @@ def translate(session, version, emitter):
                              *describe(ID("entry/0.4"), call))
     if successors != ("call", "identity"):
         raise ValueError("unsupported successor plan")
-    branch = emitter.run(CONDITIONAL, comparison[4][0], comparison[0][1].value,
+    branch = emitter.run(CONDITIONAL, comparison[1], comparison[3],
+                         comparison[4][0], comparison[0][1].value,
                          comparison[2][1].value, *describe(ID("entry/0.2"), variable),
                          *describe(ID("entry/0.3"), threshold), opcode, *successors,
                          root[0][1].value, ID("entry/0.1").value)
