@@ -6,6 +6,13 @@
 `tests/test_data_graph_form.py` covers graph form and the frames of tail calls.
 Closures are specified in closures.md and tested in `tests/test_closures.py`.
 
+**Decided:**
+
+Integer arithmetic on admitted values gives exact mathematical
+results subject to available resources. Crossing a machine word boundary
+neither wraps nor raises an overflow error. Host limits on decimal text
+conversion can restrict parsing or printing independently of arithmetic.
+
 The canary corpus (corpus.md section 4) originally found four programs the
 language could not express: insertion sort, map and fold, local variables,
 and a loop deeper than the reference interpreter's stack. Task 6 added what
@@ -127,7 +134,7 @@ code in flight (metaprogramming.md section 5), results and ordinary error
 ordering are otherwise unchanged.
 
 A tail closure application obeys the same rule: it replaces its caller
-rather than consuming another entry of `CALL_DEPTH_LIMIT`.
+without increasing the live call count (bytecode.md §4).
 
 ## 5. Corpus
 

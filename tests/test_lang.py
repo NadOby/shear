@@ -121,6 +121,20 @@ class OperationTests(unittest.TestCase):
 
         self.assertEqual(run(Runtime(state), F, 5), 5)
 
+    def test_exact_integer_across_signed_word_boundary(self) -> None:
+        total = ("add", ("lit", 2**63 - 1), ("lit", 1))
+        self.assertEqual(run(Runtime(function_only(total)), F), 2**63)
+        comparison = ("lt", total, ("lit", 0))
+        self.assertIs(run(Runtime(function_only(comparison)), F), False)
+        identity = Runtime(function_only(("arg", "x"), params=("x",)))
+        self.assertEqual(run(identity, F, 2**128), 2**128)
+
+    def test_outer_quote_fills_nested_hole_and_respects_literal_escape(self) -> None:
+        hole = ("unquote", ("arg", "x"))
+        template = ("quote", (hole, ("unquote", ("lit", hole))))
+        runtime = Runtime(function_only(("quote", template), params=("x",)))
+        self.assertEqual(run(runtime, F, 7), ("quote", (7, hole)))
+
     def test_add(self) -> None:
         state = function_only(("add", ("lit", 2), ("lit", 3)))
 

@@ -398,6 +398,7 @@ def _execute(
     entry: EntityID,
     args: list[Any],
     run_token: object,
+    call_depth_limit: int,
 ) -> Any:
     previous_run = _RUN.set(run_token)
     stack: list[Any] = []
@@ -641,11 +642,11 @@ def _execute(
                     if (
                         not tail
                         and len(live)
-                        >= bytecode.CALL_DEPTH_LIMIT
+                        >= call_depth_limit
                     ):
                         exc = CallDepthExceeded(
                             f"{activation.entity.value}: more than "
-                            f"{bytecode.CALL_DEPTH_LIMIT} "
+                            f"{call_depth_limit} "
                             f"calls waiting on each other"
                         )
                         raise _attach(
@@ -653,7 +654,7 @@ def _execute(
                             "limit",
                             "depth_limit",
                             _detail(
-                                limit=bytecode.CALL_DEPTH_LIMIT,
+                                limit=call_depth_limit,
                             ),
                             call_function,
                             call_node,
@@ -1342,6 +1343,7 @@ def _execute(
                             target,
                             arguments,
                             run_token,
+                            call_depth_limit,
                         )
                     finally:
                         candidate.end_trial()
@@ -1520,14 +1522,23 @@ def run(
     entry: EntityID,
     *args: Any,
     may_activate: bool = False,
+    call_depth_limit: int | None = None,
     resolver: ChunkResolver | None = None,
 ) -> Any:
     """Evaluate one graph-form function.
+
+    A positive integer call_depth_limit counts the entry and waiting calls.
+    None selects the compatibility default.
 
     ``resolver`` supplies the chunk of every node the run opens instead of
     lowering it (see ``_RESOLVER``). A run nested in one that has a resolver
     keeps it: no run inside an admitted run falls back to lowering.
     """
+
+    if call_depth_limit is None:
+        call_depth_limit = bytecode.CALL_DEPTH_LIMIT
+    if type(call_depth_limit) is not int or call_depth_limit < 1:
+        raise ValueError("call_depth_limit must be a positive integer")
 
     failures = _HOST_FAILURES.set({})
     chunks = None if resolver is None else _RESOLVER.set(resolver)
@@ -1542,6 +1553,7 @@ def run(
                 for arg in args
             ],
             object(),
+            call_depth_limit,
         )
     finally:
         if chunks is not None:

@@ -5,7 +5,7 @@ reconciler. It does not introduce new syntax.
 
 ## 1. Lexical names
 
-**Provisional:**
+**Decided:**
 
 A function has one lexical namespace.
 
@@ -34,7 +34,7 @@ lexically invalid.
 
 ## 2. Program names
 
-**Provisional:**
+**Decided:**
 
 Version 0 has one program-global namespace. Cells and functions occupy that
 same namespace and declaration names are unique.
@@ -52,7 +52,7 @@ therefore against the complete declaration set, not declaration order.
 
 ## 3. Modules
 
-**Provisional:**
+**Decided:**
 
 There is one implicit root module: the program itself.
 
@@ -69,7 +69,7 @@ section 1 need not change.
 
 ## 4. Reconciliation
 
-**Provisional:**
+**Decided:**
 
 The graph state is authoritative. Edited text is a proposed new source view
 of that state, not a second authoritative representation.
@@ -95,7 +95,7 @@ Adding or removing a function is an ordinary `define` creation or removal.
 
 ## 5. Renames
 
-**Provisional:**
+**Decided:**
 
 A bare textual declaration rename is not enough evidence that two differently
 named top-level declarations are the same entity.
@@ -121,7 +121,7 @@ spelling names.
 
 ## 6. Cells
 
-**Provisional:**
+**Decided:**
 
 Task 15 preserves existing cell declarations and their identity when their
 source declaration is unchanged.
@@ -137,7 +137,7 @@ Function edits may freely change which existing cells they reference.
 
 ## 7. Errors
 
-**Provisional:**
+**Decided:**
 
 Syntax and name-resolution failures remain `SourceError`s with source
 positions.

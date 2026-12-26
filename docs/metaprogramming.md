@@ -33,12 +33,6 @@ nested quotation; any capability model beyond one per-run grant.
 
 **Decided:**
 
-Everything in this section except nesting.
-
-**Provisional:**
-
-Nesting.
-
 An expression tree is an ordinary tuple value, and `lit` already returns one
 verbatim. `quote` adds holes:
 
@@ -51,8 +45,6 @@ so it can use parameters, reads and calls. Everything that is not a hole is
 copied as it is. A tuple whose head is `"unquote"` and that does not have
 exactly one operand is a `LanguageError`. `lit` is unchanged and never fills
 holes.
-
-**Provisional:**
 
 Quotation does not nest. A hole inside a quote inside a
 template is still filled by the outer `quote`. To put a literal

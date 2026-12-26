@@ -85,7 +85,7 @@ A program decides with ordinary operations on the result, for example
     let r = catch(trial(power(x), power = f))
     if item(r, 0) == "ok": ...
 
-**Provisional:**
+**Decided:**
 
 - The kinds are part of the node, not an evaluated expression: a non-empty
   tuple of distinct non-empty strings. A `catch` whose kinds are anything
@@ -106,7 +106,7 @@ origin `program`, so a program cannot make its own failure look like the
 language's. It can use any kind name, including one of the language's, so an
 interpreter written in SHEAR can reproduce the host machine's failures.
 
-**Provisional:**
+**Decided:**
 
 - `kind` must be a string; anything else fails with `wrong_kind`
   (operation `raise`), and the empty string fails with `malformed`.
@@ -147,7 +147,7 @@ A human-readable message is not part of the value. Tooling derives it from
 the value (section 7), so improving a message never changes what a program
 observes.
 
-**Provisional:**
+**Decided:**
 
 - Detail pairs are sorted by name, each name appearing once.
 - Detail values are ints, strings, entity ids and canonical kind names.
@@ -159,7 +159,7 @@ observes.
 
 ## 5. Origins of host failures
 
-**Provisional:**
+**Decided:**
 
 The machine maps the reference model's exceptions to origins:
 
@@ -177,7 +177,7 @@ mapped.
 
 ## 6. Kind catalogue
 
-**Provisional:**
+**Decided:**
 
 The kinds the language and the runtime report. `operation` is the
 graph-form operation kind that failed (`add`, `item`, `if`, `apply`,
@@ -200,7 +200,7 @@ graph-form operation kind that failed (`add`, `item`, `if`, `apply`,
 | `activation_rejected` | runtime | `reason`, and `cell`, `constraint`, `relation` when the runtime names them | the runtime rejects an activation or a trial candidate |
 | `activation_conflict` | runtime | `reason` | an activation conflicts with one made since its source state |
 | `no_capability` | runtime | `operation` | `activate` or `trial` runs without the activation capability, including in code under trial |
-| `depth_limit` | limit | `limit` | a call would exceed `CALL_DEPTH_LIMIT` |
+| `depth_limit` | limit | `limit` | a call would exceed the run’s configured depth limit (bytecode.md §4) |
 
 `problem` and `reason` are text taken from today's messages; they are the only
 free text in a detail.

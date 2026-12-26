@@ -2109,3 +2109,8 @@ negative and inconclusive experiments.
 ### Language baseline inventory (GH-138)
 
 - Map the [language contract](docs/language_baseline.md) to executable examples and group open decisions by dependency. Language finalization remains pending.
+
+### Language values, source and failures (GH-140)
+
+- Record the owner's [A1–A5 decisions](docs/language_baseline.md) on names, quotation, exact integers, error values and call depth.
+- Configure maximum call depth per run. Preserve the 100,000 default, catchable failures and constant-depth tail calls.
