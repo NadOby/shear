@@ -3,7 +3,7 @@
 [GH-138](https://github.com/NadOby/shear/issues/138) inventories the
 language at `ff0d403`. **The owner has decided batches A and B.**
 [#137](https://github.com/NadOby/shear/issues/137) remains deferred pending
-the completion checks below. Decimal text limits remain tracked in
+the completion checks below. Decimal text limits were resolved in
 [#143](https://github.com/NadOby/shear/issues/143). Host effects remain
 separate in #57.
 
@@ -200,13 +200,29 @@ or the self-hosted instruction set. Host side effects remain with #57.
 | B4. [Trial §3](language_trials.md) leaves grant propagation provisional. | Try an ungranted trial, then a granted trial whose candidate attempts another trial. | Keep the per-run grant requirement and deny it inside candidates. Inheriting it allows nested changes and changes rejection behavior. Grant representation stays internal. |
 | B5. [Activation §4](activation_model.md) leaves conversion rules and placement provisional. | Map a cell holding 1 to a compatible cell with a named converter returning 2, then repeat with the converter missing. | Keep explicit per-destination conversion even for valid input, require split and merge converters and reject missing converters. Converting only on failure would retain 1. Keep executable lookup at the host boundary. |
 
-Reference witnesses in the test suite cover label recreation and disjoint
-rebase (`test_continuity_inference`), stale targets after argument writes
-and continued captures (`test_closures`), old bodies with active calls and
-counter writes (`test_metaprogramming`), nested denial and grant expiry
-(`test_update_contract`) and failed then successful conversion
-(`test_activation`). Host mappings and converter registration are host
-operations. On the admitted hosted route, `test_live_evolution` covers
+#### B witnesses and route limits
+
+- **B1** — In `test_continuity_inference`, deleting the wrapper removes
+  every newly allocated ID. Recreating it restores the same set. Rebasing
+  the other label edit in either order produces the same state ID.
+- **B2** — In `test_closures`, both the renamed function's old ID and
+  the removed closure body fail after the argument writes 7. Applying
+  the new ID succeeds with 4. A continued body computes 4 + 2 × 3 = 10
+  using its original capture.
+- **B3** — In `test_metaprogramming`, self-replacement returns `old`
+  then `new`. The caller reads 11 after increments of 1 and 10 across
+  activation. The old version retires and no active holds remain.
+- **B4** — In `test_update_contract`, a granted outer trial rejects
+  the candidate's nested trial without changing state or counter.
+  A separately granted dry run returns 1. Repeating without a grant
+  rejects and the original counter remains 0.
+- **B5** — In `test_activation`, a missing named converter leaves 1
+  intact. Registering it produces 2. Unconverted split and merge reject
+  with source state and contents intact. Converted retries split 7 into
+  3 and 4 and merge 3 and 4 into 7.
+
+Host mappings and converter registration are host operations.
+On the admitted hosted route, `test_live_evolution` covers
 continued frames (MIGRATE), closures (CLOSURES) and moved nodes (MOVE).
 These workloads do not establish parity for the additional host fixtures.
 [Decimal admission](syntax.md#decimal-conversion) follows the reference

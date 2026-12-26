@@ -2134,3 +2134,5 @@ negative and inconclusive experiments.
 
 - Mapped A1–A5 to reference observations and checked that a rejected
   initializer edit preserves the source and permits a later reader edit.
+- Mapped B1–B5 to update outcomes and verified state and contents before
+  retrying rejected splits, merges and nested trials.

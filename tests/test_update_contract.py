@@ -16,6 +16,9 @@ class TrialGrantTests(unittest.TestCase):
         with self.assertRaises(ActivationRejected):
             run(runtime, EntityID("outer"), may_activate=True)
 
+        self.assertEqual(runtime.read(COUNTER), 0)
+        self.assertEqual(runtime.active.state, state)
+
         self.assertEqual(run(runtime, DRY_INCREMENT, may_activate=True), 1)
         with self.assertRaises(ActivationRejected):
             run(runtime, DRY_INCREMENT)

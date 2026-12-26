@@ -281,6 +281,8 @@ class CellTransferTests(unittest.TestCase):
             runtime.activate(
                 transform_with_mapping(source, changes, {A: (B, C)})
             )
+        self.assertEqual(runtime.active.state, source)
+        self.assertEqual(runtime.read(A), 7)
 
         runtime.activate(
             transform_with_mapping(
@@ -307,6 +309,8 @@ class CellTransferTests(unittest.TestCase):
             runtime.activate(
                 transform_with_mapping(source, {C: cell()}, {A: C, B: C})
             )
+        self.assertEqual(runtime.active.state, source)
+        self.assertEqual((runtime.read(A), runtime.read(B)), (3, 4))
 
         runtime.activate(
             transform_with_mapping(

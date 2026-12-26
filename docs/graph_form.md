@@ -127,7 +127,7 @@ their values are evaluated (metaprogramming.md §4, language_trials.md §2).
 
 **Catch and raise.** A `catch` has exactly one code child, `body`. An
 unfiltered catch has no kind filter; a filtered catch stores its accepted
-kind names as payload. Provisionally a filter is a non-empty tuple of
+kind names as payload. In the reference profile a filter is a non-empty tuple of
 distinct non-empty strings. A malformed filter becomes `invalid` rather than
 being widened or normalized.
 
