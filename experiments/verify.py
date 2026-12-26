@@ -12,7 +12,7 @@ from shear.hosted_bootstrap import AdmissionRejected
 from shear.lang import Function, LanguageError, links, run
 from tests.live_support import admitted_run, no_host_lowering
 from tests.test_lang import make_state
-from .native import ENTRY, ID, OFFSET, build, graph, prepare, prepare_emitter, EMIT
+from .native import ENTRY, ID, OFFSET, build, graph, prepare, prepare_emitter, EMIT, CONDITIONAL
 
 ERROR = "LanguageError language/wrong_kind expected int: entry: lt operands must be int\n"
 
@@ -47,6 +47,7 @@ class Native(unittest.TestCase):
                 source = (dest / "program.c").read_bytes()
                 expected_expression = b"y.number + 7" if state is before else b"y.number + 9"
                 self.assertIn(b"return (Value){false, " + expected_expression + b"};", source)
+                self.assertIn(b"if (x.number < 0) { return offset(x); } return x;", source)
                 if original is not None:
                     self.assertEqual(source, original)
                 original = source
@@ -73,6 +74,20 @@ class Native(unittest.TestCase):
                              ["01"], ["-0"], ["True"], ["-2147483649"],
                              ["2147483648"], ["9" * 100]):
                     self.check_cli(binary, args, 2)
+
+    def test_invalid_emission(self):
+        session = prepare(graph(7))
+        version = session.target_runtime.active
+        dest = self.root / "invalid"
+        for args in (("LT", 0, "JUMP"), ("LT", 1, "BRANCH"), ("GT", 0, "BRANCH")):
+            self.assertEqual(admitted_run(self.emitter, CONDITIONAL, *args), ())
+        for replies in [[("bad",)], [("y.number", "+", "7"), ("return", "x;")]]:
+            with patch.object(type(self.emitter), "run", side_effect=replies), patch("subprocess.run") as cc:
+                with self.assertRaises(ValueError):
+                    build(session, version, dest, self.emitter)
+                cc.assert_not_called()
+                self.assertFalse(dest.exists())
+        self.check_cli(build(session, version, dest, self.emitter), ["-1"], 0, "6\n")
 
     def test_unsupported_operand(self):
         session = prepare(graph(8))

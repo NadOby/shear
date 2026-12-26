@@ -5,6 +5,9 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-153. Moved native entry comparison and branch emission into admitted
+  SHEAR for both frozen revisions.
+
 - GH-151. Moved native offset expression token generation into an admitted
   SHEAR function in the offline experiment.
 

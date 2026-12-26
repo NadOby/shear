@@ -35,6 +35,7 @@ def prepare(state):
 
 
 EMIT = ID("emit")
+CONDITIONAL = ID("conditional")
 
 
 def prepare_emitter():
@@ -43,7 +44,15 @@ def prepare_emitter():
              ("if", ("eq", amount, ("lit", 9)), ("lit", "9"), ("lit", False)))
     tokens = ("tuple", ("lit", "y.number"), ("lit", "+"), digit)
     body = ("if", ("eq", ("arg", "opcode"), ("lit", "ADD")), tokens, ("tuple",))
-    return prepare(make_state({EMIT: Function(("opcode", "amount"), body)}))
+    branch = ("tuple", ("lit", "if"), ("lit", "(x.number"), ("lit", "<"),
+              ("lit", "0)"), ("lit", "{"), ("lit", "return"), ("lit", "offset(x);"), ("lit", "}"),
+              ("lit", "return"), ("lit", "x;"))
+    for name, expected in (("comparison", "LT"), ("threshold", 0), ("edge", "BRANCH")):
+        branch = ("if", ("eq", ("arg", name), ("lit", expected)), branch, ("tuple",))
+    return prepare(make_state({
+        EMIT: Function(("opcode", "amount"), body),
+        CONDITIONAL: Function(("comparison", "threshold", "edge"), branch),
+    }))
 
 
 def translate(session, version, emitter):
@@ -83,14 +92,13 @@ def translate(session, version, emitter):
                      ("EVAL", right), ("INT", op), (op.upper(),))
         return chunk[4][0]
 
-    read(ENTRY, 0, ("EVAL", ID("entry/0.1")),
+    root = read(ENTRY, 0, ("EVAL", ID("entry/0.1")),
          ("BRANCH", ID("entry/0.4"), ID("entry/0.6")))
-    comparison = {"LT": "<"}[binary(ENTRY, 1, "lt")]
+    comparison = binary(ENTRY, 1, "lt")
     for i in (2, 5, 6):
         read(ENTRY, i, ("ARG", "x"))
     threshold = read(ENTRY, 3, ("LIT", 0))[0][1]
-    call = read(ENTRY, 4, ("EVAL", ID("entry/0.5")), ("CALL", OFFSET, 1))
-    callee = {OFFSET: "offset"}[call[1][1]]
+    read(ENTRY, 4, ("EVAL", ID("entry/0.5")), ("CALL", OFFSET, 1))
     arithmetic = binary(OFFSET, 0, "add")
     read(OFFSET, 1, ("ARG", "y"))
     amount = read(OFFSET, 2, ("LIT", constants[state.id]))[0][1]
@@ -101,6 +109,10 @@ def translate(session, version, emitter):
     if tokens != ("y.number", "+", str(amount)):
         raise ValueError("unsupported offset expression")
     expression = " ".join(tokens)
+    branch = emitter.run(CONDITIONAL, comparison, threshold, root[1][0])
+    if branch != ("if", "(x.number", "<", "0)", "{", "return", "offset(x);", "}", "return", "x;"):
+        raise ValueError("unsupported entry conditional")
+    conditional = " ".join(branch)
     source = f'''#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -117,11 +129,7 @@ static Value entry(Value x) {{
         fputs("LanguageError language/wrong_kind expected int: entry: lt operands must be int\\n", stderr);
         exit(1);
     }}
-    int64_t left = x.number;
-    int64_t right = {threshold};
-    if (left {comparison} right)
-        return {callee}(x);
-    return x;
+    {conditional}
 }}
 
 ''' + Path(__file__).with_name("driver.c").read_text()
