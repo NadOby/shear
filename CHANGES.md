@@ -5,6 +5,8 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-175. Preserve instruction boundaries when SHEAR validates native calls.
+
 - GH-173. Validate all ten chunk terminators in admitted SHEAR before emission.
 
 - GH-171. Check the root EVAL opcode and comparison name in admitted SHEAR.

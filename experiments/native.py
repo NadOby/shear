@@ -62,9 +62,9 @@ def prepare_emitter():
 
     def operation(slot):
         shape = ("arg", slot)
-        call = ("tuple", ("lit", "EVAL"), ("arg", "dependency"),
-                ("lit", "CALL"), ("lit", "offset"), ("lit", 1))
-        identity = ("tuple", ("lit", "ARG"), ("lit", "x"))
+        call = ("tuple", ("tuple", ("lit", "EVAL"), ("arg", "dependency")),
+                ("tuple", ("lit", "CALL"), ("lit", "offset"), ("lit", 1)))
+        identity = ("tuple", ("tuple", ("lit", "ARG"), ("lit", "x")))
         resolved = ("if", ("eq", ("arg", "argument"), identity), ("lit", "call"), ("lit", False))
         return ("if", ("eq", shape, call), resolved,
                 ("if", ("eq", shape, identity), ("lit", "identity"), ("lit", False)))
@@ -169,9 +169,13 @@ def translate(session, version, emitter):
     if emitter.run(ENDS, tuple(tails)) is not True:
         raise ValueError("unsupported chunk terminators")
 
+    def instructions(chunk):
+        return tuple(tuple(item.value if isinstance(item, ID) else item for item in instruction)
+                     for instruction in chunk[:-1])
+
     def describe(node, chunk):
-        return node.value, tuple(item.value if isinstance(item, ID) else item
-                                 for instruction in chunk[:-1] for item in instruction)
+        instruction, = instructions(chunk)
+        return node.value, instruction
 
     def evaluation(instruction):
         opcode, operand = instruction
@@ -186,9 +190,9 @@ def translate(session, version, emitter):
     expression = " ".join(tokens)
     opcode, yes, no = root[1]
     successors = emitter.run(PLAN, yes.value, no.value,
-                             *describe(ID("entry/0.5"), argument),
-                             *describe(ID("entry/0.6"), identity),
-                             *describe(ID("entry/0.4"), call))
+                             ID("entry/0.5").value, instructions(argument),
+                             ID("entry/0.6").value, instructions(identity),
+                             ID("entry/0.4").value, instructions(call))
     if successors != ("call", "identity"):
         raise ValueError("unsupported successor plan")
     branch = emitter.run(CONDITIONAL, comparison[1], comparison[3],

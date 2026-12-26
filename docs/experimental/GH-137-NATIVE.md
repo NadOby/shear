@@ -148,9 +148,8 @@ still checks the complete token sequence before invoking cc.
 ## GH-157 successor instructions
 
 Python still walks both arms by fixed index and verifies exact chunks.
-It pairs each node name with the flattened instructions before END,
-converting IDs to strings. These two shapes have fixed instruction
-boundaries. SHEAR matches each edge to exactly one description and
+It pairs each node name with a tuple of instructions before END,
+converting IDs to strings. SHEAR matches each edge to exactly one description and
 recognizes ARG x or EVAL entry/0.5 followed by CALL offset 1.
 Missing, ambiguous or unsupported matches yield false in that slot,
 so the host rejects the plan before cc. Only the two frozen graphs
@@ -225,3 +224,12 @@ function compares the whole tuple with ten singleton ("END",) tuples.
 Only true permits token emission. The experiment removes or corrupts
 each position at this boundary because Python already rejects malformed
 chunks upstream. Python retains topology, packaging and toolchain control.
+
+## GH-175 call instruction boundaries
+
+PLAN receives each instruction as its own tuple for both successors and
+the argument. It requires exactly (("EVAL", dependency), ("CALL", "offset", 1))
+for the call. Moving CALL into the EVAL tuple preserves the flattened
+items but fails this comparison, as do missing or extra instructions.
+Python still checks provenance and fixed topology before packaging the
+instructions and rejects an invalid plan before creating output or running cc.
