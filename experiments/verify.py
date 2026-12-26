@@ -107,7 +107,10 @@ class Native(unittest.TestCase):
             self.assertEqual(admitted_run(self.emitter, CONDITIONAL, *args, "call", "identity"), ())
         call = ("EVAL", "entry/0.5", "CALL", "offset", 1)
         arg = ("ARG", "x")
-        plan = partial(admitted_run, self.emitter, PLAN, "a", "b")
+        resolve = partial(admitted_run, self.emitter, PLAN, "a", "b")
+        plan = partial(resolve, call[1], arg)
+        renamed = ("EVAL", "input", *call[2:])
+        self.assertEqual(resolve("input", arg, "a", renamed, "b", arg), ("call", "identity"))
         self.assertEqual(plan("b", call, "a", arg), ("identity", "call"))
         self.assertEqual(plan("a", arg, "b", call), ("identity", "call"))
         self.assertEqual(plan("a", call, "b", arg), ("call", "identity"))
@@ -119,8 +122,15 @@ class Native(unittest.TestCase):
                                        "identity", "call")
         self.assertEqual(reversed_tokens[6::3], ("x;", "offset(x);"))
         run_emitter = self.emitter.run
-        for descriptions in (("a", call, "a", arg), ("a", arg, "c", call),
-                             ("a", bad, "b", arg)):
+        invalid = [(call[1], arg, "a", call, "a", arg),
+                   (call[1], arg, "a", arg, "c", call),
+                   (call[1], arg, "a", bad, "b", arg)]
+        for name, instructions in (("other", arg), (call[1], ()), (call[1], ("ARG", "y")),
+                                   (call[1], ("LIT", 0))):
+            descriptions = (name, instructions, "a", call, "b", arg)
+            self.assertEqual(resolve(*descriptions), (False, "identity"))
+            invalid.append(descriptions)
+        for descriptions in invalid:
             def corrupt(function, *args):
                 if function == PLAN:
                     return run_emitter(PLAN, "a", "b", *descriptions)

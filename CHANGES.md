@@ -5,6 +5,8 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-159. Resolved the native call argument reference and checked its
+  instruction in the admitted SHEAR planner.
 - GH-157. Resolved native branch operations from validated instruction
   descriptions in admitted SHEAR, independent of description order.
 
