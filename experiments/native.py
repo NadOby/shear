@@ -34,6 +34,7 @@ def prepare(state):
     return session
 
 
+PLAN = ID("plan")
 EMIT = ID("emit")
 CONDITIONAL = ID("conditional")
 
@@ -44,14 +45,28 @@ def prepare_emitter():
              ("if", ("eq", amount, ("lit", 9)), ("lit", "9"), ("lit", False)))
     tokens = ("tuple", ("lit", "y.number"), ("lit", "+"), digit)
     body = ("if", ("eq", ("arg", "opcode"), ("lit", "ADD")), tokens, ("tuple",))
+
+    def select(name):
+        return ("if", ("eq", ("arg", name), ("lit", "entry/0.4")), ("lit", "call"),
+                ("if", ("eq", ("arg", name), ("lit", "entry/0.6")),
+                 ("lit", "identity"), ("lit", False)))
+
+    plan = ("tuple", select("then"), select("else"))
+
+    def result(name):
+        return ("if", ("eq", ("arg", name), ("lit", "call")), ("lit", "offset(x);"),
+                ("if", ("eq", ("arg", name), ("lit", "identity")), ("lit", "x;"),
+                 ("lit", False)))
+
     branch = ("tuple", ("lit", "if"), ("lit", "(x.number"), ("lit", "<"),
-              ("lit", "0)"), ("lit", "{"), ("lit", "return"), ("lit", "offset(x);"), ("lit", "}"),
-              ("lit", "return"), ("lit", "x;"))
+              ("lit", "0)"), ("lit", "{"), ("lit", "return"), result("then"), ("lit", "}"),
+              ("lit", "return"), result("else"))
     for name, expected in (("comparison", "LT"), ("threshold", 0), ("edge", "BRANCH")):
         branch = ("if", ("eq", ("arg", name), ("lit", expected)), branch, ("tuple",))
     return prepare(make_state({
         EMIT: Function(("opcode", "amount"), body),
-        CONDITIONAL: Function(("comparison", "threshold", "edge"), branch),
+        PLAN: Function(("then", "else"), plan),
+        CONDITIONAL: Function(("comparison", "threshold", "edge", "then", "else"), branch),
     }))
 
 
@@ -109,7 +124,11 @@ def translate(session, version, emitter):
     if tokens != ("y.number", "+", str(amount)):
         raise ValueError("unsupported offset expression")
     expression = " ".join(tokens)
-    branch = emitter.run(CONDITIONAL, comparison, threshold, root[1][0])
+    opcode, yes, no = root[1]
+    successors = emitter.run(PLAN, yes.value, no.value)
+    if successors != ("call", "identity"):
+        raise ValueError("unsupported successor plan")
+    branch = emitter.run(CONDITIONAL, comparison, threshold, opcode, *successors)
     if branch != ("if", "(x.number", "<", "0)", "{", "return", "offset(x);", "}", "return", "x;"):
         raise ValueError("unsupported entry conditional")
     conditional = " ".join(branch)

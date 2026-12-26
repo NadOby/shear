@@ -135,3 +135,16 @@ validates provenance, supplies the surrounding functions and driver,
 and invokes cc. A compiler that can translate itself would need to
 discover successors and emit nested control flow across its operation
 set without a host template for each graph.
+
+## GH-155 ordered successors
+
+Python checks the exact BRANCH chunk and passes its two immutable target
+strings in operand order to the admitted planner. SHEAR maps each target
+to a call or identity operation. Python accepts only the ordered pair
+(call, identity) and passes both operations to the admitted conditional
+emitter, which selects each return expression independently. The host
+still checks the complete token sequence before invoking cc.
+
+Python still walks both arms by fixed index and verifies their chunks.
+The planner knows the two IDs in advance. Deriving operations from the
+successor chunks themselves remains open.

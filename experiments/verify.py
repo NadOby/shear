@@ -13,7 +13,7 @@ from shear.hosted_bootstrap.artifacts import artifact_id
 from shear.lang import Function, LanguageError, links, run
 from tests.live_support import admitted_run, no_host_lowering
 from tests.test_lang import make_state
-from .native import ENTRY, ID, OFFSET, build, graph, prepare, prepare_emitter, EMIT, CONDITIONAL
+from .native import ENTRY, ID, OFFSET, build, graph, prepare, prepare_emitter, EMIT, PLAN, CONDITIONAL
 
 ERROR = "LanguageError language/wrong_kind expected int: entry: lt operands must be int\n"
 
@@ -76,25 +76,27 @@ class Native(unittest.TestCase):
                              ["2147483648"], ["9" * 100]):
                     self.check_cli(binary, args, 2)
 
-    def test_reversed_branch(self):
+    def test_invalid_successors(self):
         session = prepare(graph(7))
         version = session.target_runtime.active
-        dest = self.root / "reversed"
+        dest = self.root / "successors"
         registry = session._bound()._artifacts._artifacts
         key = next(k for k in session.admitted(version) if k[0] == ID("entry/0.0"))
         original = registry[key]
         start, (opcode, yes, no), end = original.chunk
         # Simulate a compiler error with intact artifact integrity.
-        chunk = (start, (opcode, no, yes), end)
-        digest = artifact_id(original.domain, original.generation, original.produced_by,
-                             original.state_id, original.entity, original.version,
-                             original.owner, chunk, original.reused_from)
-        reversed_edge = replace(original, chunk=chunk, artifact_id=digest)
-        with patch.dict(registry, {key: reversed_edge}), patch("subprocess.run") as cc:
-            with self.assertRaisesRegex(ValueError, "unsupported chunk at entry/0[.]0"):
-                build(session, version, dest, self.emitter)
-            cc.assert_not_called()
-            self.assertFalse(dest.exists())
+        for targets in ((yes,), (no, yes), (yes, yes), (yes, ID("entry/0.99"))):
+            with self.subTest(targets=targets):
+                chunk = (start, (opcode, *targets), end)
+                digest = artifact_id(original.domain, original.generation, original.produced_by,
+                                     original.state_id, original.entity, original.version,
+                                     original.owner, chunk, original.reused_from)
+                invalid = replace(original, chunk=chunk, artifact_id=digest)
+                with patch.dict(registry, {key: invalid}), patch("subprocess.run") as cc:
+                    with self.assertRaisesRegex(ValueError, "unsupported chunk at entry/0[.]0"):
+                        build(session, version, dest, self.emitter)
+                    cc.assert_not_called()
+                    self.assertFalse(dest.exists())
         self.check_cli(build(session, version, dest, self.emitter), ["-1"], 0, "6\n")
 
     def test_invalid_emission(self):
@@ -102,8 +104,16 @@ class Native(unittest.TestCase):
         version = session.target_runtime.active
         dest = self.root / "invalid"
         for args in (("LT", 0, "JUMP"), ("LT", 1, "BRANCH"), ("GT", 0, "BRANCH")):
-            self.assertEqual(admitted_run(self.emitter, CONDITIONAL, *args), ())
-        for replies in [[("bad",)], [("y.number", "+", "7"), ("return", "x;")]]:
+            self.assertEqual(admitted_run(self.emitter, CONDITIONAL, *args, "call", "identity"), ())
+        self.assertEqual(admitted_run(self.emitter, PLAN, "entry/0.6", "entry/0.4"),
+                         ("identity", "call"))
+        reversed_tokens = admitted_run(self.emitter, CONDITIONAL, "LT", 0, "BRANCH",
+                                       "identity", "call")
+        self.assertEqual(reversed_tokens[6::3], ("x;", "offset(x);"))
+        offset = ("y.number", "+", "7")
+        plans = [("call",), ("identity", "call"), ("call", "call"), ("call", "unknown")]
+        for replies in [[("bad",)], [offset, ("call", "identity"), ("return", "x;")],
+                        *([offset, plan] for plan in plans)]:
             with patch.object(type(self.emitter), "run", side_effect=replies), patch("subprocess.run") as cc:
                 with self.assertRaises(ValueError):
                     build(session, version, dest, self.emitter)
