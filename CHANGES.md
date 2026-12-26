@@ -2129,3 +2129,8 @@ negative and inconclusive experiments.
 
 - Documented host conversion limits and tested exact round trips,
   diagnostics and recovery at two settings in isolated interpreters.
+
+### Language completion audit (GH-146)
+
+- Mapped A1–A5 to reference observations and checked that a rejected
+  initializer edit preserves the source and permits a later reader edit.

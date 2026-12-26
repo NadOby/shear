@@ -130,11 +130,7 @@ Compare executions with equal depth limits. The reference default of
 100,000 preserves compatibility. The language does not fix that number.
 The first column describes gaps at the inventory revision.
 
-Executable witnesses include forward references in test_syntax_units,
-bare rename and cell edits in test_reconcile, nested holes and exact
-addition in test_lang, malformed filters, empty kinds, attribution and
-tail recursion in test_error_handling, and configured waiting calls and
-recovery in test_error_values. These are reference execution guarantees.
+The reference witnesses below exercise the Python implementation.
 Hosted and self-hosted subsets gain no new syntax or execution options.
 
 | Gap and evidence | Smallest discriminator | Decision and compatibility |
@@ -144,6 +140,38 @@ Hosted and self-hosted subsets gain no new syntax or execution options.
 | A3. The [data spec](language_data.md) fixes index kinds but gives no portable arithmetic width or overflow contract. | Add one to 9223372036854775807 and compare with zero. | Require exact integer results for admitted operands subject to available resources. Wrapping changes branches and trapping adds observable failures. Pin large-value round trips separately from host parser limits. |
 | A4. [Error §§2–6](error_handling.md) leaves filter validity, kind checks, detail ordering and attribution partly provisional. | Catch a wrong-arity call and inspect its detail and node. Run a duplicate-kind filter and raise an empty kind. | Adopt the current catalogue, sorted named details for machine errors, caller attribution on failed entry and current malformed-form checks. Looser filters or different attribution change tuple equality and recovery. Keep rendered prose outside the value. |
 | A5. [Bytecode §§1,4](bytecode.md) reports 100,000 calls but labels counting provisional. | At the configured maximum of live calls including entry, compare a further waiting call with a tail call. | Preserve the current count and catchable depth failure for the former, constant depth for the latter. Select the maximum per execution. Changing it can change which handlers run. Host recursion, memory failure and execution fuel remain separate. |
+
+#### Reference observations for A
+
+Test names below omit the common `test_` prefix. Each experiment starts
+from a fresh fixture unless it explicitly retries on the same state or runtime.
+
+- **A1** — In `test_syntax_units`, `names_may_be_used_before_they_are_declared`
+  resolves the later `g` as a call. `name_rules` rejects a parameter or let
+  binding that shadows a global cell. In `test_reconcile`,
+  `bare_top_level_rename_replaces_function_entity` removes F and creates G
+  while retaining the body nodes. `cell_declaration_change_is_rejected`
+  changes the initializer from 0 to 1. Reconciliation fails, the state ID
+  and rendered source stay unchanged and editing the reader to add 1 succeeds.
+- **A2** — In `test_lang`, `outer_quote_fills_nested_hole_and_respects_literal_escape`
+  yields a quote containing 7 and the original hole. The escaped copy survives
+  while the other hole takes the outer argument.
+- **A3** — In `test_lang`, `exact_integer_across_signed_word_boundary` gets
+  2⁶³ and a false comparison with zero using `lt`. In `test_syntax`,
+  `host_limits_and_recovery` round trips signed decimal values through the
+  configured limit, rejects one extra digit and retries with a small value.
+- **A4** — In `test_error_handling`, `wrong_arity_is_reported_at_the_call`
+  locates the failure at F's call node with details ordered as expected (1),
+  function (G), got (2). `a_malformed_catch_fails_closed` raises
+  `language/invalid_code` for duplicate kinds even around a literal.
+  `empty_raise_kind_is_caught_and_a_valid_kind_still_works` catches
+  `language/malformed` then `program/again` on the same runtime.
+- **A5** — At limit 2, `test_error_values` case
+  `a_call_caught_directly_still_takes_a_call_level` catches
+  `limit/depth_limit` on the third entry, leaves no holds and returns
+  `("ok", 0)` on a shallower retry. In `test_error_handling`,
+  `a_tail_loop_inside_a_caught_call_does_not_grow` reaches `"end"` after
+  20 tail steps at limit 1 directly and limit 2 under catch.
 
 ### B. Identity and effects across updates
 

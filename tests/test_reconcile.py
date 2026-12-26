@@ -371,9 +371,16 @@ class ReconcileTests(unittest.TestCase):
             "    count\n"
         )
         state = program(before)
+        original_id = state.id
 
         with self.assertRaises(ReconcileError):
             reconcile(state, after)
+
+        self.assertEqual(state.id, original_id)
+        self.assertEqual(render_program(state), before)
+        retry = reconcile(state, before.replace("    count", "    count + 1"))
+        self.assertEqual(function_at(retry.destination, F).body,
+                         ("add", ("read", "count"), ("lit", 1)))
 
     def test_cell_addition_is_rejected(self):
         before = "fn f(x):\n    x\n"
