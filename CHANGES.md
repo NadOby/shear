@@ -5,6 +5,8 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-179. Validate complete BRANCH instructions against ordered targets in the native experiment.
+
 - GH-177. Validate complete ADD and LT instructions in admitted SHEAR.
 
 - GH-175. Preserve instruction boundaries when SHEAR validates native calls.

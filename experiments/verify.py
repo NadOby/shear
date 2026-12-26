@@ -211,7 +211,8 @@ class Native(unittest.TestCase):
         arg = (arg,)
         dependency = "entry/0.5"
         call = (("EVAL", dependency), ("CALL", "offset", 1))
-        resolve = partial(admitted_run, self.emitter, PLAN, "a", "b")
+        edge = ("BRANCH", "a", "b")
+        resolve = partial(admitted_run, self.emitter, PLAN, edge, "a", "b")
         plan = partial(resolve, dependency, arg)
         renamed = (("EVAL", "input"), call[1])
         self.assertEqual(resolve("input", arg, "a", renamed, "b", arg), ("call", "identity"))
@@ -237,10 +238,16 @@ class Native(unittest.TestCase):
             descriptions = (dependency, arg, "a", malformed, "b", arg)
             self.assertEqual(resolve(*descriptions), (False, "identity"))
             invalid.append(descriptions)
-        for descriptions in invalid:
+        cases = [(edge, descriptions) for descriptions in invalid]
+        valid_targets = (dependency, arg, "a", call, "b", arg)
+        for malformed in (("JUMP", "a", "b"), edge[:-1], (*edge, "c"),
+                          ("BRANCH", "b", "a"), ("BRANCH", "a", "c")):
+            self.assertEqual(admitted_run(self.emitter, PLAN, malformed, "a", "b", *valid_targets), ())
+            cases.append((malformed, valid_targets))
+        for instruction, descriptions in cases:
             def corrupt(function, *args):
                 if function == PLAN:
-                    return run_emitter(PLAN, "a", "b", *descriptions)
+                    return run_emitter(PLAN, instruction, "a", "b", *descriptions)
                 return run_emitter(function, *args)
 
             with patch.object(type(self.emitter), "run", side_effect=corrupt), patch("subprocess.run") as cc:

@@ -76,7 +76,9 @@ def prepare_emitter():
         return ("if", first, ("if", second, ("lit", False), operation("left")),
                 ("if", second, operation("right"), ("lit", False)))
 
-    plan = ("tuple", select("then"), select("else"))
+    expected_edge = ("tuple", ("lit", "BRANCH"), ("arg", "then"), ("arg", "else"))
+    plan = ("if", ("eq", ("arg", "instruction"), expected_edge),
+            ("tuple", select("then"), select("else")), ("tuple",))
 
     def result(name):
         return ("if", ("eq", ("arg", name), ("lit", "call")), ("lit", "offset(x);"),
@@ -104,7 +106,7 @@ def prepare_emitter():
         ENDS: Function(("tails",), ("eq", ("arg", "tails"),
                                     ("tuple", *(("tuple", ("lit", "END")),) * 10))),
         EMIT: Function((*guards, "opcode", "lhs", "rhs", "first", "left", "second", "right"), guarded("add", body)),
-        PLAN: Function(("then", "else", "dependency", "argument",
+        PLAN: Function(("instruction", "then", "else", "dependency", "argument",
                         "first", "left", "second", "right"), plan),
         CONDITIONAL: Function((*guards, "comparison", "lhs", "rhs", "first", "left",
                                "second", "right", "edge", "then", "else",
@@ -188,8 +190,8 @@ def translate(session, version, emitter):
     if tokens != ("y.number", "+", str(constants[state.id])):
         raise ValueError("unsupported offset expression")
     expression = " ".join(tokens)
-    opcode, yes, no = root[1]
-    successors = emitter.run(PLAN, yes.value, no.value,
+    edge = instructions(root)[1]
+    successors = emitter.run(PLAN, edge, ID("entry/0.4").value, ID("entry/0.6").value,
                              ID("entry/0.5").value, instructions(argument),
                              ID("entry/0.6").value, instructions(identity),
                              ID("entry/0.4").value, instructions(call))
@@ -198,7 +200,7 @@ def translate(session, version, emitter):
     branch = emitter.run(CONDITIONAL, comparison[1], comparison[3],
                          comparison[4], evaluation(comparison[0]),
                          evaluation(comparison[2]), *describe(ID("entry/0.2"), variable),
-                         *describe(ID("entry/0.3"), threshold), opcode, *successors,
+                         *describe(ID("entry/0.3"), threshold), edge[0], *successors,
                          evaluation(root[0]), ID("entry/0.1").value)
     if branch != ("if", "(x.number", "<", "0)", "{", "return", "offset(x);", "}", "return", "x;"):
         raise ValueError("unsupported entry conditional")
