@@ -2146,3 +2146,8 @@ negative and inconclusive experiments.
 - Compared A4 error details, B2 argument writes before missing-target
   failures and B4 trial grant denial with reference execution, including
   recovery on the same runtime.
+
+### Native experiment plan (GH-137)
+
+- Recorded completion of the executable language baseline and fixed the
+  two-function experiment, build boundary and expected observations.

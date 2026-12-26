@@ -1,0 +1,82 @@
+# GH-137 offline native experiment
+
+## Scope and preimplementation oracle
+
+The [language gate](../language_baseline.md#completion-gate) covers this
+pure fragment. Use a fresh graph with exactly two plain unary functions,
+no contracts, captures, state access, edits during execution or grants.
+Use normal call depth with room for both frames. In pseudocode
+
+    entry(x) = if lt(x, 0) then offset(x) else x
+    offset(y) = add(y, 7)
+
+Edit only the 7 literal to 9, retaining its entity. Assert the semantic
+node diff before rebuilding. Accept this typed shape including either
+offset constant. Reject other graphs. Use tagged bool and signed 64-bit
+integer values. Inputs are signed 32-bit integers or booleans. Every
+addition fits even without branch refinement, preserving exact arithmetic.
+These bounds restrict the harness and never redefine SHEAR overflow.
+
+| argv token | original stdout | edited stdout |
+| --- | --- | --- |
+| -2147483648 | -2147483641 | -2147483639 |
+| -1 | 6 | 8 |
+| 0 | 0 | 0 |
+| 1 | 1 | 1 |
+| 2147483647 | 2147483647 | 2147483647 |
+
+Success prints one decimal line and exits 0. Both true and false must
+fail at entry's first LT operand, LanguageError, language/wrong_kind,
+expected int, message ending in “lt operands must be int”. Compare that
+projection against a fixed stderr line and exit 1 with empty stdout.
+Retry -1 successfully. Independently run ordinary graph execution and
+hosted execution against these hand calculations for each revision.
+Exactly one token, canonical decimal (no plus, whitespace, leading zero
+or negative zero) or lowercase boolean. Reject bad syntax, missing or
+extra tokens and both adjacent out-of-range integers before evaluation
+(exit 2, empty stdout). Check range before narrowing.
+
+## Build boundary
+
+Use a fresh HostedSession per revision, prepare generation 1 from the
+pinned SHEAR compiler and consume its admitted compile_node products.
+Bind the requested active version before translation. Resolve every node
+including both arms and the callee through the existing version-aware
+resolver and match the actual chunk by identity to the session registry.
+Check state, owner, node/version and artifact integrity. Never accept a
+caller-provided chunk map. Record compiler source digest, generation,
+state ID, entity/version and artifact IDs and source and binary digests
+outside semantic identity.
+
+Match complete chunks including END, ARG bindings, literal types, ordered
+EVAL and INT guards, LT, BRANCH, unary CALL target and ADD. Validate all
+edges and reject cycles, extra nodes and malformed sequences before cc.
+Generate expressions from decoded operands with fixed internal identifiers,
+ordered temporaries and lazy C branches. Prohibit host lowering fallback.
+Test missing or invalidated artifacts, forged admission, stale original
+against edited state and unsupported MUL behind a constant false guard.
+Require no compiler invocation or usable output on validation failure.
+Use fresh temporary directories, fail closed on compiler failure and
+repeat a clean valid build after each rejection.
+
+## Native evidence
+
+Choose C11 through system cc on Linux x86-64 (local GCC 16.2.1).
+Direct ELF emission would add instruction selection, relocations and
+ABI handling before testing the translation. Keep this choice local to
+the experiment. Trust Python orchestration, graph loader, pinned compiler,
+admission, translator, system compiler, linker, loader, libc and OS.
+Record exact commands and versions. Build with -std=c11 -O0 -fno-inline
+and warnings as errors. Repeat from clean input and compare generated
+source and observations. Inspect generated function bodies and objdump
+disassembly for runtime comparison, conditional control flow, direct
+call and changed immediate addition. Check ELF dependencies with readelf.
+Run the binary alone in an empty working directory by absolute path with
+empty environment. Require no Python, VM, graph data or answer table.
+
+Keep code outside production. No activation or backend API change.
+Python still drives compilation and admission. A next step toward a
+SHEAR backend is emitting one validated C expression in SHEAR. Live
+replacement would separately need version retention and active call
+resolution under B2/B3. Require independent plan review before coding
+and result review before publication.
