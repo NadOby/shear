@@ -204,26 +204,33 @@ class Native(unittest.TestCase):
                 cc.assert_not_called()
                 self.assertFalse(dest.exists())
 
-        call = ("EVAL", "entry/0.5", "CALL", "offset", 1)
+        arg = (arg,)
+        dependency = "entry/0.5"
+        call = (("EVAL", dependency), ("CALL", "offset", 1))
         resolve = partial(admitted_run, self.emitter, PLAN, "a", "b")
-        plan = partial(resolve, call[1], arg)
-        renamed = ("EVAL", "input", *call[2:])
+        plan = partial(resolve, dependency, arg)
+        renamed = (("EVAL", "input"), call[1])
         self.assertEqual(resolve("input", arg, "a", renamed, "b", arg), ("call", "identity"))
         self.assertEqual(plan("b", call, "a", arg), ("identity", "call"))
         self.assertEqual(plan("a", arg, "b", call), ("identity", "call"))
         self.assertEqual(plan("a", call, "b", arg), ("call", "identity"))
         self.assertEqual(plan("a", call, "a", arg), (False, False))
         self.assertEqual(plan("a", arg, "c", call), ("identity", False))
-        bad = (*call[:3], "unknown", 1)
+        bad = (call[0], ("CALL", "unknown", 1))
         self.assertEqual(plan("a", bad, "b", arg), (False, "identity"))
         reversed_tokens = conditional("LT", *operands, "BRANCH", "identity", "call", ("EVAL", "c"), "c")
         self.assertEqual(reversed_tokens[6::3], ("x;", "offset(x);"))
-        invalid = [(call[1], arg, "a", call, "a", arg),
-                   (call[1], arg, "a", arg, "c", call),
-                   (call[1], arg, "a", bad, "b", arg)]
-        for name, instructions in (("other", arg), (call[1], ()), (call[1], ("ARG", "y")),
-                                   (call[1], ("LIT", 0))):
+        invalid = [(dependency, arg, "a", call, "a", arg),
+                   (dependency, arg, "a", arg, "c", call),
+                   (dependency, arg, "a", bad, "b", arg)]
+        for name, instructions in (("other", arg), (dependency, ()), (dependency, (("ARG", "y"),)),
+                                   (dependency, (("LIT", 0),))):
             descriptions = (name, instructions, "a", call, "b", arg)
+            self.assertEqual(resolve(*descriptions), (False, "identity"))
+            invalid.append(descriptions)
+        for malformed in (((*call[0], "CALL"), ("offset", 1)), call[:1], call[1:],
+                          (*call, call[1]), (*call[0], *call[1])):
+            descriptions = (dependency, arg, "a", malformed, "b", arg)
             self.assertEqual(resolve(*descriptions), (False, "identity"))
             invalid.append(descriptions)
         for descriptions in invalid:
