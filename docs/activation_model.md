@@ -156,7 +156,7 @@ constraint in the runtime's evaluation context: transferred content,
 conversion output, and initial content alike. Anything but `Satisfied`
 rejects the activation.
 
-Provisionally, conversions are the third component of the transformation
+For the reference profile, conversions are the third component of the transformation
 definition, next to changes and mappings. A conversion is declared per
 destination cell and receives the content of every cell mapped into it,
 keyed by source cell, which covers one-to-one changes, splits, and merges
@@ -178,7 +178,7 @@ version it started in, and holds that version.
 
 **Open:**
 
-The strategy for switching code in flight, described below.
+Switching strategies outside the reference profile.
 
 Some threads may be executing code of entities that the transformation
 changed or removed. Options:
@@ -206,7 +206,7 @@ point, as Linux kernel livepatch does per task.
 A reasonable starting point is version coexistence with switching at call
 boundaries or explicit update points. On-stack replacement can come later.
 
-**Provisional:**
+**Decided for the reference profile.**
 
 The language uses version coexistence with switching at every call
 (metaprogramming.md section 5). The running language frame retains its
@@ -317,7 +317,7 @@ no holds. Until capabilities are modelled, what a trial grants is its
 evaluation context, which defaults to the main runtime's, and the converters
 it is given.
 
-**Provisional:**
+**Decided for the reference profile.**
 
 The language runs code under trial without the activation capability
 (language_trials.md section 3).
@@ -442,11 +442,9 @@ sets (section 10); a runtime with no listener behaves as before.
 
 ## 13. Unresolved areas
 
-- switching strategy for code in flight beyond the language's provisional
-  one (section 5);
-- conversion rule and placement, currently provisional (section 4);
+- switching strategy for code in flight beyond the reference profile (section 5);
 - how the runtime tracks holds on versions (section 7);
-- capability isolation for trial runs beyond the language's provisional one
+- capability isolation for trial runs beyond the language profile
   (section 8);
 - concurrency: per-thread switching and its memory model;
 - native code installation under platform restrictions.

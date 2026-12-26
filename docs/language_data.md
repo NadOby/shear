@@ -67,7 +67,7 @@ The representation and continuity of function references.
 
 A function reference is an ordinary value: it can be passed, returned,
 compared with `eq`, captured by a closure and stored in a cell.
-Provisionally it is the function's `EntityID` (kind `entity_id`, so a cell
+In the reference profile it is the function's `EntityID` (kind `entity_id`, so a cell
 can constrain it with `IsKind("entity_id")`).
 
 A closure is a distinct ordinary callable value containing semantic
@@ -86,6 +86,10 @@ function reference can call it.
 `apply` evaluates and validates its callable before evaluating later
 arguments. `applyv` likewise validates the callable before evaluating its
 argument tuple, then requires that value to be a tuple.
+
+This initial check tests callable form. Target lookup follows argument
+evaluation. If the target is missing, application raises `LanguageError`
+and completed argument writes remain visible.
 
 For a function reference, application enters the referenced function as it
 exists in the active version and performs the ordinary arity check.

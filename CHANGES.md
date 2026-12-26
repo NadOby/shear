@@ -2114,3 +2114,13 @@ negative and inconclusive experiments.
 
 - Record the owner's [A1–A5 decisions](docs/language_baseline.md) on names, quotation, exact integers, error values and call depth.
 - Configure maximum call depth per run. Preserve the 100,000 default, catchable failures and constant-depth tail calls.
+
+## 2026-12-26
+
+### Identity and effects across updates (GH-141)
+
+- Recorded the approved reference rules for ID reuse, active callable
+  lookup, captures and retained frames.
+- Fixed the trial grant and destination conversion contracts. Added
+  observations for nested denial, grant expiry and recovery after a
+  missing converter rejects otherwise compatible content.

@@ -168,7 +168,7 @@ remains a `LanguageError`.
 
 ## 6. Program versions and continuity
 
-**Provisional:**
+**Decided for the reference profile.**
 
 A closure's `owner` and `body` are semantic entity identities, not a private
 copy of a historical program state.

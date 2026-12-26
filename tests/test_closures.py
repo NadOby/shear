@@ -268,6 +268,39 @@ class CaptureTests(unittest.TestCase):
         with self.assertRaises(LanguageError):
             run(runtime, CALLER, closure, 99)
 
+    def test_missing_targets_fail_after_argument_effects(self) -> None:
+        from shear.transforms import transform_with_mapping
+
+        state = loaded({
+            MAKE: Function(("n",), make_adder_body()),
+            F: Function(("x",), ("arg", "x")),
+            CELL: CellDeclaration(IntRange(0, 10), 0),
+            APPLY: Function(("target",), (
+                "apply", ("arg", "target"),
+                ("seq", ("write", "cell", ("lit", 7)), ("lit", 4)),
+            )),
+            EntityID("apply.links"): links(APPLY, cell=CELL),
+        })
+        runtime = Runtime(state)
+        closure = run(runtime, MAKE, 3)
+        renamed = EntityID("renamed")
+        mapping = {entity: entity for entity in state.values}
+        mapping[F] = renamed
+        runtime.activate(transform_with_mapping(
+            state, {renamed: state.values[F].content}, mapping,
+        ))
+        runtime.activate(define(runtime.active.state, {
+            MAKE: Function(("n",), ("lit", 0)),
+        }))
+
+        for target in (F, closure):
+            with self.subTest(target=target):
+                runtime.write(CELL, 0)
+                with self.assertRaises(LanguageError):
+                    run(runtime, APPLY, target)
+                self.assertEqual(runtime.read(CELL), 7)
+                self.assertEqual(run(runtime, APPLY, renamed), 4)
+
     def test_existing_closure_uses_the_continued_body_in_the_active_version(
         self,
     ) -> None:
