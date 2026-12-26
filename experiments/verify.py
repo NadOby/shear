@@ -107,11 +107,24 @@ class Native(unittest.TestCase):
         operands = ("a", "b", "a", arg, "b", zero)
         conditional = partial(admitted_run, self.emitter, CONDITIONAL)
         for op, edge in (("LT", "JUMP"), ("GT", "BRANCH")):
-            self.assertEqual(conditional(op, *operands, edge, "call", "identity"), ())
+            self.assertEqual(conditional(op, *operands, edge, "call", "identity", "c", "c"), ())
         expected = ("if", "(x.number", "<", "0)", "{", "return", "offset(x);", "}", "return", "x;")
         for valid in (operands, ("x1", "x2", "x2", zero, "x1", arg)):
-            self.assertEqual(conditional("LT", *valid, "BRANCH", "call", "identity"), expected)
+            self.assertEqual(conditional("LT", *valid, "BRANCH", "call", "identity", "renamed", "renamed"), expected)
         run_emitter = self.emitter.run
+        for names in (("other", "entry/0.1"), ("entry/0.1", ""), ("", "")):
+            def corrupt_condition(function, *args):
+                if function == CONDITIONAL:
+                    self.assertEqual(args[-2:], ("entry/0.1", "entry/0.1"))
+                    return run_emitter(function, *args[:-2], *names)
+                return run_emitter(function, *args)
+
+            with patch.object(type(self.emitter), "run", side_effect=corrupt_condition), patch("subprocess.run") as cc:
+                with self.assertRaisesRegex(ValueError, "unsupported entry conditional"):
+                    build(session, version, dest, self.emitter)
+                cc.assert_not_called()
+                self.assertFalse(dest.exists())
+
         for invalid_pair in (("b", "a", "a", arg, "b", zero),
                              ("a", "b", "c", arg, "b", zero),
                              ("a", "a", "a", arg, "a", zero),
@@ -141,7 +154,7 @@ class Native(unittest.TestCase):
         bad = (*call[:3], "unknown", 1)
         self.assertEqual(plan("a", bad, "b", arg), (False, "identity"))
         reversed_tokens = admitted_run(self.emitter, CONDITIONAL, "LT", *operands, "BRANCH",
-                                       "identity", "call")
+                                       "identity", "call", "c", "c")
         self.assertEqual(reversed_tokens[6::3], ("x;", "offset(x);"))
         invalid = [(call[1], arg, "a", call, "a", arg),
                    (call[1], arg, "a", arg, "c", call),
