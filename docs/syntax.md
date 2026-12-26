@@ -47,6 +47,22 @@ code (a call such as `emit(n)`, or the inside of `unquote(...)` and
 Indentation is by spaces, consistent within a block; tabs are rejected.
 `#` starts a comment to the end of the line.
 
+### Decimal conversion
+
+The Python reference tools honor the interpreter's decimal conversion
+limit in both directions. A sign does not count toward the digit limit.
+With a limit of 640, a 640-digit cell initializer round trips exactly.
+A 641-digit initializer fails during tokenization. Printing that value
+from a graph admitted under a higher limit also fails. Both operations
+raise host `ValueError` identifying the configured limit. A subsequent
+small program still round trips. These are tooling diagnostics outside
+SHEAR execution.
+
+Admission depends on the host setting. A fixed ceiling would exclude
+values accepted on more permissive hosts, and a guarantee above the
+host limit would require bypassing its safeguard. The tools leave the
+setting unchanged. Exact arithmetic has no corresponding decimal width.
+
 ## 2. Names
 
 **Decided:**

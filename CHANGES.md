@@ -2124,3 +2124,8 @@ negative and inconclusive experiments.
 - Fixed the trial grant and destination conversion contracts. Added
   observations for nested denial, grant expiry and recovery after a
   missing converter rejects otherwise compatible content.
+
+### Decimal text admission (GH-143)
+
+- Documented host conversion limits and tested exact round trips,
+  diagnostics and recovery at two settings in isolated interpreters.

@@ -181,8 +181,8 @@ counter writes (`test_metaprogramming`), nested denial and grant expiry
 operations. On the admitted hosted route, `test_live_evolution` covers
 continued frames (MIGRATE), closures (CLOSURES) and moved nodes (MOVE).
 These workloads do not establish parity for the additional host fixtures.
-The gate remains open pending full evidence review and the decimal text
-disposition in #143.
+[Decimal admission](syntax.md#decimal-conversion) follows the reference
+host setting (#143). The gate remains open pending full evidence review.
 
 ## Boundaries and dependencies
 
