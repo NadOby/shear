@@ -5,6 +5,8 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-190. Evaluate [admitted SHEAR build planning](docs/experimental/GH-190.md) on the existing LLVM smoke workload.
+
 - GH-188. Compare [direct LLVM control lowering](docs/experimental/GH-188-RESULTS.md) across three unchanged corpus programs and an independent graph.
 
 - GH-189. Check [seeded native LLVM fault detection](docs/experimental/GH-189-RESULTS.md) on both frozen revisions.
