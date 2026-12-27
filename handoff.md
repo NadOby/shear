@@ -48,3 +48,7 @@ Emitter and driver frozen at c86b834 before independent variant design.
 Review the [comparison](docs/experimental/GH-188-RESULTS.md), admission
 boundary, standalone observations and mutation kills against #188.
 Stop at closure. No extension of the subset or permanent interface.
+
+## GH-203
+
+Frozen Plan 7f00281 owns docs/experimental/GH-203.md and experiments/compiler_gap.py. Complete measurement and proposal, no Execute work remains. Review both refusals, recovery, seed and recommendation against #203.
