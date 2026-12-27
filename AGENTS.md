@@ -1,6 +1,8 @@
 # Repository Guidelines
 
 For a new session, read [handoff.md](handoff.md) before choosing work.
+Use [development skills](docs/development_skills.md) for routine work. If skill discovery is unavailable, run `python3 shear_dev.py --help` from the repository root.
+
 
 SHEAR’s immutable graph defines the program. Keep state production separate from activation. Use Python 3.14 and the standard library in `shear/`. Use frozen dataclasses for semantic records.
 

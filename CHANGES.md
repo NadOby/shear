@@ -7,6 +7,7 @@ semantic decisions and milestones rather than individual commits.
 
 - GH-209. [Map compiler result lifetimes](docs/experimental/GH-209.md) and replay premature release and admission recovery.
 - GH-216. Consolidate the [session handoff](handoff.md) and [integration milestones](docs/roadmap_active.md).
+- GH-220. Package [portable development skills](docs/development_skills.md) and a terminal entry point.
 - GH-208 [traced linked compiler returns across target activation](docs/experimental/GH-208-results.md).
 - GH-205 [executed the compiler upper helper natively](docs/experimental/GH-205.md) against hosted results.
 - GH-203 [measured compiler graph and seed barriers](docs/experimental/GH-203.md) for both offline LLVM routes.
