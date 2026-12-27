@@ -1,0 +1,15 @@
+fn changed(old, new):
+    false if old == new else true
+
+fn plan(old_driver, driver, old_ir, ir, old_tools, tools, old_flag, flag, old_suite, suite):
+    let c = changed((old_driver, old_tools, old_flag), (driver, tools, flag))
+    let bc = changed((old_ir, old_tools), (ir, tools))
+    let link = true if c else bc
+    let smoke = true if link else changed(old_suite, suite)
+    let compile = ("driver", (), "driver.o", c)
+    let assemble = ("assemble", (), "program.bc", bc)
+    let verify = ("verify", ("assemble",), "verified", bc)
+    let obj = ("object", ("assemble", "verify"), "program.o", bc)
+    let binary = ("build", ("object", "driver"), "program", link)
+    let test = ("test", ("build",), "passed", smoke)
+    (compile, assemble, verify, obj, binary, test)
