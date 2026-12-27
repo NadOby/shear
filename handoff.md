@@ -6,17 +6,15 @@ governs review and publication.
 
 At `7ef7e07`, the [language baseline](docs/language_baseline.md#completion-gate)
 covers the executable subset. The [native reference](docs/experimental/GH-137-NATIVE.md)
-ends with GH-179. [#184](https://github.com/NadOby/shear/issues/184) defines
-the LLVM parity experiment. Independent plan review accepted the frozen
-[contract and matrix](docs/experimental/GH-184-LLVM.md) at `051644a`
-before implementation. Plan owns that specification. Preserve the reference
-acceptance in `experiments/verify.py`, `native.py` and `driver.c` unchanged.
+ends with GH-179. [PR #186](https://github.com/NadOby/shear/pull/186)
+merged the [GH-184 parity result](docs/experimental/GH-184-RESULTS.md)
+at `6aa9b34`. The Linux ABI and fragments remain experimental.
 
-See the [GH-184 results](docs/experimental/GH-184-RESULTS.md). The reference
-and rows A–L passed locally. Review should trace admitted fragments into
-the linked code, check all ten artifacts and verify failure recovery. The
-Linux ABI and textual fragments are provisional within this experiment.
-Stop after comparison and review.
+GH-187 uses that baseline. The GH-187 commit freezes the complete Plan
+deliverable, [comparison](docs/experimental/GH-187-SOURCE.md) and
+`experiments/source_{view,emission}.py`. No Execute work remains.
+Review the seed rejection, round trips and admitted emission independently.
+Keep the canonical compiler and seed unchanged.
 
 ## Earlier results
 
