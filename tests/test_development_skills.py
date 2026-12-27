@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,12 +24,27 @@ class DevelopmentSkills(unittest.TestCase):
         for task in ("coordinate", "verify", "review", "operate"):
             name = "shear-" + task
             definition = (SKILLS / name / "SKILL.md").read_text()
-            alias = (ROOT / ".claude/skills" / name / "SKILL.md").read_text()
+            alias = ROOT / ".claude/skills"
             self.assertTrue(definition.startswith(f"---\nname: {name}\ndescription: "))
-            self.assertEqual(definition.split("---")[1], alias.split("---")[1])
-            self.assertIn(f".agents/skills/{name}/SKILL.md", alias)
+            if alias.is_symlink():
+                self.assertEqual(alias.readlink(), Path("../.agents/skills"))
+                self.assertTrue((alias / name / "SKILL.md").samefile(SKILLS / name / "SKILL.md"))
+            else:
+                # A non-symlink checkout may materialize the Git link as text.
+                self.assertEqual(alias.read_text(), "../.agents/skills")
             subprocess.run([sys.executable, ROOT / "shear_dev.py", task, "--help"],
                            check=True, capture_output=True)
+
+    def test_skill_archives(self):
+        with tempfile.TemporaryDirectory() as temp:
+            subprocess.run([sys.executable, ROOT / "shear_dev.py", "package", temp],
+                           check=True, capture_output=True)
+            for task in ("coordinate", "verify", "review", "operate"):
+                name = "shear-" + task
+                with zipfile.ZipFile(Path(temp) / (name + ".zip")) as archive:
+                    self.assertEqual(set(archive.namelist()),
+                                     {name + "/SKILL.md", name + "/scripts/run.py"})
+                    self.assertIsNone(archive.testzip())
 
     def test_issue_pin_changes_and_refuses_pr(self):
         digest = runpy.run_path(str(script("coordinate")))["digest"]

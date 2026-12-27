@@ -18,7 +18,7 @@ Git history. Never copy credentials or assume prior approvals carry over.
 | Environment | Entry |
 | --- | --- |
 | [Codex](https://developers.openai.com/codex/skills/) | Use the project skills in `.agents/skills` in a trusted checkout. |
-| [Claude Code](https://code.claude.com/docs/en/skills) | Run `/shear-coordinate`. The checked-in `.claude/skills` entries point to the canonical instructions. |
+| [Claude Code](https://code.claude.com/docs/en/skills) | Run `/shear-coordinate`. The relative link `.claude/skills` points to `../.agents/skills`. |
 | [Antigravity](https://antigravity.google/docs/skills/) | Open the repository as the workspace and request `shear-coordinate` from `.agents/skills`. |
 | [OpenCode](https://opencode.ai/docs/skills/) | Load the project skill from its compatible skills directories. If both entries appear they lead to the same instructions. |
 | Other harnesses or shell | Open the corresponding SKILL.md below and use the same commands. No skill loader is required. |
@@ -107,8 +107,16 @@ A different unattended host needs its own scheduler and adapter.
 
 ## Maintenance
 
-Keep task instructions and executable helpers together. Update the thin
-Claude entry when names or descriptions change. Run
+Keep instructions and helpers together under `.agents/skills`. Claude
+shares just that directory. If symlinks are disabled or an extractor
+writes a text file, use the canonical directory or terminal commands.
+For an independent Claude upload, run
+`python3 shear_dev.py package .shear-dev/packages`. This replaces the
+four named ZIPs there. Each contains one named skill folder with YAML
+metadata in SKILL.md and its scripts/run.py, following the
+[Claude packaging guide](https://support.claude.com/en/articles/12512198-how-to-create-custom-skills).
+Upload each separately. Provide the SHEAR checkout and run from its root.
+The packages do not include the repository, credentials or runtime. Run
 `python3 -m unittest tests.test_development_skills tests.test_docs`
 and check the commands in an exported tree. Treat unknown or missing
 host capabilities as unverified. Report live harness tests separately.
