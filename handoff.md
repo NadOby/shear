@@ -1,67 +1,69 @@
-# SHEAR handoff
-GH-208 from a628211. Frozen Plan 86c4a99 owns experiments/linked.py and
-docs/experimental/GH-208.md (08a0444 clarified before Execute because
-lower_op always calls upper). Execute added only experimental observers
-and reporting. Review the real resolver rejection, edge counts, oracle
-isolation, held target and release with python3 -m experiments.linked.
-See docs/experimental/GH-208-results.md for limits. No production edits.
+# Resume SHEAR development
 
-Start with the [active roadmap](docs/roadmap_active.md) and verify the
-live issue, checkout and CI. The [development workflow](docs/roadmap.md#workflow)
-governs review and publication.
+Start with [AGENTS.md](AGENTS.md), then the [active roadmap](docs/roadmap_active.md)
+and [language principles](docs/language_principles.md). The
+[workflow](docs/roadmap.md#workflow) governs Plan, Execute, independent
+Review, Resolve and Publish. Read relevant specifications on demand.
+No chat history, local dashboard, scheduler or prior worker logs are required.
 
-At `7ef7e07`, the [language baseline](docs/language_baseline.md#completion-gate)
-covers the executable subset. The [native reference](docs/experimental/GH-137-NATIVE.md)
-ends with GH-179. [PR #186](https://github.com/NadOby/shear/pull/186)
-merged the [GH-184 parity result](docs/experimental/GH-184-RESULTS.md)
-at `6aa9b34`. The Linux ABI and fragments remain experimental.
+## Current checkpoint
 
-GH-187 uses that baseline. The GH-187 commit freezes the complete Plan
-deliverable, [comparison](docs/experimental/GH-187-SOURCE.md) and
-`experiments/source_{view,emission}.py`. No Execute work remains.
-Review the seed rejection, round trips and admitted emission independently.
-Keep the canonical compiler and seed unchanged.
+GH-216 consolidates development guidance against GH-208 at `f1f18b2`.
+The documentation is the complete Plan deliverable. Check #216 and its
+PR for independent review and publication before assuming completion.
+No runtime, golden or language changes. GH-208 Plan `86c4a99` and
+[results](docs/experimental/GH-208-results.md) describe hosted observations.
+Check #208 and PR #215 for closure. The target changed while the compiler
+remained fixed. Native linked calls and lifetime management remain unproved.
 
-## Earlier results
+**Next, if still open and unclaimed**, use #209 to determine what must
+stay alive when an old call completes after activation. Start with the
+GH-208 trace. Explain why retiring the old version cannot release shared
+chunks still in use. Show a premature-release counterexample and clean
+retry before choosing a native representation. See the roadmap for
+independent work if blocked.
 
-- [GH-123](https://github.com/NadOby/shear/pull/134) established scoped
-  constraint sufficiency. [Measurements](docs/experimental/GH-123-QUALIFICATION.md)
-  document its limits.
-- [GH-130](docs/experimental/GH-130-REGIONS.md) is a provisional design.
-  Retain expression chunks pending a separate decision.
-- [Historical checkpoints](https://github.com/NadOby/shear/blob/7ef7e07/handoff.md)
-  preserve the original measurements and superseded instructions.
+## First five minutes
 
-## GH-189 verification
+1. Inspect the checkout and live work. From the root, when available, run
 
-Base 73e3b25 retains the 6aa9b34 route. Frozen Plan 51c80a9 owns
-docs/experimental/GH-189-PLAN.md and experiments/llvm_inputs.py.
-No golden declarations. Execute 65110e4 adds only the private campaign.
-See [results](docs/experimental/GH-189-RESULTS.md) for reproduction,
-counts and limits. Review the independent observations, mirrored fault
-sites, rejection stages, recovery and fit to #189 before publication.
-No engine, production, CI or catalog changes. Stop after #189.
+   ```sh
+   git status -sb
+   git log -3 --oneline
+   git worktree list
+   gh pr list
+   gh issue list --limit 40
+   python3 --version
+   ```
 
-Review of b3e67ba found a missing-file diagnostic misclassification.
-Resolve adds experiments/llvm_diagnostics.py and tightens failure_kind.
-See /tmp/189red and /tmp/189green. Successful campaign inputs unchanged.
+   Check for another worker or coordinator before taking a ticket. In
+   an existing local setup check its service and latest activity. A
+   sleeping timer or stale status file alone cannot prove ownership.
+   Preserve unrelated edits. Resume the active branch and review state
+   before starting new work. Never start a second publisher.
+2. Check the selected issue body, comments, dependencies, reviewed SHA,
+   CI and unresolved feedback. A historical instruction to stop after a
+   ticket ends that ticket's scope only. If this checkpoint is stale,
+   reconcile with the actual tree, issue and PR before editing.
+3. For an archive without Git or network access, use the evidence links
+   below and in the roadmap. Run local probes and prepare a scoped plan
+   or patch. Record missing comparisons and unverified status. Do not
+   invent a baseline, issue, approval or CI result. Reconcile against
+   the actual repository before publication.
+4. Use Python 3.14 and the standard library for the reference model.
+   For a cheap starting check run `python3 -m unittest tests.test_docs`.
+   For linked calls run `python3 -m experiments.linked` when needed.
+   See [native prerequisites and limits](docs/experimental/GH-205.md)
+   before invoking LLVM. Use [contributor checks](docs/contributor_reference.md#testing)
+   and AGENTS.md for integration.
 
-## GH-188 offline controls
+## Leave the next session a usable checkpoint
 
-Base f880dc9. Independent Plan review accepted the contract frozen at
-9b0a809 (docs/experimental/GH-188-PLAN.md). No golden changes.
-Emitter and driver frozen at c86b834 before independent variant design.
-Review the [comparison](docs/experimental/GH-188-RESULTS.md), admission
-boundary, standalone observations and mutation kills against #188.
-Stop at closure. No extension of the subset or permanent interface.
-
-## GH-203
-
-Frozen Plan 7f00281 owns docs/experimental/GH-203.md and experiments/compiler_gap.py. Complete measurement and proposal, no Execute work remains. Review both refusals, recovery, seed and recommendation against #203.
-
-## GH-205
-
-Complete Plan b048fb5 against bb1f8f9 owns docs/experimental/GH-205.md
-and experiments/upper{,_native}.py. No Execute work remains. Review
-intact graph admission, pre-emission refusal and recovery, SHEAR lowering
-and verified parity with distinct buffers. Stop after #205.
+Replace the current checkpoint when ownership, evidence or next action
+changes. Keep this entry point short. Record issue and base, Plan SHA and
+frozen files where applicable, actual changes, independent review status,
+local and hosted results separately, blockers and next concrete check.
+Use repository-relative links and replay commands. Keep historical detail
+in [CHANGES.md](CHANGES.md), experiment reports and PRs. Never require
+a private log to reproduce a result. Update the roadmap when priorities
+or dependencies change. Avoid a separate commit solely to record a merge.

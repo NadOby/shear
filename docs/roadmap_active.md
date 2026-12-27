@@ -1,32 +1,121 @@
 # Active Roadmap
 
-This is a short index of selected work, not a task specification.
-GitHub issues are authoritative for definitions, status and completion.
-Update this index only when priorities or dependencies change; merging
-a PR alone requires no roadmap edit.
-
-Workflow, decisions and historical definitions:
-[Roadmap](roadmap.md).
-
-Use the [language principles](language_principles.md) to check design direction.
+The goal is a standalone SHEAR program that carries its compiler, can
+rebuild from a documented foundation and can safely evolve while running.
+Use [language principles](language_principles.md) for owner decisions,
+[baseline](language_baseline.md) for implemented semantics and
+[D3 and D4](roadmap.md#decision-d3-hosted-execution-route) for execution
+and bootstrap boundaries. GitHub issues define individual tasks. This
+map records dependencies and intended outcomes, not approval of mechanisms.
 
 ## Native execution
 
-The [language baseline](language_baseline.md#completion-gate) passed for
-the current executable subset. [D3](roadmap.md#decision-d3-hosted-execution-route)
-names LLVM as the first machine-code producer for Linux. The semantic
-graph remains authoritative. A custom MLIR dialect is optional.
+- The [hosted bootstrap](hosted_bootstrap.md) rebuilds the SHEAR compiler
+  with Python services. The SHEAR VM is a separate, partial alternative.
+  [GH-203](experimental/GH-203.md) identifies missing native operations
+  and trusted host services. Rebuilding the same output can reproduce
+  the same bug. Retain independent reference observations.
+- [GH-184](experimental/GH-184-RESULTS.md) matched the frozen C11 control.
+  [GH-188](experimental/GH-188-RESULTS.md) covered three control programs.
+  [GH-189](experimental/GH-189-RESULTS.md) exercised seeded faults.
+  [GH-205](experimental/GH-205.md) ran the actual upper helper through
+  LLVM with borrowed strings. [GH-208](experimental/GH-208-results.md)
+  observed linked calls and shared results on the hosted route only.
+- [GH-187](experimental/GH-187-SOURCE.md) found that readable compiler
+  text loses graph identity on reload. Preserve the canonical graph and
+  seed. [GH-190](experimental/GH-190.md) demonstrated bounded build
+  planning. Keep the current build route. LLVM is first on Linux.
+  Custom MLIR remains optional. Do not extend the C11 reference.
 
-[#184 merged in PR #186](https://github.com/NadOby/shear/pull/186).
-[Direct LLVM emission](experimental/GH-184-RESULTS.md) matched the frozen
-[C11 reference](experimental/GH-137-NATIVE.md) on two graph revisions.
-[Readable compiler source](experimental/GH-187-SOURCE.md) examines the
-existing projection without changing the execution route.
+## Integration milestones
 
-[GH-188](experimental/GH-188-RESULTS.md) extends offline comparison to three
-control programs. [GH-190](experimental/GH-190.md) tests build planning.
-The next prerequisite is to identify the gap between the hosted compiler
-and the native subset before expanding lowering or selecting a runtime.
+These are proposed tests of progress. Choose the smallest missing
+capability on the path. For each ticket record the current limitation,
+the observation that would change it and which milestone it unlocks.
+
+1. **One real linked compiler operation.** Establish lifetime obligations
+   (#209) from #208. Compare the same admitted call and whole returned
+   result against independent hosted evidence and verified LLVM execution.
+   Exercise stale binding, old and new users, release and recovery.
+   Distinguish hosted lifetime evidence from native execution explicitly.
+2. **Rebuild a useful program from a clean checkout.** Preserve graph
+   identity or obtain a reviewed migration. Track source, dependencies,
+   toolchain, seed and remaining host work. Compile, execute and compare
+   a growing unchanged corpus. Include exact integers beyond machine
+   width, stack and memory limits, failure cleanup and retry. Reject
+   unsupported inputs explicitly. Never extrapolate from a bounded subset.
+3. **Compile the compiler.** Close the actual seed dependency gaps.
+   Rebuild successive generations and compare artifacts and independent
+   behavior. Inventory every remaining external service. Demonstrate
+   independent seed reconstruction before claiming bootstrap independence.
+4. **Demonstrate the whole lifecycle.** From a clean environment inspect
+   a program, edit it, predict affected entities, build and run it, observe
+   one failed update and recovery, activate a valid change, finish old
+   work and release retained resources. Verify what ships with the
+   standalone program and what still requires an external host.
+
+Repeat the integrated scenario at each newly supported boundary. When
+components work separately, prioritize connecting them before adding
+another example. A negative result counts when it rules out a route or
+identifies a concrete prerequisite with a reproducible witness.
+
+## Selecting work
+
+- P0 combines native self-hosting with prerequisite design. Alongside
+  #209, use #210 to separate type contracts, inference and evidence,
+  and #211 with #57 to distinguish failure defaults, effects and cleanup.
+  Resolve relevant obligations before a lasting representation choice.
+  Do not wait for unrelated language features.
+- P1 supports the same milestones. Trace effective obligations (#212)
+  using #210 and #211. Compare library descriptions (#195) before C ABI
+  work (#194). Maintain route coverage (#213) from #64 and measured
+  experiments. Exercise diagnostics and recovery (#214) with #199.
+  Measure resource use and regression cost on repeatable workloads.
+  Keep #192 and #193 lower priority.
+- For gaps without tickets, search first and open one bounded issue when
+  selected. Preserve project reconstruction, failure provenance through
+  optimization, resource accounting and integrated verification as
+  explicit milestones. Reuse earlier evidence where inputs match.
+
+## Continuous development
+
+When asked to continue autonomously, work one primary issue at a time
+within the session's permissions. Resume pending review or CI first.
+Use [the workflow](roadmap.md#workflow). Keep selection independent of
+the previous worker's recommendation. Check the current decisions and
+dependencies again after closure. Choose the next issue immediately.
+A fresh checkout provides instructions only. It starts no background
+process, supplies no credentials and grants no publication authority.
+
+Keep a short progress update with goal, result, next action, checks and
+limitations. During waits include a realistic next check time. Preserve
+enough evidence to resume after context compaction or a usage limit.
+Retry transient failures after the stated reset or a bounded delay.
+Investigate repeated failures. Switch to independent useful work when
+safe. Escalate material decisions with evidence and a recommendation.
+Avoid new syntax, ownership regimes, permanent interfaces or changes to
+frozen acceptance by inference.
+
+### Definition of done
+
+Apply the relevant questions to the scope. A small experiment need only
+answer its stated question. Production claims require integrated evidence.
+
+- What changed in observable semantics, contracts, implementation and
+  supported targets? Can a newcomer discover and inspect it?
+- Can an independent oracle distinguish wrong behavior? Pair a positive
+  case with rejection and recovery. Use mutation, fuzzing and minimized
+  replay where useful. Keep acceptance thresholds intact.
+- Can a human or agent locate a failure, understand its cause and take
+  the right next action? Distinguish semantic, permission and tool errors.
+  Keep optional logs bounded and free of private payloads. Verify that
+  reporting preserves effects and results.
+- Who owns each resource through success, failure and activation? Show
+  release or justified retention and account for measurable regressions.
+- Update affected specs, coverage evidence and examples. Parallelize
+  independent diagnostics, tests or documentation with disjoint ownership.
+  Isolate timing-sensitive work. Integrate once, obtain independent review
+  and verify CI on the accepted revision. Check closure before moving on.
 
 ## Separate work
 
