@@ -25,3 +25,13 @@ Keep the canonical compiler and seed unchanged.
   Retain expression chunks pending a separate decision.
 - [Historical checkpoints](https://github.com/NadOby/shear/blob/7ef7e07/handoff.md)
   preserve the original measurements and superseded instructions.
+
+## GH-189 verification
+
+Base 73e3b25 retains the 6aa9b34 route. Frozen Plan 51c80a9 owns
+docs/experimental/GH-189-PLAN.md and experiments/llvm_inputs.py.
+No golden declarations. Execute 65110e4 adds only the private campaign.
+See [results](docs/experimental/GH-189-RESULTS.md) for reproduction,
+counts and limits. Review the independent observations, mirrored fault
+sites, rejection stages, recovery and fit to #189 before publication.
+No engine, production, CI or catalog changes. Stop after #189.
