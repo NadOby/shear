@@ -39,3 +39,12 @@ No engine, production, CI or catalog changes. Stop after #189.
 Review of b3e67ba found a missing-file diagnostic misclassification.
 Resolve adds experiments/llvm_diagnostics.py and tightens failure_kind.
 See /tmp/189red and /tmp/189green. Successful campaign inputs unchanged.
+
+## GH-188 offline controls
+
+Base f880dc9. Independent Plan review accepted the contract frozen at
+9b0a809 (docs/experimental/GH-188-PLAN.md). No golden changes.
+Emitter and driver frozen at c86b834 before independent variant design.
+Review the [comparison](docs/experimental/GH-188-RESULTS.md), admission
+boundary, standalone observations and mutation kills against #188.
+Stop at closure. No extension of the subset or permanent interface.
