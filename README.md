@@ -32,6 +32,8 @@ Much of the design follows from this goal:
 > is known. Contracts describe values. Source and machine code are
 > representations. Tooling operates on semantics.
 
+See the [language principles](docs/language_principles.md) for design decisions and open mechanisms.
+
 ## Status of the reference model
 
 The executable reference model in `shear/` (section 24) now demonstrates
