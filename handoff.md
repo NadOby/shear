@@ -1,4 +1,7 @@
 # SHEAR handoff
+GH-208 Plan 08a0444 owns experiments/linked.py and docs/experimental/GH-208.md.
+The bypass means bypassing arithmetic. Source _lower_op_body always calls upper.
+
 
 Start with the [active roadmap](docs/roadmap_active.md) and verify the
 live issue, checkout and CI. The [development workflow](docs/roadmap.md#workflow)
