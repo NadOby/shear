@@ -5,6 +5,7 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-203 [measured compiler graph and seed barriers](docs/experimental/GH-203.md) for both offline LLVM routes.
 - GH-202. Native work follows the [owner-approved language principles](docs/language_principles.md).
 
 - GH-190. Evaluate [admitted SHEAR build planning](docs/experimental/GH-190.md) on the existing LLVM smoke workload.
