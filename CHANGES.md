@@ -5,6 +5,8 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-218. [Verify one escaping linked LLVM result](docs/experimental/GH-218.md) and stale-binding recovery.
+
 - GH-209. [Map compiler result lifetimes](docs/experimental/GH-209.md) and replay premature release and admission recovery.
 - GH-216. Consolidate the [session handoff](handoff.md) and [integration milestones](docs/roadmap_active.md).
 - GH-222. Share one skills directory and export individual Claude skill packages.

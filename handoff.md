@@ -8,14 +8,14 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-209 against 784207c. The complete Plan is the
-[lifetime table and replay](docs/experimental/GH-209.md).
-No Execute remains. Check the issue and PR for independent Review and CI.
-Verify the lost old migrate lookup and restored LEN retry with
-`python3 -m experiments.lifetime`. Use GH-208 for held retirement and
-shared chunks. G1 stays fixed. The proposed next dependency is one
-verified LLVM lower_op return with live operands. Native safety remains
-unproved. Resume selection from the active roadmap after closure.
+GH-218 against 3b46d62. The [native return replay](docs/experimental/GH-218.md)
+checks one admitted linked arithmetic result, owning-version child opens
+and stale-binding recovery at fixed G1. Run
+`python3 -m experiments.lower_return` with the LLVM tools on PATH.
+GH-208 and GH-209 retain hosted switch and retirement evidence.
+Check #218 and its PR for final review, CI and closure. The next
+dependency to assess after closure is the clean-checkout rebuild
+milestone in the active roadmap.
 
 ## First five minutes
 
