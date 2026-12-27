@@ -536,6 +536,9 @@ analysis, external specifications, or trusted derivation rules.
 
 C ABI interoperability is therefore primarily a semantic integration problem.
 
+See [Zig precedents for library descriptions and builds](docs/zig_precedents.md)
+for a comparison and proposed research examples.
+
 ## 22. Opaque and external values
 
 Not every semantic value needs to be fully expanded into the semantic graph.
