@@ -5,6 +5,8 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-189. Check [seeded native LLVM fault detection](docs/experimental/GH-189-RESULTS.md) on both frozen revisions.
+
 - GH-187. Compare [readable compiler and emitter projections](docs/experimental/GH-187-SOURCE.md) with their canonical graphs.
 
 - GH-184. Compare [direct admitted LLVM emission](docs/experimental/GH-184-RESULTS.md) with the frozen C11 experiment on both graph revisions.
