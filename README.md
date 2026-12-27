@@ -1,5 +1,7 @@
 # SHEAR
 
+**Continuing development?** Start with the [session handoff](handoff.md).
+
 **Semantic Hypergraphs Evolving Algebraic Relations**
 (recursively, SHEAR Hypergraphs Evolve Algebraic Relations)
 

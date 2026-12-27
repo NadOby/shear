@@ -1,5 +1,7 @@
 # Repository Guidelines
 
+For a new session, read [handoff.md](handoff.md) before choosing work.
+
 SHEAR’s immutable graph defines the program. Keep state production separate from activation. Use Python 3.14 and the standard library in `shear/`. Use frozen dataclasses for semantic records.
 
 ## Development
