@@ -356,7 +356,8 @@ transformation mapping semantics.
 
 ## 16. Contracts and types
 
-Types are semantic values and may participate in constraints.
+Types are a category of contract. As semantic values they may participate
+in constraints. See the [language principles](language_principles.md).
 
 A contract may therefore express requirements and guarantees involving types.
 

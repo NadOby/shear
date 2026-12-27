@@ -8,6 +8,8 @@ a PR alone requires no roadmap edit.
 Workflow, decisions and historical definitions:
 [Roadmap](roadmap.md).
 
+Use the [language principles](language_principles.md) to check design direction.
+
 ## Native execution
 
 The [language baseline](language_baseline.md#completion-gate) passed for
@@ -20,6 +22,11 @@ graph remains authoritative. A custom MLIR dialect is optional.
 [C11 reference](experimental/GH-137-NATIVE.md) on two graph revisions.
 [Readable compiler source](experimental/GH-187-SOURCE.md) examines the
 existing projection without changing the execution route.
+
+[GH-188](experimental/GH-188-RESULTS.md) extends offline comparison to three
+control programs. [GH-190](experimental/GH-190.md) tests build planning.
+The next prerequisite is to identify the gap between the hosted compiler
+and the native subset before expanding lowering or selecting a runtime.
 
 ## Separate work
 
