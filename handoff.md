@@ -35,3 +35,7 @@ See [results](docs/experimental/GH-189-RESULTS.md) for reproduction,
 counts and limits. Review the independent observations, mirrored fault
 sites, rejection stages, recovery and fit to #189 before publication.
 No engine, production, CI or catalog changes. Stop after #189.
+
+Review of b3e67ba found a missing-file diagnostic misclassification.
+Resolve adds experiments/llvm_diagnostics.py and tightens failure_kind.
+See /tmp/189red and /tmp/189green. Successful campaign inputs unchanged.

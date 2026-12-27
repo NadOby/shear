@@ -45,3 +45,9 @@ The harness reports the failing row and replay context. Reduction here
 uses fixed single-input witnesses for the planted faults, with no general
 shrinker for unforeseen failures. The exercise measures neither arbitrary
 compiler correctness nor full chunk validation in admitted SHEAR (#181).
+
+Review found that a missing program.ll also matched the original filename
+check. Run `python3 -m unittest experiments.llvm_diagnostics` to distinguish
+a missing input from malformed IR using real assembler diagnostics. This
+failed before the fix and passed after requiring a source location or
+explicit verifier failure. The change only affects failed tool calls.

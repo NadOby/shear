@@ -5,6 +5,7 @@ from functools import partial
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -164,9 +165,11 @@ def bounded_run(run, command, **kwargs):
 
 
 def failure_kind(exc):
+    diagnostic = exc.stderr or ""
     if (exc.cmd in llvm.pipeline(False)[1:3] and exc.returncode == 1
-            and any(marker in (exc.stderr or "") for marker in
-                    ("program.ll:", "assembly parsed, but does not verify", "Broken module"))):
+            and (re.search(r"program[.]ll:\d+:\d+: error:", diagnostic)
+                 or "assembly parsed, but does not verify" in diagnostic
+                 or "Broken module" in diagnostic)):
         return "invalid IR"
     return "infrastructure failure"
 
