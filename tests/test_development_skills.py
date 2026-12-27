@@ -35,6 +35,20 @@ class DevelopmentSkills(unittest.TestCase):
             subprocess.run([sys.executable, ROOT / "shear_dev.py", task, "--help"],
                            check=True, capture_output=True)
 
+    def test_skill_sections(self):
+        for task in ("coordinate", "verify", "review", "operate"):
+            with self.subTest(task=task):
+                text = (script(task).parents[1] / "SKILL.md").read_text()
+                _, metadata, body = text.split("---", 2)
+                visible, rest = body.strip().split("## Overview", 1)
+                self.assertEqual(visible.strip(), "## Metadata\n\n" + metadata.strip())
+                instructions, usage = rest.split("## When to Apply", 1)
+                overview, steps = instructions.split("\n## ", 1)
+                self.assertTrue(overview.strip() and steps.strip())
+                cases, resources = usage.split("## Resources", 1)
+                self.assertIn("- ", cases)
+                self.assertIn("scripts/run.py", resources)
+
     def test_skill_archives(self):
         with tempfile.TemporaryDirectory() as temp:
             subprocess.run([sys.executable, ROOT / "shear_dev.py", "package", temp],
