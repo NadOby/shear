@@ -15,12 +15,11 @@ the current executable subset. [D3](roadmap.md#decision-d3-hosted-execution-rout
 names LLVM as the first machine-code producer for Linux. The semantic
 graph remains authoritative. A custom MLIR dialect is optional.
 
-[**#184 — Direct LLVM IR parity**](https://github.com/NadOby/shear/issues/184)
-is the proposed next experiment. Compare the same two graph revisions
-against the [C11 reference](experimental/GH-137-NATIVE.md), then stop for
-review. Preserve admission, failure behavior, provenance and standalone
-execution. Generating IR from C with Clang gives a comparison baseline.
-Direct emission must generate the computation without C.
+[#184 merged in PR #186](https://github.com/NadOby/shear/pull/186).
+[Direct LLVM emission](experimental/GH-184-RESULTS.md) matched the frozen
+[C11 reference](experimental/GH-137-NATIVE.md) on two graph revisions.
+[Readable compiler source](experimental/GH-187-SOURCE.md) examines the
+existing projection without changing the execution route.
 
 ## Separate work
 
