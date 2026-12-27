@@ -24,14 +24,14 @@ class DevelopmentSkills(unittest.TestCase):
         for task in ("coordinate", "verify", "review", "operate"):
             name = "shear-" + task
             definition = (SKILLS / name / "SKILL.md").read_text()
-            alias = ROOT / ".claude/skills"
+            alias = ROOT / ".claude"
             self.assertTrue(definition.startswith(f"---\nname: {name}\ndescription: "))
             if alias.is_symlink():
-                self.assertEqual(alias.readlink(), Path("../.agents/skills"))
-                self.assertTrue((alias / name / "SKILL.md").samefile(SKILLS / name / "SKILL.md"))
+                self.assertEqual(alias.readlink(), Path(".agents"))
+                self.assertTrue((alias / "skills" / name / "SKILL.md").samefile(SKILLS / name / "SKILL.md"))
             else:
                 # A non-symlink checkout may materialize the Git link as text.
-                self.assertEqual(alias.read_text(), "../.agents/skills")
+                self.assertEqual(alias.read_text(), ".agents")
             subprocess.run([sys.executable, ROOT / "shear_dev.py", task, "--help"],
                            check=True, capture_output=True)
 
