@@ -21,6 +21,10 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   [GH-205](experimental/GH-205.md) ran the actual upper helper through
   LLVM with borrowed strings. [GH-208](experimental/GH-208-results.md)
   observed linked calls and shared results on the hosted route only.
+  [GH-218](experimental/GH-218.md) exercised the fixed G1 arithmetic call
+  in LLVM and admitted its escaped result after operand release. Its
+  stale-binding refusal and exact retry cover that bounded milestone 1
+  case. Assess the clean-checkout rebuild prerequisites next.
 - [GH-187](experimental/GH-187-SOURCE.md) found that readable compiler
   text loses graph identity on reload. Preserve the canonical graph and
   seed. [GH-190](experimental/GH-190.md) demonstrated bounded build
