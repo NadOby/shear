@@ -8,20 +8,14 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-216 consolidates development guidance against GH-208 at `f1f18b2`.
-The documentation is the complete Plan deliverable. Check #216 and its
-PR for independent review and publication before assuming completion.
-No runtime, golden or language changes. GH-208 Plan `86c4a99` and
-[results](docs/experimental/GH-208-results.md) describe hosted observations.
-Check #208 and PR #215 for closure. The target changed while the compiler
-remained fixed. Native linked calls and lifetime management remain unproved.
-
-**Next, if still open and unclaimed**, use #209 to determine what must
-stay alive when an old call completes after activation. Start with the
-GH-208 trace. Explain why retiring the old version cannot release shared
-chunks still in use. Show a premature-release counterexample and clean
-retry before choosing a native representation. See the roadmap for
-independent work if blocked.
+GH-209 against 784207c. The complete Plan is the
+[lifetime table and replay](docs/experimental/GH-209.md).
+No Execute remains. Check the issue and PR for independent Review and CI.
+Verify the lost old migrate lookup and restored LEN retry with
+`python3 -m experiments.lifetime`. Use GH-208 for held retirement and
+shared chunks. G1 stays fixed. The proposed next dependency is one
+verified LLVM lower_op return with live operands. Native safety remains
+unproved. Resume selection from the active roadmap after closure.
 
 ## First five minutes
 
