@@ -36,7 +36,9 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
-    root = Path(__file__).resolve().parents[4]
+    root = Path.cwd()
+    if not (root / "tests/lanes.py").is_file():
+        parser.error("run from the SHEAR repository root")
     selected = ORDER if args.check == "all" else (args.check,)
     for name in selected:
         command = [sys.executable, *CHECKS[name]]
