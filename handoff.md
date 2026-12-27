@@ -1,7 +1,10 @@
 # SHEAR handoff
-GH-208 Plan 08a0444 owns experiments/linked.py and docs/experimental/GH-208.md.
-The bypass means bypassing arithmetic. Source _lower_op_body always calls upper.
-
+GH-208 from a628211. Frozen Plan 86c4a99 owns experiments/linked.py and
+docs/experimental/GH-208.md (08a0444 clarified before Execute because
+lower_op always calls upper). Execute added only experimental observers
+and reporting. Review the real resolver rejection, edge counts, oracle
+isolation, held target and release with python3 -m experiments.linked.
+See docs/experimental/GH-208-results.md for limits. No production edits.
 
 Start with the [active roadmap](docs/roadmap_active.md) and verify the
 live issue, checkout and CI. The [development workflow](docs/roadmap.md#workflow)
