@@ -52,3 +52,10 @@ Stop at closure. No extension of the subset or permanent interface.
 ## GH-203
 
 Frozen Plan 7f00281 owns docs/experimental/GH-203.md and experiments/compiler_gap.py. Complete measurement and proposal, no Execute work remains. Review both refusals, recovery, seed and recommendation against #203.
+
+## GH-205
+
+Complete Plan b048fb5 against bb1f8f9 owns docs/experimental/GH-205.md
+and experiments/upper{,_native}.py. No Execute work remains. Review
+intact graph admission, pre-emission refusal and recovery, SHEAR lowering
+and verified parity with distinct buffers. Stop after #205.

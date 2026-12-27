@@ -5,6 +5,7 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-205 [executed the compiler upper helper natively](docs/experimental/GH-205.md) against hosted results.
 - GH-203 [measured compiler graph and seed barriers](docs/experimental/GH-203.md) for both offline LLVM routes.
 - GH-202. Native work follows the [owner-approved language principles](docs/language_principles.md).
 
