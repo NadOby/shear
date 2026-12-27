@@ -1,6 +1,8 @@
 # SHEAR
 
 **Continuing development?** Start with the [session handoff](handoff.md).
+Portable [development skills](docs/development_skills.md) also work from a terminal.
+
 
 **Semantic Hypergraphs Evolving Algebraic Relations**
 (recursively, SHEAR Hypergraphs Evolve Algebraic Relations)

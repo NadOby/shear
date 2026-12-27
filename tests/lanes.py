@@ -109,6 +109,7 @@ LANES: dict[str, tuple[str, ...]] = {
         "test_content_baseline",
         "test_corpus",
         "test_docs",
+        "test_development_skills",
         "test_endpoint_arity",
         "test_golden",
         # Reject broken G0 bookkeeping before expensive hosted tests.
