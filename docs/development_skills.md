@@ -18,7 +18,7 @@ Git history. Never copy credentials or assume prior approvals carry over.
 | Environment | Entry |
 | --- | --- |
 | [Codex](https://developers.openai.com/codex/skills/) | Use the project skills in `.agents/skills` in a trusted checkout. |
-| [Claude Code](https://code.claude.com/docs/en/skills) | Run `/shear-coordinate`. The relative link `.claude/skills` points to `../.agents/skills`. |
+| [Claude Code](https://code.claude.com/docs/en/skills) | Run `/shear-coordinate`. The relative link `.claude` points to `.agents`. |
 | [Antigravity](https://antigravity.google/docs/skills/) | Open the repository as the workspace and request `shear-coordinate` from `.agents/skills`. |
 | [OpenCode](https://opencode.ai/docs/skills/) | Load the project skill from its compatible skills directories. If both entries appear they lead to the same instructions. |
 | Other harnesses or shell | Open the corresponding SKILL.md below and use the same commands. No skill loader is required. |
@@ -108,7 +108,9 @@ A different unattended host needs its own scheduler and adapter.
 ## Maintenance
 
 Keep instructions and helpers together under `.agents/skills`. Claude
-shares just that directory. If symlinks are disabled or an extractor
+shares the entire `.agents` directory through `.claude`. Changes through either
+path affect the same files, including future settings. Keep secrets outside
+the tree. If symlinks are disabled or an extractor
 writes a text file, use the canonical directory or terminal commands.
 For an independent Claude upload, run
 `python3 shear_dev.py package .shear-dev/packages`. This replaces the

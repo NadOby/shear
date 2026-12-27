@@ -9,6 +9,7 @@ semantic decisions and milestones rather than individual commits.
 
 - GH-209. [Map compiler result lifetimes](docs/experimental/GH-209.md) and replay premature release and admission recovery.
 - GH-216. Consolidate the [session handoff](handoff.md) and [integration milestones](docs/roadmap_active.md).
+- GH-225. Link `.claude` to `.agents` and give every skill visible metadata, an overview, task instructions, usage guidance and resources.
 - GH-222. Share one skills directory and export individual Claude skill packages.
 - GH-220. Package [portable development skills](docs/development_skills.md) and a terminal entry point.
 - GH-208 [traced linked compiler returns across target activation](docs/experimental/GH-208-results.md).

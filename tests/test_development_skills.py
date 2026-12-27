@@ -24,16 +24,30 @@ class DevelopmentSkills(unittest.TestCase):
         for task in ("coordinate", "verify", "review", "operate"):
             name = "shear-" + task
             definition = (SKILLS / name / "SKILL.md").read_text()
-            alias = ROOT / ".claude/skills"
+            alias = ROOT / ".claude"
             self.assertTrue(definition.startswith(f"---\nname: {name}\ndescription: "))
             if alias.is_symlink():
-                self.assertEqual(alias.readlink(), Path("../.agents/skills"))
-                self.assertTrue((alias / name / "SKILL.md").samefile(SKILLS / name / "SKILL.md"))
+                self.assertEqual(alias.readlink(), Path(".agents"))
+                self.assertTrue((alias / "skills" / name / "SKILL.md").samefile(SKILLS / name / "SKILL.md"))
             else:
                 # A non-symlink checkout may materialize the Git link as text.
-                self.assertEqual(alias.read_text(), "../.agents/skills")
+                self.assertEqual(alias.read_text(), ".agents")
             subprocess.run([sys.executable, ROOT / "shear_dev.py", task, "--help"],
                            check=True, capture_output=True)
+
+    def test_skill_sections(self):
+        for task in ("coordinate", "verify", "review", "operate"):
+            with self.subTest(task=task):
+                text = (script(task).parents[1] / "SKILL.md").read_text()
+                _, metadata, body = text.split("---", 2)
+                visible, rest = body.strip().split("## Overview", 1)
+                self.assertEqual(visible.strip(), "## Metadata\n\n" + metadata.strip())
+                instructions, usage = rest.split("## When to Apply", 1)
+                overview, steps = instructions.split("\n## ", 1)
+                self.assertTrue(overview.strip() and steps.strip())
+                cases, resources = usage.split("## Resources", 1)
+                self.assertIn("- ", cases)
+                self.assertIn("scripts/run.py", resources)
 
     def test_skill_archives(self):
         with tempfile.TemporaryDirectory() as temp:
