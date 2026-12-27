@@ -49,6 +49,10 @@ semantic decisions and milestones rather than individual commits.
   for two fixed graph revisions to standalone native programs via C11.
   See [reproduction and limits](docs/experimental/GH-137-NATIVE.md).
 
+### Research notes
+
+- GH-196. Document [Zig precedents](docs/zig_precedents.md) for build planning, foreign declarations and evidence about library behavior.
+
 ## 2026-09
 
 ### Semantic identity model
