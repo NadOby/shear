@@ -45,8 +45,9 @@ class ProducerLanguageFailure(ProducerFailure):
 class SemanticMismatch(ValueError):
     """The test oracle found a semantic difference before admission."""
 
-    def __init__(self, differences):
-        super().__init__(f"native result differs from hosted oracle: {differences}")
+    def __init__(self, differences, *, descriptor=None):
+        target = "" if descriptor is None else f" for {descriptor}"
+        super().__init__(f"native result differs from hosted oracle{target}: {differences}")
         self.differences = differences
 
 
@@ -98,10 +99,17 @@ def build(root, ir):
 def encode_descriptor(descriptor):
     operands, identity = descriptor.value
     op, *children = operands
-    if (op, len(children)) not in (("add", 2), ("if", 3), ("eq", 2)):
+    if op == "arg" and len(children) == 1 and type(children[0]) is str:
+        fields = operands
+    elif (op, len(children)) in (("add", 2), ("if", 3), ("eq", 2)):
+        fields = (op, *(item.value for item in children))
+    else:
         raise AdmissionRejected("unsupported native descriptor operands")
-    fields = (op, *(item.value for item in children), *(item.value for item in identity))
-    encoded = tuple(field.encode("ascii") for field in fields)
+    try:
+        encoded = tuple(field.encode("ascii") for field in
+                        (*fields, *(item.value for item in identity)))
+    except UnicodeEncodeError as error:
+        raise AdmissionRejected("descriptor outside native transport bounds") from error
     if any(not field or len(field) >= WIDTH or b"\0" in field for field in encoded):
         raise AdmissionRejected("descriptor outside native transport bounds")
     operand_count = len(operands)

@@ -59,6 +59,13 @@ class EqualityEvidence:
     reuse_chunk: tuple
 
 
+@dataclass(frozen=True)
+class ArgumentEvidence(EqualityEvidence):
+    reuse_openings: tuple
+    next_ordinal: int
+    next_operands: tuple
+
+
 def hosted_compile(chain, compiler, descriptor):
     records = []
     run = machine.run
@@ -103,7 +110,7 @@ def verify_binding(compiler):
         ) from error
 
 
-def replay(*, report=False, equality=False):
+def replay(*, report=False, equality=False, argument=False):
     if not __debug__:
         raise RuntimeError("Run acceptance with assertions enabled")
     session, control = a3.fresh(), a3.fresh()
@@ -123,11 +130,12 @@ def replay(*, report=False, equality=False):
     traversal = tuple(describe(chain.state, node.entity, node.owner)
                       for node in chain.manifest.code_nodes)
     first = traversal[0]
-    focus = traversal[1] if equality else first
-    supported = (first, focus) if equality else (first,)
+    focus_index = 2 if argument else int(equality)
+    focus = traversal[focus_index]
+    required = traversal[:focus_index + 1]
     reuse = next(item for item in traversal
                  if item.kind == focus.kind and item.value[0] != focus.value[0]
-                 and (not equality or item.value[1][1] == EntityID("lower_op/0.62")))
+                 and (argument or not equality or item.value[1][1] == EntityID("lower_op/0.62")))
     counts = Counter(item.kind for item in traversal)
     for name, params in (("compile_node", ("d",)), ("lower_op", ("e", "mode")),
                          ("upper", ("op",))):
@@ -181,14 +189,19 @@ def replay(*, report=False, equality=False):
         return invocation
 
     def compare(requested, invocation, expected, ordered, translated):
+        kind = requested.kind
         change = entry.differences(expected, invocation.chunk)
         if change:
-            raise entry.SemanticMismatch(change)
-        kind = requested.kind
+            target = None
+            if kind == "arg":
+                _, entity, version, owner, _ = descriptor_identity(requested)
+                target = f"{entity}, owner {owner}, version {version}, kind {kind}"
+            raise entry.SemanticMismatch(change, descriptor=target)
+        children = () if kind == "arg" else requested.value[0][1:]
         assert invocation.events == (
             ("compile_node", None, 0), ("lower_op", kind, 1),
             ("op", kind, 0), ("upper", kind, 0),
-            *(("child", child.value, 1) for child in requested.value[0][1:]),
+            *(("child", child.value, 1) for child in children),
         )
         native_reads, helper_openings = split(ordered)
         assert translated == native_reads and invocation.bindings == helper_openings
@@ -233,28 +246,44 @@ def replay(*, report=False, equality=False):
             supplies.clear()
             with ExitStack() as stack:
                 a3.retain(stack, (compiler,))
-                ir = translate(read, kind=requested.kind, swap=swap, equality=equality)
+                ir = translate(read, kind=requested.kind, swap=swap,
+                               equality=equality or argument, argument=argument)
             return ir, tuple(supplies)
 
-        native = {}
-        for requested in supported:
-            clean_ir, reads = translation(requested)
-            path = root / requested.kind
-            function, identity = entry.build(path, clean_ir)
-            chunk, ordered = hosted_compile(hosted, oracle_compiler, requested)
+        native, oracles = {}, {}
+
+        def prepare(requested):
+            if requested.kind not in native:
+                ir, reads = translation(requested)
+                function, identity = entry.build(root / requested.kind, ir)
+                native[requested.kind] = function, identity, reads
+            producer, identity, reads = native[requested.kind]
+            key = descriptor_identity(requested)
+            if key not in oracles:
+                oracles[key] = hosted_compile(hosted, oracle_compiler, requested)
+            chunk, ordered = oracles[key]
             assert split(ordered)[0] == reads
-            native[requested.kind] = function, identity, chunk, ordered, reads
-        intact, intact_id, oracle, openings, translated = native[focus.kind]
+            return producer, identity, chunk, ordered, reads
+
+        for requested in required:
+            prepare(requested)
+        intact, intact_id, oracle, openings, translated = prepare(focus)
         mutant_ir, mutant_reads = translation(focus, swap=True)
-        assert mutant_reads == translated and mutant_ir != clean_ir
+        assert mutant_reads == translated
         mutant, mutant_id = entry.build(root / "mutant", mutant_ir)
         assert intact_id != mutant_id
         reuse_chunk, reuse_openings = hosted_compile(hosted, oracle_compiler, reuse)
         assert_clean(before)
         compare(reuse, launch(intact, intact_id, reuse), reuse_chunk, reuse_openings, translated)
         assert_clean(before)
-        expected = records[EntityID("lower_op/0.58" if equality else "lower_op/0.75")]
-        replacement = records[EntityID("lower_op/0.51" if equality else "lower_op/0.68")]
+        stale_node, replacement_node = (
+            ("lower_op/0.36", "lower_op/0.35") if argument else
+            ("lower_op/0.58", "lower_op/0.51") if equality else
+            ("lower_op/0.75", "lower_op/0.68")
+        )
+        expected, replacement = (records[EntityID(node)] for node in
+                                 (stale_node, replacement_node))
+        assert entry.binding_record(expected) in translated
         key = expected.entity, expected.version
         next_descriptors, invocations, admitted, staging_refs = [], [], [], []
         artifact_factory, admit = chain._artifact, ArtifactSet.admit
@@ -269,15 +298,16 @@ def replay(*, report=False, equality=False):
             def compile_entry(requested, generation):
                 assert generation == session._bound().compiler_generation == 1
                 index = len(admitted) - start[3]
-                if index == len(supported):
-                    try:
-                        translate(read, kind=requested.kind, equality=equality)
-                    except UnsupportedShape as error:
-                        next_descriptors.append((requested, str(error)))
-                        raise RebuildBoundary from error
-                    raise AssertionError("next descriptor unexpectedly has native coverage")
-                assert requested == supported[index]
-                producer, executable, chunk, ordered, reads = native[requested.kind]
+                assert requested == traversal[index]
+                try:
+                    if not argument and index == len(required):
+                        translation(requested)
+                        raise AssertionError("next descriptor unexpectedly has native coverage")
+                    producer, executable, chunk, ordered, reads = prepare(requested)
+                except UnsupportedShape as error:
+                    assert index >= len(required)
+                    next_descriptors.append((index, requested, str(error)))
+                    raise RebuildBoundary from error
                 if requested == focus:
                     producer, executable = function, identity
                     if outcome is entry.StaleBinding:
@@ -305,7 +335,7 @@ def replay(*, report=False, equality=False):
                 assert artifact.chunk is chunk and artifact.generation == 2
                 assert artifact.produced_by == 1 and artifact.domain == compiler.domain
                 assert artifact.state_id == chain.state.id
-                requested = supported[len(admitted) - start[3]]
+                requested = traversal[len(admitted) - start[3]]
                 assert (artifact.entity, artifact.version, artifact.owner) == requested.value[1][1:]
                 admit(staging, artifact)
                 key = artifact.entity, artifact.version
@@ -323,14 +353,16 @@ def replay(*, report=False, equality=False):
                 try:
                     chain.rebuild_through(2)
                 except outcome as error:
+                    if argument and outcome is entry.SemanticMismatch:
+                        assert focus.value[1][1].value in str(error)
+                        assert decoded[-1] == (("ARG", "arg"), ("END",))
                     result = (str(error) if outcome is entry.StaleBinding else
                               getattr(error, "differences", None))
                 else:
                     raise AssertionError(f"rebuild did not reach {outcome.__name__}")
             assert_clean(current)
-            prefix = len(supported) - 1
-            launched = prefix + int(outcome is not entry.StaleBinding)
-            accepted = prefix + int(outcome is RebuildBoundary)
+            accepted = next_descriptors[-1][0] if outcome is RebuildBoundary else focus_index
+            launched = accepted + int(outcome is entry.SemanticMismatch)
             end = len(launches), len(transports), len(decoded), len(admitted)
             assert tuple(b - a for a, b in zip(start, end, strict=True)) == (
                 launched, launched, launched, accepted)
@@ -350,19 +382,22 @@ def replay(*, report=False, equality=False):
 
         _, first_events = build_attempt(intact, intact_id, RebuildBoundary)
         first_admissions = tuple(admitted)
-        first_invocations = tuple(invocations[-len(supported):])
+        first_invocations = tuple(invocations)
+        prefix_size = len(first_admissions)
+        assert prefix_size >= len(required)
         changes, _ = build_attempt(mutant, mutant_id, entry.SemanticMismatch)
         stale, _ = build_attempt(intact, intact_id, entry.StaleBinding)
         assert_clean(before)
         _, retry_events = build_attempt(intact, intact_id, RebuildBoundary)
-        restored = tuple(admitted[-len(supported):])
+        restored = tuple(admitted[-prefix_size:])
         assert first_events == retry_events
-        assert first_invocations == tuple(invocations[-len(supported):])
-        prefix_ids = [native[item.kind][1] for item in supported[:-1]]
-        assert launches == [intact_id, *prefix_ids, intact_id, *prefix_ids, mutant_id,
-                            *prefix_ids, *prefix_ids, intact_id]
-        next_descriptor, refusal = next_descriptors[0]
-        assert next_descriptors == [(next_descriptor, refusal)] * 2
+        assert first_invocations == tuple(invocations[-prefix_size:])
+        staged_ids = [native[item.kind][1] for item in traversal[:prefix_size]]
+        before_focus = staged_ids[:focus_index]
+        assert launches == [intact_id, *staged_ids, *before_focus, mutant_id,
+                            *before_focus, *staged_ids]
+        ordinal, next_descriptor, refusal = next_descriptors[0]
+        assert next_descriptors == [(ordinal, next_descriptor, refusal)] * 2
         next_chunk, next_openings = hosted_compile(hosted, oracle_compiler, next_descriptor)
         assert_clean(before)
         _, helper_openings = split(openings)
@@ -375,6 +410,10 @@ def replay(*, report=False, equality=False):
             print("retained replay reuse", descriptor_identity(reuse), reuse_chunk)
             print("reuse hosted openings", reuse_openings)
             print("stale refusal", stale, "mutant", changes)
+            if argument:
+                print("boundary ordinal (zero-based)", ordinal, "phase checked LLVM translation")
+                print("boundary operands", next_descriptor.value[0])
+                print("admitted kind counts", dict(Counter(item.kind for item in traversal[:ordinal])))
             print("next descriptor", descriptor_identity(next_descriptor), next_chunk, refusal)
             print("next descriptor hosted openings", next_openings)
 
@@ -383,6 +422,14 @@ def replay(*, report=False, equality=False):
     boundary = next_entity, next_version, next_kind
     coverage = len(traversal), counts["if"], counts["eq"]
     opening_counts = len(openings), len(translated), len(helper_openings)
+    if argument:
+        return ArgumentEvidence(
+            descriptor_identity(focus), oracle, first_admissions, restored, changes, stale,
+            (expected.version.value, expected.artifact_id, replacement.artifact_id),
+            descriptor_identity(next_descriptor), next_chunk, next_openings, refusal,
+            (*coverage, counts["arg"]), opening_counts, openings, descriptor_identity(reuse),
+            reuse_chunk, reuse_openings, ordinal, next_descriptor.value[0],
+        )
     if equality:
         return EqualityEvidence(
             descriptor_identity(focus), oracle, first_admissions, restored, changes, stale,

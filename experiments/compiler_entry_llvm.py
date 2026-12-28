@@ -1,4 +1,4 @@
-"""Checked LLVM translation of admitted arithmetic, conditional and equality paths."""
+"""Checked LLVM translation of admitted arithmetic, conditional, equality and argument paths."""
 from . import a3
 
 WIDTH = 80
@@ -14,12 +14,14 @@ def require(condition):
         raise UnsupportedShape("unsupported admitted compiler path")
 
 
-def translate(read, *, kind="add", swap=False, equality=False):
+def translate(read, *, kind="add", swap=False, equality=False, argument=False):
     """Translate only the checked descriptor, linked call and local bindings."""
-    if kind not in ("add", "if") and not (equality and kind == "eq"):
+    if kind not in ("add", "if") and not (
+        (equality and kind == "eq") or (argument and kind == "arg")
+    ):
         raise UnsupportedShape(f"no admitted LLVM translation for {kind}")
     conditional = kind == "if"
-    unmatched_upper = kind in ("if", "eq")
+    unmatched_upper = kind in ("if", "eq", "arg")
 
     def root(name):
         return f"{name}/0.0"
@@ -79,7 +81,8 @@ def translate(read, *, kind="add", swap=False, equality=False):
             _, unmatched = branch(unmatched, "op", op_name)
         require(chunk(unmatched) == (("LIT", None),))
         dispatch, _ = branch(continuation, "up", None)
-        dispatch_tests = ("lit", "arg", "eq", "if") if conditional else ("lit", "arg", "eq")
+        dispatch_tests = ("lit", "arg", "eq", "if")
+        dispatch_tests = dispatch_tests[:dispatch_tests.index(kind) + 1]
         for op_name in dispatch_tests:
             selected, dispatch = branch(dispatch, "op", op_name)
     else:
@@ -92,6 +95,7 @@ def translate(read, *, kind="add", swap=False, equality=False):
                 raise UnsupportedShape("unsupported upper result")
 
     child_indexes = []
+    operand_indexes = []
 
     def result(node):
         code = chunk(node)
@@ -109,6 +113,11 @@ def translate(read, *, kind="add", swap=False, equality=False):
             case (("EVAL", first), ("TUPLE", "concat"), ("EVAL", last),
                   ("TUPLE", "concat"), ("CONCAT",)):
                 return result(first) + result(last)
+            case (*_, ("ITEM",)) if kind == "arg":
+                index = project(code, "e")
+                require(index == 1)
+                operand_indexes.append(index)
+                return "operand", 0 if swap else index
             case (*_, ("CALL", "child", 2)):
                 child, child_mode = linked(code, "child", 2)
                 index = project(chunk(child), "e")
@@ -121,8 +130,12 @@ def translate(read, *, kind="add", swap=False, equality=False):
         raise UnsupportedShape(f"unsupported return expression at {node}")
 
     rows = result(selected)
-    require(child_indexes == ([1, 2, 3] if conditional else [1, 2]))
-    shape = {"if": (2, 3, 1), "eq": (2, 2, 1, 1), "add": (2, 2, 2, 2, 1, 1)}[kind]
+    expected_children = {"if": [1, 2, 3], "eq": [1, 2], "add": [1, 2], "arg": []}
+    require(child_indexes == expected_children[kind])
+    require(operand_indexes == ([1] if kind == "arg" else []))
+    shapes = {"if": (2, 3, 1), "eq": (2, 2, 1, 1), "add": (2, 2, 2, 2, 1, 1),
+              "arg": (2, 1)}
+    shape = shapes[kind]
     require(tuple(map(len, rows)) == shape)
 
     constants = []
@@ -156,6 +169,9 @@ def translate(read, *, kind="add", swap=False, equality=False):
                 source = literal(value)
             case "local":
                 source = f"%{value}"
+            case "operand":
+                source = f"%operand{offset}"
+                code.append(f"  {source} = getelementptr %Operands, ptr %e, i32 0, i32 {value}")
             case "child":
                 tag = ord("E")
                 name = f"child{offset}"
