@@ -48,7 +48,9 @@ the observation that would change it and which milestone it unlocks.
    a growing unchanged corpus. Include exact integers beyond machine
    width, stack and memory limits, failure cleanup and retry. Use the
    [GH-210 worked contracts](experimental/GH-210.md) for the A3 comparison
-   and the distinction between caller requirements and evidence. Reject
+   and the distinction between caller requirements and evidence. Use the
+   [GH-211 failure comparison](experimental/GH-211.md) for cleanup, retry
+   and the limits of host-effect evidence. Reject
    unsupported inputs explicitly. Never extrapolate from a bounded subset.
 3. **Compile the compiler.** Close the actual seed dependency gaps.
    Rebuild successive generations and compare artifacts and independent

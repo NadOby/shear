@@ -8,12 +8,11 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-210 against cd70967 supplies [worked type contracts](docs/experimental/GH-210.md)
-with replays for exact addition and an even-result caller obligation across
-a body edit. Check #210 and its PR for exact-head review, CI and closure.
-After closure, reassess the clean-checkout rebuild witness and its
-applicable failure obligations against Milestone 2. GH-218 supplies
-fixed-G1 lowering evidence for that path.
+GH-211 against e87ba97 supplies the [failure and effect baseline](docs/experimental/GH-211.md)
+for Milestone 2. Check #211 and its PR for exact-head review, CI and
+closure. Reassess the clean-checkout rebuild using this comparison,
+GH-210's worked type contracts and GH-218's fixed-G1 evidence. The
+host converter policy remains a separate decision under #57.
 
 ## First five minutes
 
