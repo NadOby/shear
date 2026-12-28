@@ -72,3 +72,21 @@ class GateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class DispatchSafety(unittest.TestCase):
+    def test_completion_must_match_exactly(self):
+        import scheduler
+        with unittest.mock.patch.object(scheduler, "hold", side_effect=scheduler.TickFinished) as hold:
+            with self.assertRaises(scheduler.TickFinished):
+                scheduler.prepare(None, False, "Development hold: Reassess changed or missing decision in Batch complete.md")
+            hold.assert_called_once()
+
+    def test_explicit_tick_only(self):
+        import subprocess, sys
+        from pathlib import Path
+        import tempfile, shutil
+        with tempfile.TemporaryDirectory() as td:
+            for name in ("observe", "paths.py"):
+                shutil.copy(Path(__file__).with_name(name), td)
+            result = subprocess.run([sys.executable, Path(td)/"observe", "--t"],capture_output=True)
+            self.assertEqual(result.returncode, 2)

@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from paths import CODE, DATA, ROOT
 
 
+COMPLETE = "Development hold: Batch complete. No automatic follow-ups."
 BERLIN = ZoneInfo("Europe/Berlin")
 PAUSED = DATA / "paused"
 RETRY = DATA / "retry-after"
@@ -215,7 +216,7 @@ def finish(mode, scope, report):
         flow("ready", "Recheck scope")
         if following == scope:
             incomplete(issue, report)
-    elif "Batch complete." in following:
+    elif following == COMPLETE:
         HELPER.write_text("")
         flow("complete", "Select next ticket")
         note("Ticket completed. Automatic selection next tick.")
@@ -232,7 +233,7 @@ def prepare(base, ok, scope):
         extra = HELPER.read_text().rstrip("\n") if nonempty(HELPER) else ""
         task = (CODE / "task.txt").read_text().rstrip("\n")
         return "work", f"{task}\n{extra}\n\nScheduled scope\n{scope}"
-    if "Batch complete." not in scope:
+    if scope != COMPLETE:
         if "returned non-zero" in scope or "timed out" in scope:
             retry("Ticket lookup failed. Check GitHub.")
         hold(f"Decision needed on scope or checkout. {scope}")

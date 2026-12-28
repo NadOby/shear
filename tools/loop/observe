@@ -8,7 +8,7 @@ from paths import ROOT, DATA
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     modes = parser.add_mutually_exclusive_group()
     for flag, text in [
         ("brief", "Print scheduler status"),
