@@ -10,18 +10,21 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 GH-238 resumes milestone 2 from
 `012f91f0d51cec32e3e28bca920dbcf8eff1535c`. GH-235 merged in PR #237.
-The Plan commit is the commit adding
+The Plan revision is the latest commit changing
 [GH-238.md](docs/experimental/GH-238.md) and
 [corpus_native_acceptance.py](tests/corpus_native_acceptance.py).
 Resolve its full SHA with
-`git log -1 --diff-filter=A --format=%H -- docs/experimental/GH-238.md`.
+`git log -1 --format=%H -- docs/experimental/GH-238.md tests/corpus_native_acceptance.py`.
 Both files are Plan-owned. Existing GH-235 acceptance remains frozen.
 
 The bounded change is shared admitted lowering across A3 and all three
 tracked `max_of_two` cases. The design witness established hosted feasibility
 and identified guarded integer comparison as the shared operation.
-Independent Plan review is next, then implementation and replay. Native
-parity, refusal and recovery, integration and hosted CI remain pending.
+The first Plan review requested stronger checks for actual emitter execution,
+exact artifact substitution and recovery on the original sessions with the
+original input. The revised Plan addresses those findings and awaits
+independent review before implementation and replay. Native parity, refusal
+and recovery, integration and hosted CI remain pending.
 
 ## First five minutes
 
