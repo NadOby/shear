@@ -46,7 +46,9 @@ the observation that would change it and which milestone it unlocks.
    identity or obtain a reviewed migration. Track source, dependencies,
    toolchain, seed and remaining host work. Compile, execute and compare
    a growing unchanged corpus. Include exact integers beyond machine
-   width, stack and memory limits, failure cleanup and retry. Reject
+   width, stack and memory limits, failure cleanup and retry. Use the
+   [GH-210 worked contracts](experimental/GH-210.md) for the A3 comparison
+   and the distinction between caller requirements and evidence. Reject
    unsupported inputs explicitly. Never extrapolate from a bounded subset.
 3. **Compile the compiler.** Close the actual seed dependency gaps.
    Rebuild successive generations and compare artifacts and independent

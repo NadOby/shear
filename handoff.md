@@ -8,14 +8,12 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-218 against 3b46d62. The [native return replay](docs/experimental/GH-218.md)
-checks one admitted linked arithmetic result, owning-version child opens
-and stale-binding recovery at fixed G1. Run
-`python3 -m experiments.lower_return` with the LLVM tools on PATH.
-GH-208 and GH-209 retain hosted switch and retirement evidence.
-Check #218 and its PR for final review, CI and closure. The next
-dependency to assess after closure is the clean-checkout rebuild
-milestone in the active roadmap.
+GH-210 against cd70967 supplies [worked type contracts](docs/experimental/GH-210.md)
+with replays for exact addition and an even-result caller obligation across
+a body edit. Check #210 and its PR for exact-head review, CI and closure.
+After closure, reassess the clean-checkout rebuild witness and its
+applicable failure obligations against Milestone 2. GH-218 supplies
+fixed-G1 lowering evidence for that path.
 
 ## First five minutes
 
