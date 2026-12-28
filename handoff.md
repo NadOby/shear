@@ -8,15 +8,20 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-235 extends the GH-234 clean-checkout replay from
-`a4b7e48c25f8b2c98c19765d8abd83bbe7c1f6b8`.
-The [frozen Plan](docs/experimental/GH-235.md) at
-`6e64c0bd602e3ed37d416e845a284cf500f68c9a` and
-`tests/a3_native_acceptance.py` remain unchanged. The Plan passed independent
-review. The [implementation replay](docs/experimental/GH-235-results.md)
-covers the admitted LLVM run, wrapping mutation and binding recovery.
-Independent implementation review and hosted CI remain pending. Corpus
-parity is the next dependency after closure.
+GH-238 advances milestone 2 from
+`012f91f0d51cec32e3e28bca920dbcf8eff1535c`. GH-235 merged in PR #237.
+The accepted Plan is `b3a03cf38851d257a836443e52b72c1289addc89`.
+[GH-238.md](docs/experimental/GH-238.md) and
+[corpus_native_acceptance.py](tests/corpus_native_acceptance.py) are frozen.
+
+[The replay](docs/experimental/GH-238-results.md) extends admitted comparison
+lowering across A3 and the three unchanged `max_of_two` cases. It observes
+both branch destinations, detects the comparison mutants, and recovers
+the same input on the original executable and sessions after capacity and
+binding refusals. The proposed next prerequisite is the actual linked
+`compile_node` entry with its descriptor and `lower_op` local binding.
+The implementation requires independent review and CI before publication.
+Reconcile review evidence with the actual HEAD on resume.
 
 ## First five minutes
 

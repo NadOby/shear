@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-238. [Replay A3 and the unchanged max_of_two corpus slice through shared admitted LLVM lowering](docs/experimental/GH-238-results.md), with comparison mutants, capacity and binding refusals, and exact retries.
 - GH-235. [Replay admitted A3 in LLVM with exact structured results](docs/experimental/GH-235-results.md) and exercise wrapping detection and binding recovery.
 
 - GH-234. [Locate the A3 native rebuild boundary](docs/experimental/GH-234.md) and record the lowering and exact result transport prerequisite.

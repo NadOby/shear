@@ -81,7 +81,7 @@ def integer_store(offset, value):
             f"  store i128 {value}, ptr %p{offset + 1}, align 1")
 
 
-def emitters():
+def emitter_specs():
     """Frozen per-node instruction patterns and corresponding LLVM fragments.
 
     The SHEAR functions select fragments by exact instruction sequence,
@@ -118,6 +118,11 @@ def emitters():
     }
     for index, literal in ((7, 2**63 - 1), (8, 1), (11, 2**63 - 1), (12, 1), (13, 0)):
         specs[index] = ((("LIT", literal),), f"  %v{index} = add i128 0, {literal}")
+    return specs, size
+
+
+def emitters():
+    specs, size = emitter_specs()
     functions = {}
     for index, (chunk, fragment) in specs.items():
         functions[emitter_id(index)] = Function(("chunk",), (
@@ -150,7 +155,7 @@ class Inventory:
     admission: ArtifactSet
     records: tuple[tuple[tuple, Artifact], ...]
     domain: str
-    producer: int
+    producer: int | None
     generation: int | None
     resolve: Callable[[EntityID, EntityID], tuple]
 
@@ -183,14 +188,15 @@ class Inventory:
             artifact.verify()
 
 
-def inventory(session, compiler=False):
+def inventory(session, compiler=False, *, compiler_generation=1):
     if compiler:
         chain = session._chain
         runtime = chain._runtime
         version = runtime.active
-        current = lambda: chain._sets.get(1)
+        current = lambda: chain._sets.get(compiler_generation)
         resolve = lambda entity, owner: current().resolver()(version.state, entity, owner)
-        domain, producer, generation = COMPILER, 0, 1
+        generation = compiler_generation
+        domain, producer = COMPILER, generation - 1 if generation else None
     else:
         bound = session._bound()
         runtime = session.target_runtime
