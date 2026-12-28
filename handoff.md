@@ -8,18 +8,11 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-57 documents the [host converter effect boundary](docs/activation_model.md#4-mutable-cell-content)
-for Milestone 2. Run the maintained GH-211 replay from the repository root:
-
-```sh
-python3 -m unittest tests.test_activation.ActivationAtomicityTests.test_converter_failure_leaves_the_runtime_unchanged
-```
-
-Check #57 for independent review, required CI and closure. After closure,
-reassess the next integrated clean-checkout rebuild gap and #212 using
-[GH-211](docs/experimental/GH-211.md), [GH-210](docs/experimental/GH-210.md)
-and [GH-218](docs/experimental/GH-218.md). Account for host effects as a
-separate obligation from target activation state.
+GH-234 tests the Milestone 2 clean-checkout rebuild at base `b5a445e`.
+Use the [A3 boundary replay](docs/experimental/GH-234.md) for the refusal,
+same-input hosted recovery and supported LLVM controls. The next
+dependency is SHEAR-authored lowering and lossless exact A3 result
+transport. Check #234 for exact-head independent review, CI and closure.
 
 ## First five minutes
 

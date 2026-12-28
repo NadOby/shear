@@ -4,6 +4,8 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-234. [Locate the A3 native rebuild boundary](docs/experimental/GH-234.md) and record the lowering and exact result transport prerequisite.
+
 - GH-57. Document the [host converter effect boundary](docs/activation_model.md#4-mutable-cell-content) and cover activation failure and retry across two runtimes.
 
 - GH-211. [Compare failure, effects and exhausted evidence](docs/experimental/GH-211.md) for the clean-checkout rebuild, including the host converter boundary.
