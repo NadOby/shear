@@ -63,6 +63,29 @@ Start a fresh session with this request, replacing the issue when known.
    progress, next check time and limitations. Reassess the next milestone
    after closure when continuous development is authorized.
 
+## Model selection
+
+The [tracked policy](../.agents/skills/shear-operate/roles.json) assigns
+roles to capability tiers. Run `python3 shear_dev.py operate roles` to
+inspect it. Use economy for bounded implementation, coding for selection,
+complex implementation and publication, and reasoning for design and
+independent review. Poll CI with scripts. Record the reason when choosing
+complex over routine. No tier grants permissions.
+
+Create the ignored file `.shear-dev/models.json` in each working checkout,
+replacing these examples with IDs available on that host.
+
+```json
+{"economy":"SMALL_MODEL","coding":"CODING_MODEL","reasoning":"STRONG_MODEL"}
+```
+
+Check the effective mapping with `python3 shear_dev.py operate roles --resolve`.
+This checks configuration only. Validate availability through your host.
+When moving machines, keep the policy and replace the bindings. A step
+uses its local tier unless an explicit `--model` overrides it. Missing or
+blank bindings fail before launch. The event records tier, binding source,
+requested model and reported model. Keep unknown evidence visible.
+
 ## Optional automation boundary
 
 Interactive use needs no adapter. For headless operation the host supplies

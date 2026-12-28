@@ -105,10 +105,11 @@ program-global name resolution are specified for the current single-root
 program model. Cell declaration edits and explicit modules remain deferred
 ([`syntax.md`](docs/syntax.md), [`name_resolution.md`](docs/name_resolution.md)).
 
-**Native execution is experimental.** The [offline experiment](docs/experimental/GH-137-NATIVE.md)
-builds standalone executables for two revisions of a fixed two-function
-graph through C11. See the [active roadmap](docs/roadmap_active.md#native-execution)
-for the proposed LLVM comparison.
+**Native execution is experimental.** LLVM is the first machine-code
+producer for Linux. [GH-184](docs/experimental/GH-184-RESULTS.md) matched
+the frozen C11 reference. [GH-218](docs/experimental/GH-218.md) exercised
+one linked compiler call with an escaping result. Full native self-hosting
+remains open. See the [active roadmap](docs/roadmap_active.md#native-execution).
 
 **Outside the current subset** are systems data (structures, layout, references between
 cells), explicit modules, concurrency, capabilities beyond one
@@ -336,9 +337,9 @@ transitions from becoming difficult to reason about.
 
 ## 10. Types and constraints
 
-Types are semantic values.
-
-The type system is intended to be primarily constraint-based.
+Types are a category of [contract](docs/contract_model.md#16-contracts-and-types).
+They are semantic values. Constraints establish what is known about a
+particular use. General contract evaluation remains a design task.
 
 Constraint evaluation has three possible semantic results:
 
@@ -726,8 +727,12 @@ the new state continue which entities of the old one, and the content of
 mutable cells is transferred along those mappings at activation, possibly
 through an explicit conversion function.
 
-When activation is safe, how long superseded code versions remain alive, and
-how they are reclaimed without garbage collection remain open.
+Live users must retain access to the resources they need across activation.
+Knowing an identity alone does not keep a resource alive. Explicit policy
+can extend retention. The native target requires deterministic reclamation
+without garbage collection. The mechanism remains open. See the
+[lifetime evidence](docs/experimental/GH-209.md) and
+[language principles](docs/language_principles.md).
 
 See [`docs/activation_model.md`](docs/activation_model.md).
 
@@ -845,7 +850,7 @@ SHEAR does not aim to:
 - hide mutation behind ordinary value syntax;
 - make source code the canonical representation;
 - make machine code the canonical representation;
-- require garbage collection;
+- use a garbage collector in the native runtime;
 - provide exceptions as the primary error mechanism;
 - force one concurrency implementation strategy;
 - solve every systems-programming problem inside the language core;

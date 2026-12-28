@@ -59,8 +59,10 @@ class DevelopmentSkills(unittest.TestCase):
             for task in ("coordinate", "verify", "review", "operate"):
                 name = "shear-" + task
                 with zipfile.ZipFile(Path(temp) / (name + ".zip")) as archive:
-                    self.assertEqual(set(archive.namelist()),
-                                     {name + "/SKILL.md", name + "/scripts/run.py"})
+                    expected = {name + "/SKILL.md", name + "/scripts/run.py"}
+                    if task == "operate":
+                        expected.add(name + "/roles.json")
+                    self.assertEqual(set(archive.namelist()), expected)
                     self.assertIsNone(archive.testzip())
 
     def test_issue_pin_changes_and_refuses_pr(self):
@@ -85,6 +87,25 @@ class DevelopmentSkills(unittest.TestCase):
             run.return_value.stdout = '{"headRefOid":"other"}'
             self.assertRaises(ValueError, inspect, 1, "reviewed")
             run.assert_called_once()
+
+    def test_role_policy_and_local_bindings(self):
+        resolve = runpy.run_path(str(script("operate")))["resolve"]
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            with patch.dict(resolve.__globals__, STATE=path):
+                self.assertRaises(FileNotFoundError, resolve, "routine")
+                self.assertEqual(resolve("routine", "explicit"), "explicit")
+                config = path / "models.json"
+                config.write_text('{"economy":"small","coding":"general","reasoning":"deep"}')
+                self.assertEqual(resolve("routine"), "small")
+                for role in ("select", "complex", "publish"):
+                    self.assertEqual(resolve(role), "general")
+                for role in ("design", "review"):
+                    self.assertEqual(resolve(role), "deep")
+                self.assertEqual(resolve("review", "override"), "override")
+                for bad in ("{}", "[]", '{"economy":" "}', '{"economy":3}'):
+                    config.write_text(bad)
+                    self.assertRaises(ValueError, resolve, "routine")
 
     def test_adapter_holds_and_release(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -1,0 +1,8 @@
+{
+  "select": "coding",
+  "routine": "economy",
+  "complex": "coding",
+  "design": "reasoning",
+  "review": "reasoning",
+  "publish": "coding"
+}

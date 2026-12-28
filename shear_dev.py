@@ -24,7 +24,10 @@ def main(args):
             folder = SKILLS / ("shear-" + task)
             path = target / (folder.name + ".zip")
             with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
-                for relative in ("SKILL.md", "scripts/run.py"):
+                files = ["SKILL.md", "scripts/run.py"]
+                if task == "operate":
+                    files.append("roles.json")
+                for relative in files:
                     archive.write(folder / relative, folder.name + "/" + relative)
             print(path)
         return 0

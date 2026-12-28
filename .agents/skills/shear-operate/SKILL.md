@@ -11,6 +11,8 @@ This skill helps an operator move work between environments while keeping one co
 
 Read docs/development_skills.md before configuring an adapter. Use
 `python3 shear_dev.py operate status` for the latest portable result.
+Inspect `python3 shear_dev.py operate roles` and add `--resolve` to check
+local bindings in `.shear-dev/models.json`. Omit `--model` to use them.
 For an interactive session follow shear-coordinate directly. Map roles
 to available models by capability and cost. Keep approval, secrets and
 execution policy local. Do not start a second coordinator.
@@ -43,5 +45,6 @@ moving ownership. Do not carry approval or credential state between hosts.
 
 ## Resources
 
+- `roles.json` — Shared capability tiers for each role.
 - `scripts/run.py` — Status, role briefs and single-step execution.
 - See `docs/development_skills.md` for the adapter protocol. Local progress records are in `.shear-dev/events.jsonl` when the portable adapter is in use.
