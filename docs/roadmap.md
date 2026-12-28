@@ -314,7 +314,10 @@ not silently introduce workaround mechanisms or change semantics.
      each follow-up links an existing tracking issue or receives a new
      `follow-up` issue.
 
-The owner merges, or pushes back, and says so.
+The owner may explicitly delegate publication. Whoever publishes must
+verify independent acceptance, required CI and feedback on the reviewed
+head and report the outcome. Without delegated authority the owner
+decides whether to merge.
 
 A chat whose context grows heavy records the material state needed for
 continuation in `handoff.md`. The next context starts from AGENTS.md,

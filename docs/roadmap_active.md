@@ -63,7 +63,9 @@ the observation that would change it and which milestone it unlocks.
 Repeat the integrated scenario at each newly supported boundary. When
 components work separately, prioritize connecting them before adding
 another example. A negative result counts when it rules out a route or
-identifies a concrete prerequisite with a reproducible witness.
+identifies a concrete prerequisite with a reproducible witness. It closes
+a ticket only when it satisfies the frozen terminal acceptance criteria
+in the [publication workflow](roadmap.md#workflow).
 
 ## Selecting work
 

@@ -105,3 +105,19 @@ may interact through contracts.
   reference-counting scheme or distributed consistency default is selected.
 - Apply inspectability to #199, #192 and #193. No CLI, syntax, permanent
   build interface or new backend follows from these principles.
+
+## Maintaining the decision record
+
+Keep owner decisions here and operational definitions in the relevant
+specification. Keep current support in the executable baseline and linked
+experiments. Use the active roadmap for dependencies and the handoff for
+temporary state. A later direct machine-code producer and SHEAR-authored
+build tooling are longer-term goals. Neither selects a new backend or
+replaces today's build route.
+
+When a decision or milestone changes, check the README, specification,
+roadmap and handoff for contradictory claims. Correct local drift in the
+same change when in scope. Alert the owner when conflicting normative
+sources, duplicated rules or recurring stale guidance make it difficult
+to establish which behavior governs. Give examples and recommend the
+smallest useful rewrite before reorganizing the documentation.

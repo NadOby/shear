@@ -8,8 +8,22 @@ import sys
 import time
 
 STATE = Path(".shear-dev")
-ROLES = ("select", "routine", "complex", "design", "review", "publish")
+ROLES = json.loads(Path(__file__).resolve().parents[1].joinpath("roles.json").read_text())
 OUTCOMES = ("continue", "wait", "decision", "credits", "done")
+
+
+def resolve(role, override=None):
+    if override is not None:
+        model = override
+    else:
+        path = STATE / "models.json"
+        bindings = json.loads(path.read_text())
+        if not isinstance(bindings, dict):
+            raise ValueError(f"Expected a tier-to-model object in {path}")
+        model = bindings.get(ROLES[role])
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError(f"Missing model for {role} ({ROLES[role]})")
+    return model.strip()
 
 
 def brief(role):
@@ -49,14 +63,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("status")
+    policy = commands.add_parser("roles", help="show tracked tiers or resolve local model IDs")
+    policy.add_argument("--resolve", action="store_true")
     prompt = commands.add_parser("brief", help="print a handoff for an interactive agent")
     prompt.add_argument("role", choices=ROLES)
     tick = commands.add_parser("step", help="invoke a trusted local executable once")
     tick.add_argument("role", choices=ROLES)
-    tick.add_argument("--model", required=True)
+    tick.add_argument("--model", help="explicit override of the local tier binding")
     tick.add_argument("--adapter", required=True, type=Path)
     tick.add_argument("--resume", action="store_true", help="acknowledge a resolved hold")
     args = parser.parse_args()
+    if args.action == "roles":
+        roles = {role: resolve(role) for role in ROLES} if args.resolve else ROLES
+        print(json.dumps(roles, indent=2))
+        return
     if args.action == "brief":
         print(brief(args.role))
         return
@@ -68,6 +88,8 @@ def main():
         return
     if not args.adapter.is_absolute():
         parser.error("Provide an absolute trusted adapter path")
+    binding = "override" if args.model is not None else "local"
+    args.model = resolve(args.role, args.model)
     STATE.mkdir(exist_ok=True)
     lease = STATE / "active"
     with lease.open("x") as handle:
@@ -85,6 +107,8 @@ def main():
         run = subprocess.run([str(args.adapter)], input=json.dumps(request),
                              text=True, stdout=subprocess.PIPE, check=True)
         row = validate(json.loads(run.stdout), args.role, args.model)
+        row["tier"] = ROLES[args.role]
+        row["binding"] = binding
         with log.open("a") as out:
             print(json.dumps(row), file=out)
         print(json.dumps(row, indent=2))
