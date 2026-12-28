@@ -8,11 +8,15 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-234 tests the Milestone 2 clean-checkout rebuild at base `b5a445e`.
-Use the [A3 boundary replay](docs/experimental/GH-234.md) for the refusal,
-same-input hosted recovery and supported LLVM controls. The next
-dependency is SHEAR-authored lowering and lossless exact A3 result
-transport. Check #234 for exact-head independent review, CI and closure.
+GH-235 extends the GH-234 clean-checkout replay from
+`a4b7e48c25f8b2c98c19765d8abd83bbe7c1f6b8`.
+The [frozen Plan](docs/experimental/GH-235.md) at
+`6e64c0bd602e3ed37d416e845a284cf500f68c9a` and
+`tests/a3_native_acceptance.py` remain unchanged. The Plan passed independent
+review. The [implementation replay](docs/experimental/GH-235-results.md)
+covers the admitted LLVM run, wrapping mutation and binding recovery.
+Independent implementation review and hosted CI remain pending. Corpus
+parity is the next dependency after closure.
 
 ## First five minutes
 
