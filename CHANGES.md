@@ -5,6 +5,8 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 
+- GH-210. [Work through exact integer and compositional type contracts](docs/experimental/GH-210.md), including a version-bound counterexample, budget exhaustion and recovery.
+
 - GH-218. [Verify one escaping linked LLVM result](docs/experimental/GH-218.md) and stale-binding recovery.
 
 - GH-209. [Map compiler result lifetimes](docs/experimental/GH-209.md) and replay premature release and admission recovery.
