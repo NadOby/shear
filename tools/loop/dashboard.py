@@ -301,4 +301,3 @@ def monitor(win,tab):
                 d=rows[pos]
                 detail=D/(d['run']+('.md' if k==111 else '.log')) if tab==1 else json.dumps(d,indent=2)
                 offset=0
-
