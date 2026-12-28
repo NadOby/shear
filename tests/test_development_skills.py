@@ -39,9 +39,12 @@ class DevelopmentSkills(unittest.TestCase):
         for task in ("coordinate", "verify", "review", "operate"):
             with self.subTest(task=task):
                 text = (script(task).parents[1] / "SKILL.md").read_text()
-                _, metadata, body = text.split("---", 2)
-                visible, rest = body.strip().split("## Overview", 1)
-                self.assertEqual(visible.strip(), "## Metadata\n\n" + metadata.strip())
+                _, _, body = text.split("---", 2)
+                self.assertTrue(body.strip().startswith("## Overview\n"))
+                self.assertNotIn("## Metadata", body)
+                for field in ("name", "description"):
+                    self.assertEqual(text.count(f"\n{field}:"), 1)
+                rest = body.strip().removeprefix("## Overview")
                 instructions, usage = rest.split("## When to Apply", 1)
                 overview, steps = instructions.split("\n## ", 1)
                 self.assertTrue(overview.strip() and steps.strip())

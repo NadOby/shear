@@ -3,11 +3,6 @@ name: shear-verify
 description: Run SHEAR verification checks for an implementation, regression or release candidate.
 ---
 
-## Metadata
-
-name: shear-verify
-description: Run SHEAR verification checks for an implementation, regression or release candidate.
-
 ## Overview
 
 This skill runs the selected repository checks and stops on the first failure. Use the smallest relevant check while diagnosing a change, then collect the required integration evidence for review.

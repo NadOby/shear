@@ -3,11 +3,6 @@ name: shear-review
 description: Independently review a SHEAR change and verify the evidence required before publication.
 ---
 
-## Metadata
-
-name: shear-review
-description: Independently review a SHEAR change and verify the evidence required before publication.
-
 ## Overview
 
 This skill helps a fresh reviewer compare a change with its approved scope. It also helps the publisher confirm that the reviewed revision matches the pull request and its hosted checks.

@@ -3,11 +3,6 @@ name: shear-coordinate
 description: Choose and resume one SHEAR development task using the current checkout and roadmap.
 ---
 
-## Metadata
-
-name: shear-coordinate
-description: Choose and resume one SHEAR development task using the current checkout and roadmap.
-
 ## Overview
 
 This skill helps a new session pick up unfinished work without duplicating an active worker. The result is a scoped task with a baseline, a decisive check and a clear stopping point.
