@@ -36,8 +36,12 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   `max_of_two` cases, with bounded result refusal and exact retry.
   [GH-239](experimental/GH-239-results.md) replays one actual linked G1
   compiler entry and admits its returned chunk after producer exit.
-  The next proposed prerequisite is a bounded clean-checkout build through
-  that entry, with the remaining compiler paths inventoried.
+  [GH-242](experimental/GH-242-results.md) executes the unchanged GH-66
+  case using that exact retained chunk on the hosted machine and verifies
+  parity, refusal and retry. The first uncovered compiler rebuild
+  descriptor is `child/0.0` (`if`). Its full ordered hosted output and
+  dependency trace form the discriminator for the next proposed
+  prerequisite.
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones

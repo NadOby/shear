@@ -265,7 +265,17 @@ def differences(expected, observed, path="$"):
     return () if a3.exact(observed, expected) else ((path, expected, observed),)
 
 
-def replay(*, report=False):
+def binding_snapshot(inventories):
+    """Object identities of each current admission and its two bindings."""
+    return tuple(
+        (id(admission), tuple((key, id(artifact))
+                              for key, artifact in admission.artifacts().items()),
+         tuple((key, id(chunk)) for key, chunk in admission.chunks().items()))
+        for admission in (item.current_set() for item in inventories)
+    )
+
+
+def replay(*, report=False, execute=None):
     if not __debug__:
         raise RuntimeError("Run the witness with assertions enabled")
     session, hosted = a3.fresh(), a3.fresh()
@@ -301,6 +311,9 @@ def replay(*, report=False):
         return (a3.snapshot(inventories), dict(bound._productions), tuple(
             (item.admission.valid, dict(item.admission.chunks())) for item in inventories))
 
+    def bindings():
+        return binding_snapshot((target, compiler, seed))
+
     clean_ir = translate(read)
     mutant_ir = translate(read, swap=True)
     assert clean_ir != mutant_ir
@@ -312,6 +325,8 @@ def replay(*, report=False):
         oracle, proof = hosted.produce(NODE)
         oracle_artifact = hosted.admit(NODE, version, oracle, proof)
         del hosted._bound()._productions[proof]
+        if execute is not None:
+            execute(hosted, oracle_artifact, oracle)
         launches = []
         observed = []
 
@@ -348,9 +363,10 @@ def replay(*, report=False):
                 return session.produce(NODE)
 
         def admit():
+            previous = target.admission.get(NODE, version)
             chunk, proof = produce(intact, intact_id)
             invocation = observed[-1]
-            assert chunk is invocation.chunk
+            assert chunk is invocation.chunk and chunk is not previous.chunk
             try:
                 artifact = session.admit(NODE, version, chunk, proof)
             finally:
@@ -368,19 +384,22 @@ def replay(*, report=False):
                 key = child, target.version.state.values[child].version_id
                 child_artifact = session.admitted(target.version)[key]
                 assert resolve(target.version, child, OWNER) is child_artifact.chunk
+            if execute is not None:
+                execute(session, artifact, invocation.chunk)
             return Admission(chunk, invocation.path, children, artifact.artifact_id)
 
         first = admit()
         # Ordinary admission replaced the target record with its native production.
         target = a3.inventory(session)
         before = snapshot()
+        before_bindings = bindings()
         try:
             produce(mutant, mutant_id)
         except SemanticMismatch as error:
             mutant_differences = error.differences
         else:
             raise AssertionError("semantic mutant was accepted for production")
-        assert snapshot() == before
+        assert snapshot() == before and bindings() == before_bindings
 
         expected = compiler_records[LOWER]
         replacement = compiler_records[EntityID("child/0.0")]
@@ -389,7 +408,7 @@ def replay(*, report=False):
         completed = len(observed)
         with (patch.dict(compiler.admission._artifacts, {key: replacement}),
               patch.dict(compiler.admission._chunks, {key: replacement.chunk})):
-            injected = snapshot()
+            injected = snapshot(), bindings()
             attempts = len(launches)
             try:
                 produce(intact, intact_id)
@@ -398,8 +417,14 @@ def replay(*, report=False):
             else:
                 raise AssertionError("stale lower_op binding was accepted")
             assert len(launches) == attempts and len(observed) == completed
-            assert snapshot() == injected
-        assert snapshot() == before
+            assert (snapshot(), bindings()) == injected
+        assert snapshot() == before and bindings() == before_bindings
+        assert diagnostic == (
+            f"pre-native-binding: {LOWER.value}, owner {expected.owner.value}, "
+            f"version {expected.version.value}: admitted artifact replaced; "
+            f"expected {expected.artifact_id}, observed {replacement.artifact_id}; "
+            "restore binding"
+        )
         retry = admit()
         assert launches == [intact_id, mutant_id, intact_id]
         assert observed[0] == observed[-1]
@@ -423,6 +448,7 @@ def replay(*, report=False):
             print(diagnostic)
             print("mutant", mutant_differences)
             print("admitted after producer exit", first, "exact retry", retry == first)
+    assert not root.exists()
     return Evidence(oracle, first, retry, mutant_differences)
 
 
