@@ -38,10 +38,11 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   compiler entry and admits its returned chunk after producer exit.
   [GH-242](experimental/GH-242-results.md) executes the unchanged GH-66
   case using that exact retained chunk on the hosted machine and verifies
-  parity, refusal and retry. The first uncovered compiler rebuild
-  descriptor is `child/0.0` (`if`). Its full ordered hosted output and
-  dependency trace form the discriminator for the next proposed
-  prerequisite.
+  parity, refusal and retry. [GH-244](experimental/GH-244-results.md)
+  admits the first real G2 rebuild descriptor, `child/0.0` (`if`), into
+  ordinary staging from LLVM G1. The next uncovered descriptor is
+  `child/0.1` (`eq`). Its hosted chunk and ordered suppliers identify the
+  next milestone 3 prerequisite.
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones
