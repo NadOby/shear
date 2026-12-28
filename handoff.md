@@ -9,15 +9,19 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 ## Current checkpoint
 
 GH-239 targets milestone 2 at
-`44861df8ccf2999bb77158a0c34e7c981831dd68`. The branch commit
-`GH-239 Freeze linked compiler entry acceptance` freezes
-[the Plan](docs/experimental/GH-239.md) and
+`44861df8ccf2999bb77158a0c34e7c981831dd68`. Plan
+`2e60052875387348a78015360d4c0c431c6858f4` freezes
+[the spec](docs/experimental/GH-239.md) and
 [terminal acceptance](tests/compiler_entry_acceptance.py).
 
-The [GH-238 root probe](docs/experimental/GH-238-results.md#first-compiler-entry-boundary)
-reproduces the admitted CALL and LETBIND. Execute the frozen single
-descriptor replay and verify process exit before decoded native
-production enters ordinary admission. Independent review and CI follow.
+[The replay](docs/experimental/GH-239-results.md) exercises the actual
+G1 `compile_node` linked call and local binding in LLVM on one
+descriptor. Ordinary admission retains the decoded chunk after producer
+exit. The child-order mutant differs at both projected operands. Stale
+binding refuses before launch and restoration permits exact retry on the
+same image. The root probe and frozen acceptance passed locally and
+all 55 golden records matched the base. Independent review and hosted
+CI are pending for the implementation head.
 
 ## First five minutes
 

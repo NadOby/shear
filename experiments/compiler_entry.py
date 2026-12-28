@@ -1,0 +1,430 @@
+"""GH-239 native production through the existing hosted admission boundary."""
+from contextlib import ExitStack
+import ctypes as C
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+import multiprocessing
+from pathlib import Path
+from tempfile import TemporaryDirectory, TemporaryFile
+from unittest.mock import patch
+
+from shear import EntityID, machine
+from shear.examples.compiler_source import CHILD
+from shear.hosted_bootstrap import AdmissionRejected
+from shear.hosted_bootstrap.descriptors import _plain, decode_chunk, describe
+from shear.hosted_bootstrap.trace import HOST_LOWER
+from shear.lang import LanguageError, _definition_of
+from tests.live_support import no_host_lowering
+from tests.test_hosted_pipeline import body_node
+
+from . import a3
+from .compiler_entry_llvm import CAPACITY, WIDTH, translate
+
+NODE = EntityID("gh66_target/0.6")
+OWNER = EntityID("gh66_target")
+VERSION = "cf8214067fc47e8b549f2ed44a664e2738b597f7344090742e0b5cab496d192b"
+LOWER = EntityID("lower_op/0.0")
+SERVICE = C.CFUNCTYPE(C.c_int, C.c_int, C.c_void_p, C.c_int, C.c_void_p)
+EVENTS = ("compile_node", "lower_op", "op", "upper", "child")
+ENVELOPE_LIMIT = 8192
+
+
+class StaleBinding(AdmissionRejected):
+    """The executable's owning admission no longer supplies its binding."""
+
+
+class ProducerFailure(RuntimeError):
+    """The producer failed at the process or native execution boundary."""
+
+
+class ProducerLanguageFailure(ProducerFailure):
+    """An admitted hosted helper raised a SHEAR language error."""
+
+
+class SemanticMismatch(ValueError):
+    """The test oracle found a semantic difference before admission."""
+
+    def __init__(self, differences):
+        super().__init__(f"native result differs from hosted oracle: {differences}")
+        self.differences = differences
+
+
+@dataclass(frozen=True)
+class Invocation:
+    chunk: tuple
+    events: tuple
+    bindings: tuple
+
+    @property
+    def path(self):
+        return tuple(event[0] for event in self.events)
+
+
+@dataclass(frozen=True)
+class Admission:
+    chunk: tuple
+    path: tuple
+    children: tuple
+    artifact_id: str
+
+
+@dataclass(frozen=True)
+class Evidence:
+    oracle: tuple
+    first: Admission
+    retry: Admission
+    mutant_differences: tuple
+
+
+def build(root, ir):
+    root.mkdir()
+    (root / "entry.ll").write_text(ir, encoding="ascii")
+    for command in (
+        ("llvm-as", "entry.ll", "-o", "entry.bc"),
+        ("opt", "-passes=verify", "-disable-output", "entry.bc"),
+        ("llc", "-O0", "-relocation-model=pic", "-filetype=obj", "entry.bc", "-o", "entry.o"),
+        ("clang", "-shared", "entry.o", "-o", "entry.so"),
+    ):
+        a3.tool(root, *command)
+    library_path = root / "entry.so"
+    library = C.CDLL(str(library_path))
+    function = library.compile_node
+    function.argtypes = (C.c_void_p, C.c_void_p, SERVICE)
+    function.restype = C.c_int
+    return function, sha256(library_path.read_bytes()).hexdigest()
+
+
+def encode_descriptor(descriptor):
+    operands, identity = descriptor.value
+    op, left, right = operands
+    fields = (op, left.value, right.value, *(item.value for item in identity))
+    encoded = tuple(field.encode("ascii") for field in fields)
+    if any(not field or len(field) >= WIDTH or b"\0" in field for field in encoded):
+        raise AdmissionRejected("descriptor outside native transport bounds")
+    return b"".join(field.ljust(WIDTH, b"\0") for field in encoded)
+
+
+def decode(payload):
+    """Decode bounded row arities and scalar types supplied by the producer."""
+    if not payload or len(payload) > CAPACITY or not 1 <= payload[0] <= 16:
+        raise a3.TransportError("invalid native chunk size or arity")
+    offset = 1
+    rows = []
+    for _ in range(payload[0]):
+        if offset == len(payload) or not 1 <= payload[offset] <= 8:
+            raise a3.TransportError("invalid native instruction arity")
+        count = payload[offset]
+        offset += 1
+        row = []
+        for _ in range(count):
+            if offset + 1 + WIDTH > len(payload):
+                raise a3.TransportError("truncated native field")
+            tag = payload[offset]
+            raw = payload[offset + 1:offset + 1 + WIDTH]
+            offset += 1 + WIDTH
+            text, terminator, padding = raw.partition(b"\0")
+            if tag not in b"SE" or not text or not terminator or any(padding):
+                raise a3.TransportError("invalid native field tag or padding")
+            try:
+                value = text.decode("ascii")
+            except UnicodeDecodeError as error:
+                raise a3.TransportError("invalid native field encoding") from error
+            row.append(EntityID(value) if tag == ord("E") else value)
+        rows.append(tuple(row))
+    if offset != len(payload):
+        raise a3.TransportError("trailing native payload bytes")
+    return decode_chunk(tuple(rows))
+
+
+def invoke(function, descriptor, compiler):
+    """Run inside the producer only. Return copied bytes and observed events."""
+    source = C.create_string_buffer(encode_descriptor(descriptor))
+    output = C.create_string_buffer(CAPACITY)
+    events = []
+    bindings = []
+    errors = []
+    baseline = a3.snapshot((compiler,))
+    version = compiler.version
+    resolver = compiler.admission.resolver()
+
+    def resolve(state, node, owner):
+        if state is not version.state or compiler.runtime.active is not version:
+            raise AdmissionRejected("hosted child lost its owning compiler version")
+        chunk = resolver(state, node, owner)
+        artifact = compiler.admission.get(node, state.values[node].version_id)
+        bindings.append((node.value, artifact.artifact_id))
+        return chunk
+
+    @SERVICE
+    def service(code, incoming, mode, outgoing):
+        try:
+            field = C.string_at(incoming, WIDTH).split(b"\0", 1)[0].decode("ascii") if incoming else None
+            event = EVENTS[code - 1]
+            events.append((event, field, mode))
+            if event == "child":
+                operand = EntityID(field)
+                result = _plain(machine.run(compiler.runtime, CHILD, operand, mode,
+                                            resolver=resolve))
+                if type(result) is not EntityID:
+                    raise ProducerFailure("admitted child returned an unsupported transport type")
+                data = result.value.encode("ascii")
+                if not 0 < len(data) < WIDTH:
+                    raise ProducerFailure("admitted child result exceeded transport bounds")
+                C.memset(outgoing, 0, WIDTH)
+                C.memmove(outgoing, data, len(data))
+            return 0
+        except Exception as error:
+            errors.append(error)
+            return 1
+
+    try:
+        size = function(source, output, service)
+        if errors:
+            raise errors[0]
+        if not 0 < size <= CAPACITY:
+            raise ProducerFailure("LLVM entry refused the checked native path")
+        if a3.snapshot((compiler,)) != baseline:
+            raise ProducerFailure("compiler runtime state changed during native production")
+        return output.raw[:size], tuple(events), tuple(bindings)
+    finally:
+        C.memset(source, ord("!"), C.sizeof(source))
+        C.memset(output, 0, C.sizeof(output))
+
+
+def produce_bytes(stream, function, descriptor, compiler):
+    """Producer process entry. The receiver decodes only after a successful join."""
+    try:
+        payload, events, bindings = invoke(function, descriptor, compiler)
+    except LanguageError:
+        stream.write(b"L")
+    except AdmissionRejected:
+        stream.write(b"A")
+    except ProducerFailure:
+        stream.write(b"N")
+    else:
+        metadata = json.dumps((events, bindings), separators=(",", ":")).encode("ascii")
+        packet = b"S" + len(payload).to_bytes(2, "little") + payload + metadata
+        if len(packet) > ENVELOPE_LIMIT:
+            stream.write(b"T")
+        else:
+            stream.write(packet)
+    stream.flush()
+
+
+def subprocess_invocation(function, descriptor, compiler):
+    # This single-threaded experiment forks the prepared compiler and loaded
+    # image so the admitted child helper executes inside the producer.
+    context = multiprocessing.get_context("fork")
+    with TemporaryFile() as stream:
+        process = context.Process(target=produce_bytes,
+                                  args=(stream, function, descriptor, compiler))
+        process.start()
+        try:
+            process.join(20)
+            if process.is_alive():
+                raise ProducerFailure("native producer timed out")
+            if process.exitcode != 0:
+                raise ProducerFailure(f"native producer process exited with {process.exitcode}")
+        finally:
+            if process.is_alive():
+                process.kill()
+                process.join()
+            process.close()
+        stream.seek(0)
+        packet = stream.read(ENVELOPE_LIMIT + 1)
+    if packet == b"L":
+        raise ProducerLanguageFailure("admitted child raised a SHEAR language error")
+    if packet == b"A":
+        raise AdmissionRejected("admitted child refused its compiler binding")
+    if packet == b"N":
+        raise ProducerFailure("native compiler or hosted child service failed")
+    if not 3 < len(packet) <= ENVELOPE_LIMIT or packet[:1] != b"S":
+        raise a3.TransportError("invalid native producer envelope")
+    size = int.from_bytes(packet[1:3], "little")
+    if not 0 < size <= CAPACITY or 3 + size >= len(packet):
+        raise a3.TransportError("invalid native producer payload size")
+    chunk = decode(packet[3:3 + size])
+    try:
+        trace = json.loads(packet[3 + size:])
+    except (UnicodeDecodeError, ValueError) as error:
+        raise a3.TransportError("invalid native producer trace") from error
+    match trace:
+        case [list() as events, list() as bindings]:
+            if (all(isinstance(event, list) and len(event) == 3 for event in events)
+                    and all(isinstance(binding, list) and len(binding) == 2
+                            for binding in bindings)):
+                return Invocation(chunk, tuple(map(tuple, events)), tuple(map(tuple, bindings)))
+    raise a3.TransportError("malformed native producer trace records")
+
+
+def differences(expected, observed, path="$"):
+    if type(expected) is type(observed) is tuple and len(expected) == len(observed):
+        return tuple(change for index, (left, right) in enumerate(zip(expected, observed, strict=True))
+                     for change in differences(left, right, f"{path}[{index}]"))
+    return () if a3.exact(observed, expected) else ((path, expected, observed),)
+
+
+def replay(*, report=False):
+    if not __debug__:
+        raise RuntimeError("Run the witness with assertions enabled")
+    session, hosted = a3.fresh(), a3.fresh()
+    target, compiler = a3.inventory(session), a3.inventory(session, compiler=True)
+    seed = a3.inventory(session, compiler=True, compiler_generation=0)
+    bound = session._bound()
+    assert compiler.runtime is not hosted._chain._runtime
+    assert target.runtime is not hosted.target_runtime
+    assert compiler.admission is not hosted._chain._sets[1]
+    description = describe(target.version.state, NODE, OWNER)
+    version = target.version.state.values[NODE].version_id
+    assert version.value == VERSION
+    assert description.value[0] == ("add", a3.node(7), a3.node(8))
+    source = compiler.version.state
+    for name, params in (("compile_node", ("d",)), ("lower_op", ("e", "mode")),
+                         ("upper", ("op",))):
+        owner = EntityID(name)
+        definition = _definition_of(source.values[owner])
+        if (definition is None or definition.params != params
+                or body_node(source, owner) != EntityID(f"{name}/0.0")):
+            raise AdmissionRejected(f"unsupported native entry or frame bindings for {name}")
+    compiler_records = {artifact.entity: artifact for _, artifact in compiler.records}
+    supplies = {}
+
+    def read(name):
+        entity = EntityID(name)
+        artifact = compiler_records[entity]
+        supplies[name] = artifact.artifact_id
+        return artifact.chunk
+
+    def snapshot():
+        inventories = target, compiler, seed
+        return (a3.snapshot(inventories), dict(bound._productions), tuple(
+            (item.admission.valid, dict(item.admission.chunks())) for item in inventories))
+
+    clean_ir = translate(read)
+    mutant_ir = translate(read, swap=True)
+    assert clean_ir != mutant_ir
+    with TemporaryDirectory(prefix="shear-239-") as directory, no_host_lowering():
+        root = Path(directory)
+        intact, intact_id = build(root / "intact", clean_ir)
+        mutant, mutant_id = build(root / "mutant", mutant_ir)
+        assert intact_id != mutant_id
+        oracle, proof = hosted.produce(NODE)
+        oracle_artifact = hosted.admit(NODE, version, oracle, proof)
+        del hosted._bound()._productions[proof]
+        launches = []
+        observed = []
+
+        def run(function, identity, requested, generation):
+            if requested != description or generation != 1 or bound.compiler_generation != 1:
+                raise AdmissionRejected("unexpected descriptor or compiler generation at native entry")
+            current = compiler.current_set()
+            expected = compiler_records[LOWER]
+            actual = None if current is None else current.get(LOWER, expected.version)
+            if actual is not expected:
+                raise StaleBinding(
+                    f"pre-native-binding: {LOWER.value}, owner {expected.owner.value}, "
+                    f"version {expected.version.value}: admitted artifact replaced; "
+                    f"expected {expected.artifact_id}, "
+                    f"observed {getattr(actual, 'artifact_id', 'missing')}; restore binding")
+            target.verify("pre-native-target")
+            compiler.verify("pre-native-binding")
+            seed.verify("pre-native-seed")
+            with ExitStack() as stack:
+                a3.retain(stack, (target, compiler))
+                launches.append(identity)
+                invocation = subprocess_invocation(function, requested, compiler)
+            observed.append(invocation)
+            change = differences(oracle, invocation.chunk)
+            if change:
+                raise SemanticMismatch(change)
+            return invocation.chunk
+
+        def produce(function, identity):
+            def compile_entry(requested, generation):
+                return run(function, identity, requested, generation)
+
+            with patch.object(bound._chain, "compile", compile_entry):
+                return session.produce(NODE)
+
+        def admit():
+            chunk, proof = produce(intact, intact_id)
+            invocation = observed[-1]
+            assert chunk is invocation.chunk
+            try:
+                artifact = session.admit(NODE, version, chunk, proof)
+            finally:
+                del bound._productions[proof]
+            assert artifact.chunk is chunk and artifact.artifact_id == oracle_artifact.artifact_id
+            resolve = bound._resolver.for_version
+            assert resolve(target.version, NODE, OWNER) is chunk
+            children = tuple(row[1] for row in chunk if row[0] == "EVAL")
+            assert invocation.events == (
+                ("compile_node", None, 0), ("lower_op", "add", 1),
+                ("op", "add", 0), ("upper", "add", 0),
+                ("child", children[0].value, 1), ("child", children[1].value, 1),
+            )
+            for child in children:
+                key = child, target.version.state.values[child].version_id
+                child_artifact = session.admitted(target.version)[key]
+                assert resolve(target.version, child, OWNER) is child_artifact.chunk
+            return Admission(chunk, invocation.path, children, artifact.artifact_id)
+
+        first = admit()
+        # Ordinary admission replaced the target record with its native production.
+        target = a3.inventory(session)
+        before = snapshot()
+        try:
+            produce(mutant, mutant_id)
+        except SemanticMismatch as error:
+            mutant_differences = error.differences
+        else:
+            raise AssertionError("semantic mutant was accepted for production")
+        assert snapshot() == before
+
+        expected = compiler_records[LOWER]
+        replacement = compiler_records[EntityID("child/0.0")]
+        replacement.verify()
+        key = LOWER, expected.version
+        completed = len(observed)
+        with (patch.dict(compiler.admission._artifacts, {key: replacement}),
+              patch.dict(compiler.admission._chunks, {key: replacement.chunk})):
+            injected = snapshot()
+            attempts = len(launches)
+            try:
+                produce(intact, intact_id)
+            except StaleBinding as error:
+                diagnostic = str(error)
+            else:
+                raise AssertionError("stale lower_op binding was accepted")
+            assert len(launches) == attempts and len(observed) == completed
+            assert snapshot() == injected
+        assert snapshot() == before
+        retry = admit()
+        assert launches == [intact_id, mutant_id, intact_id]
+        assert observed[0] == observed[-1]
+        child_path = ("child/0.0", "child/0.1", "child/0.2", "child/0.3", "child/0.6")
+        assert observed[0].bindings == tuple(
+            (node, compiler_records[EntityID(node)].artifact_id) for node in child_path * 2
+        )
+        manifest = bound._chain.manifest
+        lowerings = tuple(event.entity for event in session._trace.snapshot()
+                          if event.kind == HOST_LOWER)
+        assert lowerings == tuple(node.entity for node in manifest.code_nodes)
+        assert len(lowerings) == len(seed.records) == len(compiler.records)
+        assert not bound._productions
+        assert snapshot() == before
+        if report:
+            print("seed host lowerings", len(lowerings))
+            print("seed artifacts", len(seed.records), "G1 artifacts", len(compiler.records))
+            print("native suppliers", tuple(supplies.items()))
+            print("hosted helper bindings", observed[0].bindings)
+            print("native executable SHA-256", intact_id, "mutant", mutant_id)
+            print(diagnostic)
+            print("mutant", mutant_differences)
+            print("admitted after producer exit", first, "exact retry", retry == first)
+    return Evidence(oracle, first, retry, mutant_differences)
+
+
+if __name__ == "__main__":
+    replay(report=True)

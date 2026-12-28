@@ -1,0 +1,203 @@
+"""Exact-shape LLVM translation for the admitted GH-239 arithmetic route."""
+from . import a3
+
+WIDTH = 80
+CAPACITY = 1024
+
+
+class UnsupportedShape(ValueError):
+    """The admitted instruction sequence is outside this translation."""
+
+
+def require(condition):
+    if not condition:
+        raise UnsupportedShape("unsupported admitted GH-239 path")
+
+
+def translate(read, *, swap=False):
+    """Translate only the checked descriptor, linked call and local bindings."""
+    def root(name):
+        return f"{name}/0.0"
+
+    def chunk(node):
+        instructions = a3.descriptor(read(node))
+        require(instructions[-1] == ("END",))
+        return instructions[:-1]
+
+    def project(code, name):
+        match code:
+            case (("EVAL", base), ("TUPLE", "item"), ("EVAL", index),
+                  ("INT", "item"), ("ITEM",)):
+                require(chunk(base) == (("ARG", name),))
+                match chunk(index):
+                    case (("LIT", int() as value),) if type(value) is int:
+                        return value
+        raise UnsupportedShape(f"unsupported projection of {name}")
+
+    def linked(code, name, arity):
+        args = code[:-1]
+        require(code[-1] == ("CALL", name, arity) and len(args) == arity)
+        require(all(len(arg) == 2 and arg[0] == "EVAL" for arg in args))
+        return tuple(arg[1] for arg in args)
+
+    def bind(node, name):
+        match chunk(node):
+            case (("LETCHECK", checked), ("EVAL", value),
+                  ("LETBIND", bound, continuation)) if checked == bound == name:
+                return value, continuation
+        raise UnsupportedShape(f"unsupported local binding {name}")
+
+    def branch(node, name, expected):
+        match chunk(node):
+            case (("EVAL", test), ("BRANCH", yes, no)):
+                match chunk(test):
+                    case (("EVAL", left), ("EVAL", right), ("EQ",)):
+                        require(chunk(left) == (("ARG", name),))
+                        require(chunk(right) == (("LIT", expected),))
+                        return yes, no
+        raise UnsupportedShape(f"unsupported equality branch for {name}")
+
+    descriptor, mode = linked(chunk(root("compile_node")), "lower_op", 2)
+    field = project(chunk(descriptor), "d")
+    require(field == 0)
+    require(chunk(mode) == (("LIT", 1),))
+    op, continuation = bind(root("lower_op"), "op")
+    op_index = project(chunk(op), "e")
+    require(op_index == 0)
+    up, continuation = bind(continuation, "up")
+    up_arg, = linked(chunk(up), "upper", 1)
+    require(chunk(up_arg) == (("ARG", "op"),))
+    _, arithmetic = branch(continuation, "up", None)
+    matched, _ = branch(root("upper"), "op", "add")
+    match chunk(matched):
+        case (("LIT", str() as upper_result),):
+            pass
+        case _:
+            raise UnsupportedShape("unsupported upper result")
+
+    child_indexes = []
+
+    def result(node):
+        code = chunk(node)
+        match code:
+            case (("LIT", tuple() as value),):
+                return tuple(("text", item) for item in value)
+            case (("LIT", str() as value),):
+                return "text", value
+            case (("ARG", name),) if name in ("op", "up"):
+                return "local", name
+            case (*args, ("MKTUPLE", size)):
+                require(len(args) == size)
+                require(all(len(arg) == 2 and arg[0] == "EVAL" for arg in args))
+                return tuple(result(arg[1]) for arg in args)
+            case (("EVAL", first), ("TUPLE", "concat"), ("EVAL", last),
+                  ("TUPLE", "concat"), ("CONCAT",)):
+                return result(first) + result(last)
+            case (*_, ("CALL", "child", 2)):
+                child, child_mode = linked(code, "child", 2)
+                index = project(chunk(child), "e")
+                require(index in (1, 2))
+                require(chunk(child_mode) == (("ARG", "mode"),))
+                child_indexes.append(index)
+                return "child", 3 - index if swap else index
+        raise UnsupportedShape(f"unsupported return expression at {node}")
+
+    rows = result(arithmetic)
+    require(child_indexes == [1, 2])
+    require(tuple(map(len, rows)) == (2, 2, 2, 2, 1, 1))
+
+    constants = []
+    code = []
+    offset = 0
+
+    def literal(value):
+        data = value.encode("ascii")
+        require(data.isalnum() and len(data) < WIDTH)
+        symbol = f"@text{len(constants)}"
+        padded = value + r"\00" * (WIDTH - len(data))
+        constants.append(f'{symbol} = private constant [{WIDTH} x i8] c"{padded}"')
+        return symbol
+
+    def output_pointer():
+        name = f"%out{offset}"
+        code.append(f"  {name} = getelementptr i8, ptr %out, i64 {offset}")
+        return name
+
+    def emit_byte(value):
+        nonlocal offset
+        pointer = output_pointer()
+        code.append(f"  store i8 {value}, ptr {pointer}")
+        offset += 1
+
+    def emit_field(kind, value):
+        nonlocal offset
+        tag = ord("S")
+        match kind:
+            case "text":
+                source = literal(value)
+            case "local":
+                source = f"%{value}"
+            case "child":
+                tag = ord("E")
+                name = f"child{offset}"
+                source = f"%{name}"
+                code.extend((
+                    f"  %in_{name} = getelementptr %Operands, ptr %e, i32 0, i32 {value}",
+                    f"  {source} = alloca [{WIDTH} x i8]",
+                    f"  %status_{name} = call i32 %service(i32 5, ptr %in_{name}, "
+                    f"i32 %mode, ptr {source})",
+                    f"  %ok_{name} = icmp eq i32 %status_{name}, 0",
+                    f"  br i1 %ok_{name}, label %{name}_ok, label %fail",
+                    f"{name}_ok:",
+                ))
+            case _:
+                raise UnsupportedShape("unsupported transport field")
+        emit_byte(tag)
+        pointer = output_pointer()
+        code.append(f"  call void @llvm.memcpy.p0.p0.i64(ptr {pointer}, ptr {source}, "
+                    f"i64 {WIDTH}, i1 false)")
+        offset += WIDTH
+
+    emit_byte(len(rows))
+    for row in rows:
+        emit_byte(len(row))
+        for kind, value in row:
+            emit_field(kind, value)
+    require(offset <= CAPACITY)
+    upper_input = literal("add")
+    upper_output = literal(upper_result)
+    return "\n".join(constants) + f"""
+%Operands = type [3 x [{WIDTH} x i8]]
+%Descriptor = type {{ %Operands, [4 x [{WIDTH} x i8]] }}
+declare i32 @strcmp(ptr, ptr)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+
+define i32 @compile_node(ptr %d, ptr %out, ptr %service) {{
+  %entry_event = call i32 %service(i32 1, ptr null, i32 0, ptr null)
+  %e = getelementptr %Descriptor, ptr %d, i32 0, i32 {field}
+  %n = call i32 @lower_op(ptr %e, i32 1, ptr %out, ptr %service)
+  ret i32 %n
+}}
+
+define internal ptr @upper(ptr %op, ptr %service) {{
+  %upper_event = call i32 %service(i32 4, ptr %op, i32 0, ptr null)
+  %cmp = call i32 @strcmp(ptr %op, ptr {upper_input})
+  %match = icmp eq i32 %cmp, 0
+  %result = select i1 %match, ptr {upper_output}, ptr null
+  ret ptr %result
+}}
+
+define internal i32 @lower_op(ptr %e, i32 %mode, ptr %out, ptr %service) {{
+  %call_event = call i32 %service(i32 2, ptr %e, i32 %mode, ptr null)
+  %op = getelementptr %Operands, ptr %e, i32 0, i32 {op_index}
+  %bind_event = call i32 %service(i32 3, ptr %op, i32 0, ptr null)
+  %up = call ptr @upper(ptr %op, ptr %service)
+  %supported = icmp ne ptr %up, null
+  br i1 %supported, label %arith, label %fail
+arith:
+{chr(10).join(code)}
+  ret i32 {offset}
+fail:
+  ret i32 -1
+}}
+"""
