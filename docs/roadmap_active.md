@@ -31,8 +31,11 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   planning. Keep the current build route. LLVM is first on Linux.
   [GH-234](experimental/GH-234.md) locates the A3 translation boundary.
   [GH-235](experimental/GH-235-results.md) exercises admitted LLVM A3
-  lowering and exact transport for one input. Milestone 2 still needs
-  parity across a growing unchanged corpus.
+  lowering and exact transport for one input. [GH-238](experimental/GH-238-results.md)
+  adds shared admitted comparison lowering across A3 and all three unchanged
+  `max_of_two` cases, with bounded result refusal and exact retry. The
+  next proposed prerequisite is replay of the actual linked compiler entry
+  and admission of its returned descriptor-derived chunk.
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones
