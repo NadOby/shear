@@ -1,4 +1,4 @@
-"""Checked LLVM translation of admitted arithmetic and conditional paths."""
+"""Checked LLVM translation of admitted arithmetic, conditional and equality paths."""
 from . import a3
 
 WIDTH = 80
@@ -14,11 +14,12 @@ def require(condition):
         raise UnsupportedShape("unsupported admitted compiler path")
 
 
-def translate(read, *, kind="add", swap=False):
+def translate(read, *, kind="add", swap=False, equality=False):
     """Translate only the checked descriptor, linked call and local bindings."""
-    if kind not in ("add", "if"):
+    if kind not in ("add", "if") and not (equality and kind == "eq"):
         raise UnsupportedShape(f"no admitted LLVM translation for {kind}")
     conditional = kind == "if"
+    unmatched_upper = kind in ("if", "eq")
 
     def root(name):
         return f"{name}/0.0"
@@ -71,14 +72,14 @@ def translate(read, *, kind="add", swap=False):
     up, continuation = bind(continuation, "up")
     up_arg, = linked(chunk(up), "upper", 1)
     require(chunk(up_arg) == (("ARG", "op"),))
-    if conditional:
+    if unmatched_upper:
         unmatched = root("upper")
         upper_tests = ("add", "sub", "mul", "lt")
         for op_name in upper_tests:
             _, unmatched = branch(unmatched, "op", op_name)
         require(chunk(unmatched) == (("LIT", None),))
         dispatch, _ = branch(continuation, "up", None)
-        dispatch_tests = ("lit", "arg", "eq", "if")
+        dispatch_tests = ("lit", "arg", "eq", "if") if conditional else ("lit", "arg", "eq")
         for op_name in dispatch_tests:
             selected, dispatch = branch(dispatch, "op", op_name)
     else:
@@ -121,7 +122,7 @@ def translate(read, *, kind="add", swap=False):
 
     rows = result(selected)
     require(child_indexes == ([1, 2, 3] if conditional else [1, 2]))
-    shape = (2, 3, 1) if conditional else (2, 2, 2, 2, 1, 1)
+    shape = {"if": (2, 3, 1), "eq": (2, 2, 1, 1), "add": (2, 2, 2, 2, 1, 1)}[kind]
     require(tuple(map(len, rows)) == shape)
 
     constants = []
@@ -182,9 +183,8 @@ def translate(read, *, kind="add", swap=False):
         for field_kind, value in row:
             emit_field(field_kind, value)
     require(offset <= CAPACITY)
-    if conditional:
-        # This specialization only needs matched vs. unmatched upper. A
-        # non-null match sentinel never reaches the conditional emitter.
+    if unmatched_upper:
+        # A non-null match sentinel never reaches the unmatched emitter.
         upper = []
         for index, name in enumerate(upper_tests):
             operand = literal(name)

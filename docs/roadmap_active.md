@@ -40,9 +40,11 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   case using that exact retained chunk on the hosted machine and verifies
   parity, refusal and retry. [GH-244](experimental/GH-244-results.md)
   admits the first real G2 rebuild descriptor, `child/0.0` (`if`), into
-  ordinary staging from LLVM G1. The next uncovered descriptor is
-  `child/0.1` (`eq`). Its hosted chunk and ordered suppliers identify the
-  next milestone 3 prerequisite.
+  ordinary staging from LLVM G1. [GH-248](experimental/GH-248-results.md)
+  adds the next ordinary admission, `child/0.1` (`eq`), and reuses the
+  retained equality producer on a second real descriptor in a separate
+  replay. The actual traversal stops at `child/0.2` (`arg`), with its
+  hosted chunk and ordered suppliers identifying the next prerequisite.
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones

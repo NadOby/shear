@@ -98,7 +98,7 @@ def build(root, ir):
 def encode_descriptor(descriptor):
     operands, identity = descriptor.value
     op, *children = operands
-    if (op, len(children)) not in (("add", 2), ("if", 3)):
+    if (op, len(children)) not in (("add", 2), ("if", 3), ("eq", 2)):
         raise AdmissionRejected("unsupported native descriptor operands")
     fields = (op, *(item.value for item in children), *(item.value for item in identity))
     encoded = tuple(field.encode("ascii") for field in fields)

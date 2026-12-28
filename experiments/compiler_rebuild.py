@@ -1,7 +1,8 @@
-"""Observe the first LLVM-produced admission in the ordinary G2 traversal."""
+"""Observe retained LLVM admissions in the ordinary G2 traversal."""
 from collections import Counter
 from contextlib import ExitStack
 from dataclasses import dataclass
+import gc
 import multiprocessing
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -36,6 +37,26 @@ class Evidence:
     next_descriptor: tuple
     counts: tuple
     openings: tuple
+
+
+@dataclass(frozen=True)
+class EqualityEvidence:
+    descriptor: tuple
+    oracle: tuple
+    admitted: tuple
+    restored: tuple
+    mutant: tuple
+    stale: str
+    stale_identity: tuple
+    next_descriptor: tuple
+    next_chunk: tuple
+    next_openings: tuple
+    refusal: str
+    counts: tuple
+    openings: tuple
+    ordered: tuple
+    reuse_descriptor: tuple
+    reuse_chunk: tuple
 
 
 def hosted_compile(chain, compiler, descriptor):
@@ -82,7 +103,7 @@ def verify_binding(compiler):
         ) from error
 
 
-def replay(*, report=False):
+def replay(*, report=False, equality=False):
     if not __debug__:
         raise RuntimeError("Run acceptance with assertions enabled")
     session, control = a3.fresh(), a3.fresh()
@@ -102,8 +123,11 @@ def replay(*, report=False):
     traversal = tuple(describe(chain.state, node.entity, node.owner)
                       for node in chain.manifest.code_nodes)
     first = traversal[0]
-    reuse = next(item for item in traversal[1:] if item.kind == "if"
-                 and item.value[0] != first.value[0])
+    focus = traversal[1] if equality else first
+    supported = (first, focus) if equality else (first,)
+    reuse = next(item for item in traversal
+                 if item.kind == focus.kind and item.value[0] != focus.value[0]
+                 and (not equality or item.value[1][1] == EntityID("lower_op/0.62")))
     counts = Counter(item.kind for item in traversal)
     for name, params in (("compile_node", ("d",)), ("lower_op", ("e", "mode")),
                          ("upper", ("op",))):
@@ -156,16 +180,28 @@ def replay(*, report=False):
         assert invocation.chunk is decoded[-1]
         return invocation
 
-    def compare(requested, invocation, expected, helper_openings):
+    def compare(requested, invocation, expected, ordered, translated):
         change = entry.differences(expected, invocation.chunk)
         if change:
             raise entry.SemanticMismatch(change)
+        kind = requested.kind
         assert invocation.events == (
-            ("compile_node", None, 0), ("lower_op", "if", 1),
-            ("op", "if", 0), ("upper", "if", 0),
+            ("compile_node", None, 0), ("lower_op", kind, 1),
+            ("op", kind, 0), ("upper", kind, 0),
             *(("child", child.value, 1) for child in requested.value[0][1:]),
         )
-        assert invocation.bindings == helper_openings
+        native_reads, helper_openings = split(ordered)
+        assert translated == native_reads and invocation.bindings == helper_openings
+        native, helpers = iter(translated), iter(invocation.bindings)
+        positions = [index for index, record in enumerate(ordered) if record[2] == "child"]
+        if kind == "eq":
+            path = ("child/0.0", "child/0.1", "child/0.2", "child/0.3", "child/0.6")
+            assert tuple(record[0] for record in invocation.bindings) == path * 2
+            for index in (0, len(path)):
+                assert positions[index:index + len(path)] == list(
+                    range(positions[index], positions[index] + len(path)))
+        assert tuple(next(helpers if record[2] == "child" else native)
+                     for record in ordered) == ordered
 
     def assert_clean(before):
         assert snapshot() == before
@@ -186,30 +222,40 @@ def replay(*, report=False):
     def forbidden(*args, **kwargs):
         raise AssertionError("activation during compiler rebuild witness")
 
-    with (TemporaryDirectory(prefix="shear-244-") as directory, no_host_lowering(),
+    before = snapshot()
+    with (TemporaryDirectory(prefix="shear-compiler-rebuild-") as directory, no_host_lowering(),
           patch.object(entry, "TemporaryFile", transport),
           patch.object(entry, "decode", decode_after_exit),
           patch.object(target.runtime, "activate", forbidden),
           patch.object(compiler.runtime, "activate", forbidden)):
         root = Path(directory)
-        with ExitStack() as stack:
-            a3.retain(stack, (compiler,))
-            clean_ir = translate(read, kind=first.kind)
-            translated = tuple(supplies)
+        def translation(requested, *, swap=False):
             supplies.clear()
-            mutant_ir = translate(read, kind=first.kind, swap=True)
-            assert tuple(supplies) == translated and mutant_ir != clean_ir
-        intact, intact_id = entry.build(root / "intact", clean_ir)
+            with ExitStack() as stack:
+                a3.retain(stack, (compiler,))
+                ir = translate(read, kind=requested.kind, swap=swap, equality=equality)
+            return ir, tuple(supplies)
+
+        native = {}
+        for requested in supported:
+            clean_ir, reads = translation(requested)
+            path = root / requested.kind
+            function, identity = entry.build(path, clean_ir)
+            chunk, ordered = hosted_compile(hosted, oracle_compiler, requested)
+            assert split(ordered)[0] == reads
+            native[requested.kind] = function, identity, chunk, ordered, reads
+        intact, intact_id, oracle, openings, translated = native[focus.kind]
+        mutant_ir, mutant_reads = translation(focus, swap=True)
+        assert mutant_reads == translated and mutant_ir != clean_ir
         mutant, mutant_id = entry.build(root / "mutant", mutant_ir)
         assert intact_id != mutant_id
-        oracle, openings = hosted_compile(hosted, oracle_compiler, first)
-        native_reads, helper_openings = split(openings)
-        assert translated == native_reads
         reuse_chunk, reuse_openings = hosted_compile(hosted, oracle_compiler, reuse)
-        assert split(reuse_openings)[0] == translated
-        before = snapshot()
-        compare(reuse, launch(intact, intact_id, reuse), reuse_chunk, split(reuse_openings)[1])
         assert_clean(before)
+        compare(reuse, launch(intact, intact_id, reuse), reuse_chunk, reuse_openings, translated)
+        assert_clean(before)
+        expected = records[EntityID("lower_op/0.58" if equality else "lower_op/0.75")]
+        replacement = records[EntityID("lower_op/0.51" if equality else "lower_op/0.68")]
+        key = expected.entity, expected.version
         next_descriptors, invocations, admitted, staging_refs = [], [], [], []
         artifact_factory, admit = chain._artifact, ArtifactSet.admit
 
@@ -218,37 +264,57 @@ def replay(*, report=False):
             seen = len(session._trace.snapshot())
             start = len(launches), len(transports), len(decoded), len(admitted)
             artifact_calls = []
+            attempt_staging = None
 
             def compile_entry(requested, generation):
                 assert generation == session._bound().compiler_generation == 1
-                if requested != first:
-                    assert len(admitted) == start[3] + 1
+                index = len(admitted) - start[3]
+                if index == len(supported):
                     try:
-                        translate(read, kind=requested.kind)
+                        translate(read, kind=requested.kind, equality=equality)
                     except UnsupportedShape as error:
                         next_descriptors.append((requested, str(error)))
                         raise RebuildBoundary from error
                     raise AssertionError("next descriptor unexpectedly has native coverage")
-                invocation = launch(function, identity, requested)
+                assert requested == supported[index]
+                producer, executable, chunk, ordered, reads = native[requested.kind]
+                if requested == focus:
+                    producer, executable = function, identity
+                    if outcome is entry.StaleBinding:
+                        with (patch.dict(compiler.admission._artifacts, {key: replacement}),
+                              patch.dict(compiler.admission._chunks, {key: replacement.chunk})):
+                            injected = snapshot()
+                            try:
+                                launch(producer, executable, requested)
+                            finally:
+                                assert_clean(injected)
+                        raise AssertionError("stale supplier unexpectedly accepted")
+                invocation = launch(producer, executable, requested)
                 invocations.append(invocation)
-                compare(requested, invocation, oracle, helper_openings)
+                compare(requested, invocation, chunk, ordered, reads)
                 return invocation.chunk
 
             def construct(*args):
+                assert args[3] is invocations[-1].chunk
                 artifact_calls.append(args)
                 return artifact_factory(*args)
 
             def observe_admit(staging, artifact):
+                nonlocal attempt_staging
                 chunk = invocations[-1].chunk
                 assert artifact.chunk is chunk and artifact.generation == 2
                 assert artifact.produced_by == 1 and artifact.domain == compiler.domain
                 assert artifact.state_id == chain.state.id
-                assert (artifact.entity, artifact.version, artifact.owner) == first.value[1][1:]
+                requested = supported[len(admitted) - start[3]]
+                assert (artifact.entity, artifact.version, artifact.owner) == requested.value[1][1:]
                 admit(staging, artifact)
                 key = artifact.entity, artifact.version
                 assert staging.get(*key) is artifact and staging.chunks()[key] is chunk
-                assert all(previous() is not staging for previous in staging_refs)
-                staging_refs.append(ref(staging))
+                if attempt_staging is None:
+                    assert all(previous() is not staging for previous in staging_refs)
+                    attempt_staging = ref(staging)
+                    staging_refs.append(attempt_staging)
+                assert attempt_staging() is staging
                 admitted.append(artifact)
 
             with (patch.object(chain, "compile", compile_entry),
@@ -262,53 +328,67 @@ def replay(*, report=False):
                 else:
                     raise AssertionError(f"rebuild did not reach {outcome.__name__}")
             assert_clean(current)
-            launched = int(outcome is not entry.StaleBinding)
-            accepted = int(outcome is RebuildBoundary)
+            prefix = len(supported) - 1
+            launched = prefix + int(outcome is not entry.StaleBinding)
+            accepted = prefix + int(outcome is RebuildBoundary)
             end = len(launches), len(transports), len(decoded), len(admitted)
             assert tuple(b - a for a, b in zip(start, end, strict=True)) == (
                 launched, launched, launched, accepted)
             assert len(artifact_calls) == accepted
             events = session._trace.snapshot()[seen:]
-            expected = ((PRODUCE, SHEAR_COMPILER), (ADMIT, HOST_ADMISSION)) if accepted else ()
-            assert tuple((event.kind, event.route) for event in events) == expected
-            for event in events:
-                artifact = admitted[-1]
+            expected_events = ((PRODUCE, SHEAR_COMPILER), (ADMIT, HOST_ADMISSION)) * accepted
+            assert tuple((event.kind, event.route) for event in events) == expected_events
+            for index, event in enumerate(events):
+                artifact = admitted[start[3] + index // 2]
                 assert (event.entity, event.version, event.artifact_id,
                         event.generation, event.compiler_generation) == (
                     artifact.entity, artifact.version, artifact.artifact_id, 2, 1)
+            # A chained refusal can leave traceback cycles until collection.
+            gc.collect()
             assert all(staging() is None for staging in staging_refs)
             return result, events
 
         _, first_events = build_attempt(intact, intact_id, RebuildBoundary)
+        first_admissions = tuple(admitted)
+        first_invocations = tuple(invocations[-len(supported):])
         changes, _ = build_attempt(mutant, mutant_id, entry.SemanticMismatch)
-        expected = records[EntityID("lower_op/0.75")]
-        replacement = records[EntityID("lower_op/0.68")]
-        key = expected.entity, expected.version
-        with (patch.dict(compiler.admission._artifacts, {key: replacement}),
-              patch.dict(compiler.admission._chunks, {key: replacement.chunk})):
-            stale, _ = build_attempt(intact, intact_id, entry.StaleBinding)
+        stale, _ = build_attempt(intact, intact_id, entry.StaleBinding)
         assert_clean(before)
         _, retry_events = build_attempt(intact, intact_id, RebuildBoundary)
+        restored = tuple(admitted[-len(supported):])
         assert first_events == retry_events
-        assert invocations[0] == invocations[-1]
-        assert launches == [intact_id, intact_id, mutant_id, intact_id]
+        assert first_invocations == tuple(invocations[-len(supported):])
+        prefix_ids = [native[item.kind][1] for item in supported[:-1]]
+        assert launches == [intact_id, *prefix_ids, intact_id, *prefix_ids, mutant_id,
+                            *prefix_ids, *prefix_ids, intact_id]
         next_descriptor, refusal = next_descriptors[0]
         assert next_descriptors == [(next_descriptor, refusal)] * 2
         next_chunk, next_openings = hosted_compile(hosted, oracle_compiler, next_descriptor)
         assert_clean(before)
+        _, helper_openings = split(openings)
         if report:
             print("LLVM executable SHA-256", intact_id, "mutant", mutant_id)
+            print("admitted", tuple((item.entity.value, item.artifact_id) for item in first_admissions))
             print("hosted ordered openings", openings)
             print("LLVM translation reads", translated)
             print("hosted helper openings", helper_openings)
-            print("translation-only reuse", descriptor_identity(reuse), reuse_chunk)
+            print("retained replay reuse", descriptor_identity(reuse), reuse_chunk)
+            print("reuse hosted openings", reuse_openings)
             print("stale refusal", stale, "mutant", changes)
             print("next descriptor", descriptor_identity(next_descriptor), next_chunk, refusal)
             print("next descriptor hosted openings", next_openings)
 
     assert not root.exists()
     _, next_entity, next_version, _, next_kind = descriptor_identity(next_descriptor)
-    return Evidence(descriptor_identity(first), oracle, *admitted, changes, stale,
-                    (next_entity, next_version, next_kind),
-                    (len(traversal), counts["if"], counts["eq"]),
-                    (len(openings), len(translated), len(helper_openings)))
+    boundary = next_entity, next_version, next_kind
+    coverage = len(traversal), counts["if"], counts["eq"]
+    opening_counts = len(openings), len(translated), len(helper_openings)
+    if equality:
+        return EqualityEvidence(
+            descriptor_identity(focus), oracle, first_admissions, restored, changes, stale,
+            (expected.version.value, expected.artifact_id, replacement.artifact_id),
+            boundary, next_chunk, next_openings, refusal, coverage, opening_counts,
+            openings, descriptor_identity(reuse), reuse_chunk,
+        )
+    return Evidence(descriptor_identity(first), oracle, first_admissions[0], restored[0],
+                    changes, stale, boundary, coverage, opening_counts)
