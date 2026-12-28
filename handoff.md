@@ -8,20 +8,22 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-239 targets milestone 2 at
-`44861df8ccf2999bb77158a0c34e7c981831dd68`. Plan
-`2e60052875387348a78015360d4c0c431c6858f4` freezes
-[the spec](docs/experimental/GH-239.md) and
-[terminal acceptance](tests/compiler_entry_acceptance.py).
+GH-242 targets milestone 2 at
+`8208ac7a3dfaf66b8543488cc4e84bfb01a3dcef`. Plan
+`7fea243ca7a41de8f59e55e41d81fe8fe85b2d6a` freezes
+[the acceptance contract](docs/experimental/GH-242.md).
 
-[The replay](docs/experimental/GH-239-results.md) exercises the actual
-G1 `compile_node` linked call and local binding in LLVM on one
-descriptor. Ordinary admission retains the decoded chunk after producer
-exit. The child-order mutant differs at both projected operands. Stale
-binding refuses before launch and restoration permits exact retry on the
-same image. The root probe and frozen acceptance passed locally and
-all 55 golden records matched the base. Independent review and hosted
-CI are pending for the implementation head.
+[The integrated replay](docs/experimental/GH-242-results.md) opens the
+exact retained LLVM-produced chunk for `gh66_target/0.6` during hosted
+execution of the unchanged GH-66 input. The ordered mutant refuses
+before production evidence. The stale binding refuses before launch.
+Restoration yields the same typed result and observation sequence
+against a separate hosted control. Run
+`python3 -B -m tests.compiler_entry_execution_acceptance`.
+Independent review and exact-head hosted CI are required before closure.
+The first proposed compiler rebuild dependency is the `child/0.0`
+`if` descriptor, with its hosted output and bindings reproduced by the
+same acceptance command with `--report`.
 
 ## First five minutes
 
