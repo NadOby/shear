@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Read-only operator console, or one explicitly requested scheduler tick."""
+import argparse
+import curses
+import os
+import sys
+from paths import ROOT, DATA
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group()
+    for flag, text in [
+        ("brief", "Print scheduler status"),
+        ("once", "Include processes, notes and milestones"),
+        ("models", "Open model history, or print with --limit or in a pipe"),
+        ("raw", "Print machine-readable launch audit lines"),
+        ("tick", "Run one authorized development tick (can modify and publish work)"),
+    ]:
+        modes.add_argument("--" + flag, action="store_true", help=text)
+    parser.add_argument("--limit", type=int, help="Number of model records")
+    args = parser.parse_args()
+    if args.limit is not None and (args.limit < 1 or not (args.models or args.raw)):
+        parser.error("--limit requires --models or --raw and a positive count")
+    os.chdir(ROOT)
+    if args.tick:
+        import scheduler
+        return scheduler.main()
+    if args.raw:
+        import routing
+        return routing.summary(args.limit or 12)
+    import dashboard as ui
+    terminal = sys.stdin.isatty() and sys.stdout.isatty() and os.getenv("TERM","dumb") != "dumb"
+    if terminal and not (args.once or args.brief or args.limit):
+        try:
+            curses.wrapper(ui.monitor, int(args.models))
+        except KeyboardInterrupt:
+            pass
+    elif args.models:
+        rows = ui.launches(args.limit or 12)
+        print(ui.totals(rows))
+        print(ui.table(100))
+        for row in rows:
+            print(ui.model_line(row,100))
+        return int(not rows or any(row["result"] != "Match" for row in rows))
+    else:
+        title, side = ui.snapshot()
+        print(title)
+        if args.once:
+            print(*side, sep="\n")
+            print("Latest milestones", *ui.tail(DATA.parent/"ticket-progress.md").splitlines()[-4:], sep="\n")
+        else:
+            print(*side[:5], sep="\n")
+        for row in ui.launches(1):
+            print(ui.model_line(row,100))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
