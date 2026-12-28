@@ -531,24 +531,26 @@ class ActivationAtomicityTests(unittest.TestCase):
     def test_converter_failure_leaves_the_runtime_unchanged(self) -> None:
         source = state(a=cell())
         runtime = Runtime(source)
+        other = Runtime(source)
         runtime.write(A, 7)
         before = snapshot(runtime)
+        failure = RuntimeError("converter failed after external write")
+        change = transform_with_mapping(source, {}, {A: A}, conversions={A: "convert"})
 
         def fail(_: Any) -> Any:
-            raise RuntimeError("converter failed")
+            other.write(A, 9)
+            raise failure
 
-        with self.assertRaises(RuntimeError):
-            runtime.activate(
-                transform_with_mapping(
-                    source,
-                    {},
-                    {A: A},
-                    conversions={A: "fail"},
-                ),
-                {"fail": Converter(fail)},
-            )
+        with self.assertRaises(RuntimeError) as raised:
+            runtime.activate(change, {"convert": Converter(fail)})
 
+        self.assertIs(raised.exception, failure)
         self.assertEqual(snapshot(runtime), before)
+        self.assertEqual(runtime.read(A), 7)
+        self.assertEqual(other.read(A), 9)
+        runtime.activate(change, {"convert": Converter(lambda contents: contents[A] + 1)})
+        self.assertEqual(runtime.read(A), 8)
+        self.assertEqual(other.read(A), 9)
 
     def test_random_activations_are_atomic_and_keep_constraints(self) -> None:
         # Either an activation succeeds, and every cell of the new version

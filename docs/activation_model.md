@@ -162,8 +162,13 @@ destination cell and receives the content of every cell mapped into it,
 keyed by source cell, which covers one-to-one changes, splits, and merges
 alike. The definition names each conversion; executable converters are
 supplied at activation, as evaluators are for External constraints, so the
-definition stays pure data. A missing converter rejects the activation, and
-a converter failure propagates without changing the runtime.
+definition stays pure data. A missing converter rejects the activation. If a
+converter fails during staging, its exception propagates and the activation
+target remains unchanged. This atomicity covers the target's activation state;
+it does not roll back effects the host converter has already made to another
+runtime. The regression in `tests/test_activation.py` checks the propagated
+exception identity, unchanged target, retained external write, and successful
+retry with a valid converter. It makes no claim about same-runtime reentrancy.
 
 A conversion declared for a one-to-one mapping is always used, even when the
 transferred content would already satisfy the destination's constraint. Its
