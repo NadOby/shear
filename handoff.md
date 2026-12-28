@@ -8,15 +8,20 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-235 extends the GH-234 clean-checkout replay from
-`a4b7e48c25f8b2c98c19765d8abd83bbe7c1f6b8`.
-The [frozen Plan](docs/experimental/GH-235.md) at
-`6e64c0bd602e3ed37d416e845a284cf500f68c9a` and
-`tests/a3_native_acceptance.py` remain unchanged. The Plan passed independent
-review. The [implementation replay](docs/experimental/GH-235-results.md)
-covers the admitted LLVM run, wrapping mutation and binding recovery.
-Independent implementation review and hosted CI remain pending. Corpus
-parity is the next dependency after closure.
+GH-238 resumes milestone 2 from
+`012f91f0d51cec32e3e28bca920dbcf8eff1535c`. GH-235 merged in PR #237.
+The Plan commit is the commit adding
+[GH-238.md](docs/experimental/GH-238.md) and
+[corpus_native_acceptance.py](tests/corpus_native_acceptance.py).
+Resolve its full SHA with
+`git log -1 --diff-filter=A --format=%H -- docs/experimental/GH-238.md`.
+Both files are Plan-owned. Existing GH-235 acceptance remains frozen.
+
+The bounded change is shared admitted lowering across A3 and all three
+tracked `max_of_two` cases. The design witness established hosted feasibility
+and identified guarded integer comparison as the shared operation.
+Independent Plan review is next, then implementation and replay. Native
+parity, refusal and recovery, integration and hosted CI remain pending.
 
 ## First five minutes
 
