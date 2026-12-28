@@ -8,20 +8,20 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-238 advances milestone 2 from
-`012f91f0d51cec32e3e28bca920dbcf8eff1535c`. GH-235 merged in PR #237.
-The accepted Plan is `b3a03cf38851d257a836443e52b72c1289addc89`.
-[GH-238.md](docs/experimental/GH-238.md) and
-[corpus_native_acceptance.py](tests/corpus_native_acceptance.py) are frozen.
+GH-239 targets milestone 2 at
+`44861df8ccf2999bb77158a0c34e7c981831dd68`. Plan
+`2e60052875387348a78015360d4c0c431c6858f4` freezes
+[the spec](docs/experimental/GH-239.md) and
+[terminal acceptance](tests/compiler_entry_acceptance.py).
 
-[The replay](docs/experimental/GH-238-results.md) extends admitted comparison
-lowering across A3 and the three unchanged `max_of_two` cases. It observes
-both branch destinations, detects the comparison mutants, and recovers
-the same input on the original executable and sessions after capacity and
-binding refusals. The proposed next prerequisite is the actual linked
-`compile_node` entry with its descriptor and `lower_op` local binding.
-The implementation requires independent review and CI before publication.
-Reconcile review evidence with the actual HEAD on resume.
+[The replay](docs/experimental/GH-239-results.md) exercises the actual
+G1 `compile_node` linked call and local binding in LLVM on one
+descriptor. Ordinary admission retains the decoded chunk after producer
+exit. The child-order mutant differs at both projected operands. Stale
+binding refuses before launch and restoration permits exact retry on the
+same image. The root probe and frozen acceptance passed locally and
+all 55 golden records matched the base. Independent review and hosted
+CI are pending for the implementation head.
 
 ## First five minutes
 

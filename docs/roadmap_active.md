@@ -33,9 +33,11 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   [GH-235](experimental/GH-235-results.md) exercises admitted LLVM A3
   lowering and exact transport for one input. [GH-238](experimental/GH-238-results.md)
   adds shared admitted comparison lowering across A3 and all three unchanged
-  `max_of_two` cases, with bounded result refusal and exact retry. The
-  next proposed prerequisite is replay of the actual linked compiler entry
-  and admission of its returned descriptor-derived chunk.
+  `max_of_two` cases, with bounded result refusal and exact retry.
+  [GH-239](experimental/GH-239-results.md) replays one actual linked G1
+  compiler entry and admits its returned chunk after producer exit.
+  The next proposed prerequisite is a bounded clean-checkout build through
+  that entry, with the remaining compiler paths inventoried.
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones
