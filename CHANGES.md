@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-211. [Compare failure, effects and exhausted evidence](docs/experimental/GH-211.md) for the clean-checkout rebuild, including the host converter boundary.
 
 - GH-210. [Work through exact integer and compositional type contracts](docs/experimental/GH-210.md), including a version-bound counterexample, budget exhaustion and recovery.
 
