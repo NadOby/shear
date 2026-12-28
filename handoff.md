@@ -8,20 +8,16 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-238 advances milestone 2 from
-`012f91f0d51cec32e3e28bca920dbcf8eff1535c`. GH-235 merged in PR #237.
-The accepted Plan is `b3a03cf38851d257a836443e52b72c1289addc89`.
-[GH-238.md](docs/experimental/GH-238.md) and
-[corpus_native_acceptance.py](tests/corpus_native_acceptance.py) are frozen.
+GH-239 targets milestone 2 at
+`44861df8ccf2999bb77158a0c34e7c981831dd68`. The branch commit
+`GH-239 Freeze linked compiler entry acceptance` freezes
+[the Plan](docs/experimental/GH-239.md) and
+[terminal acceptance](tests/compiler_entry_acceptance.py).
 
-[The replay](docs/experimental/GH-238-results.md) extends admitted comparison
-lowering across A3 and the three unchanged `max_of_two` cases. It observes
-both branch destinations, detects the comparison mutants, and recovers
-the same input on the original executable and sessions after capacity and
-binding refusals. The proposed next prerequisite is the actual linked
-`compile_node` entry with its descriptor and `lower_op` local binding.
-The implementation requires independent review and CI before publication.
-Reconcile review evidence with the actual HEAD on resume.
+The [GH-238 root probe](docs/experimental/GH-238-results.md#first-compiler-entry-boundary)
+reproduces the admitted CALL and LETBIND. Execute the frozen single
+descriptor replay and verify process exit before decoded native
+production enters ordinary admission. Independent review and CI follow.
 
 ## First five minutes
 
