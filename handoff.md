@@ -8,22 +8,19 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-242 targets milestone 2 at
-`8208ac7a3dfaf66b8543488cc4e84bfb01a3dcef`. Plan
-`7fea243ca7a41de8f59e55e41d81fe8fe85b2d6a` freezes
-[the acceptance contract](docs/experimental/GH-242.md).
+GH-244 targets milestone 3 from
+`d149dce3bd4d81ab0a987bf617b1f651d6d61231`. Plan
+`98e3f4d1c6a4e66a693bb4d068dfb1a7429a0900` freezes
+[the specification](docs/experimental/GH-244.md) and
+[terminal acceptance](tests/compiler_rebuild_acceptance.py).
 
-[The integrated replay](docs/experimental/GH-242-results.md) opens the
-exact retained LLVM-produced chunk for `gh66_target/0.6` during hosted
-execution of the unchanged GH-66 input. The ordered mutant refuses
-before production evidence. The stale binding refuses before launch.
-Restoration yields the same typed result and observation sequence
-against a separate hosted control. Run
-`python3 -B -m tests.compiler_entry_execution_acceptance`.
-Independent review and exact-head hosted CI are required before closure.
-The first proposed compiler rebuild dependency is the `child/0.0`
-`if` descriptor, with its hosted output and bindings reproduced by the
-same acceptance command with `--report`.
+[The integrated rebuild witness](docs/experimental/GH-244-results.md)
+uses an experiment-local compile interception to supply the exact retained
+LLVM G1 chunk for `child/0.0` to ordinary G2 staging. It exercises ordered
+hosted parity, the successor swap, stale binding refusal and exact retry.
+Replay with `python3 -B -m tests.compiler_rebuild_acceptance --report`.
+The next missing dependency is `child/0.1` (`eq`). Independent review
+and exact-head hosted CI are required before closure.
 
 ## First five minutes
 

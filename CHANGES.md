@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-244. [Admit the first real G2 rebuild descriptor from LLVM G1](docs/experimental/GH-244-results.md), verify ordered parity, refusal and recovery, and identify the next uncovered dependency.
 - GH-242. [Execute the retained LLVM-produced chunk in the unchanged GH-66 case](docs/experimental/GH-242-results.md), verify hosted parity and recovery, and inventory the first compiler rebuild dependency.
 - GH-239. [Replay the admitted G1 compiler entry through LLVM](docs/experimental/GH-239-results.md), admit the whole result after producer exit, and verify linked binding refusal and recovery.
 - GH-238. [Replay A3 and the unchanged max_of_two corpus slice through shared admitted LLVM lowering](docs/experimental/GH-238-results.md), with comparison mutants, capacity and binding refusals, and exact retries.

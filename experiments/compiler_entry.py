@@ -97,12 +97,17 @@ def build(root, ir):
 
 def encode_descriptor(descriptor):
     operands, identity = descriptor.value
-    op, left, right = operands
-    fields = (op, left.value, right.value, *(item.value for item in identity))
+    op, *children = operands
+    if (op, len(children)) not in (("add", 2), ("if", 3)):
+        raise AdmissionRejected("unsupported native descriptor operands")
+    fields = (op, *(item.value for item in children), *(item.value for item in identity))
     encoded = tuple(field.encode("ascii") for field in fields)
     if any(not field or len(field) >= WIDTH or b"\0" in field for field in encoded):
         raise AdmissionRejected("descriptor outside native transport bounds")
-    return b"".join(field.ljust(WIDTH, b"\0") for field in encoded)
+    operand_count = len(operands)
+    padding = b"\0" * ((4 - operand_count) * WIDTH)
+    slots = tuple(field.ljust(WIDTH, b"\0") for field in encoded)
+    return b"".join((*slots[:operand_count], padding, *slots[operand_count:]))
 
 
 def decode(payload):
@@ -137,6 +142,11 @@ def decode(payload):
     return decode_chunk(tuple(rows))
 
 
+def binding_record(artifact):
+    return (artifact.entity.value, artifact.version.value, artifact.owner.value,
+            artifact.artifact_id, repr(artifact.chunk))
+
+
 def invoke(function, descriptor, compiler):
     """Run inside the producer only. Return copied bytes and observed events."""
     source = C.create_string_buffer(encode_descriptor(descriptor))
@@ -153,7 +163,9 @@ def invoke(function, descriptor, compiler):
             raise AdmissionRejected("hosted child lost its owning compiler version")
         chunk = resolver(state, node, owner)
         artifact = compiler.admission.get(node, state.values[node].version_id)
-        bindings.append((node.value, artifact.artifact_id))
+        if chunk is not artifact.chunk or artifact.owner != owner:
+            raise AdmissionRejected("hosted child lost its admitted chunk binding")
+        bindings.append(binding_record(artifact))
         return chunk
 
     @SERVICE
@@ -252,7 +264,7 @@ def subprocess_invocation(function, descriptor, compiler):
     match trace:
         case [list() as events, list() as bindings]:
             if (all(isinstance(event, list) and len(event) == 3 for event in events)
-                    and all(isinstance(binding, list) and len(binding) == 2
+                    and all(isinstance(binding, list) and len(binding) == 5
                             for binding in bindings)):
                 return Invocation(chunk, tuple(map(tuple, events)), tuple(map(tuple, bindings)))
     raise a3.TransportError("malformed native producer trace records")
@@ -430,7 +442,7 @@ def replay(*, report=False, execute=None):
         assert observed[0] == observed[-1]
         child_path = ("child/0.0", "child/0.1", "child/0.2", "child/0.3", "child/0.6")
         assert observed[0].bindings == tuple(
-            (node, compiler_records[EntityID(node)].artifact_id) for node in child_path * 2
+            binding_record(compiler_records[EntityID(node)]) for node in child_path * 2
         )
         manifest = bound._chain.manifest
         lowerings = tuple(event.entity for event in session._trace.snapshot()
@@ -443,7 +455,8 @@ def replay(*, report=False, execute=None):
             print("seed host lowerings", len(lowerings))
             print("seed artifacts", len(seed.records), "G1 artifacts", len(compiler.records))
             print("native suppliers", tuple(supplies.items()))
-            print("hosted helper bindings", observed[0].bindings)
+            print("hosted helper bindings", tuple(
+                (node, identity) for node, _, _, identity, _ in observed[0].bindings))
             print("native executable SHA-256", intact_id, "mutant", mutant_id)
             print(diagnostic)
             print("mutant", mutant_differences)

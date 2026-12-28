@@ -1,4 +1,4 @@
-"""Exact-shape LLVM translation for the admitted GH-239 arithmetic route."""
+"""Checked LLVM translation of admitted arithmetic and conditional paths."""
 from . import a3
 
 WIDTH = 80
@@ -11,11 +11,15 @@ class UnsupportedShape(ValueError):
 
 def require(condition):
     if not condition:
-        raise UnsupportedShape("unsupported admitted GH-239 path")
+        raise UnsupportedShape("unsupported admitted compiler path")
 
 
-def translate(read, *, swap=False):
+def translate(read, *, kind="add", swap=False):
     """Translate only the checked descriptor, linked call and local bindings."""
+    if kind not in ("add", "if"):
+        raise UnsupportedShape(f"no admitted LLVM translation for {kind}")
+    conditional = kind == "if"
+
     def root(name):
         return f"{name}/0.0"
 
@@ -67,13 +71,24 @@ def translate(read, *, swap=False):
     up, continuation = bind(continuation, "up")
     up_arg, = linked(chunk(up), "upper", 1)
     require(chunk(up_arg) == (("ARG", "op"),))
-    _, arithmetic = branch(continuation, "up", None)
-    matched, _ = branch(root("upper"), "op", "add")
-    match chunk(matched):
-        case (("LIT", str() as upper_result),):
-            pass
-        case _:
-            raise UnsupportedShape("unsupported upper result")
+    if conditional:
+        unmatched = root("upper")
+        upper_tests = ("add", "sub", "mul", "lt")
+        for op_name in upper_tests:
+            _, unmatched = branch(unmatched, "op", op_name)
+        require(chunk(unmatched) == (("LIT", None),))
+        dispatch, _ = branch(continuation, "up", None)
+        dispatch_tests = ("lit", "arg", "eq", "if")
+        for op_name in dispatch_tests:
+            selected, dispatch = branch(dispatch, "op", op_name)
+    else:
+        _, selected = branch(continuation, "up", None)
+        matched, _ = branch(root("upper"), "op", "add")
+        match chunk(matched):
+            case (("LIT", str() as upper_result),):
+                pass
+            case _:
+                raise UnsupportedShape("unsupported upper result")
 
     child_indexes = []
 
@@ -96,15 +111,18 @@ def translate(read, *, swap=False):
             case (*_, ("CALL", "child", 2)):
                 child, child_mode = linked(code, "child", 2)
                 index = project(chunk(child), "e")
-                require(index in (1, 2))
+                require(index in range(1, 4 if conditional else 3))
                 require(chunk(child_mode) == (("ARG", "mode"),))
                 child_indexes.append(index)
-                return "child", 3 - index if swap else index
+                if swap and (not conditional or index in (2, 3)):
+                    index = (5 if conditional else 3) - index
+                return "child", index
         raise UnsupportedShape(f"unsupported return expression at {node}")
 
-    rows = result(arithmetic)
-    require(child_indexes == [1, 2])
-    require(tuple(map(len, rows)) == (2, 2, 2, 2, 1, 1))
+    rows = result(selected)
+    require(child_indexes == ([1, 2, 3] if conditional else [1, 2]))
+    shape = (2, 3, 1) if conditional else (2, 2, 2, 2, 1, 1)
+    require(tuple(map(len, rows)) == shape)
 
     constants = []
     code = []
@@ -161,13 +179,46 @@ def translate(read, *, swap=False):
     emit_byte(len(rows))
     for row in rows:
         emit_byte(len(row))
-        for kind, value in row:
-            emit_field(kind, value)
+        for field_kind, value in row:
+            emit_field(field_kind, value)
     require(offset <= CAPACITY)
-    upper_input = literal("add")
-    upper_output = literal(upper_result)
+    if conditional:
+        # This specialization only needs matched vs. unmatched upper. A
+        # non-null match sentinel never reaches the conditional emitter.
+        upper = []
+        for index, name in enumerate(upper_tests):
+            operand = literal(name)
+            upper.extend((
+                f"  %upper_cmp{index} = call i32 @strcmp(ptr %op, ptr {operand})",
+                f"  %upper_hit{index} = icmp eq i32 %upper_cmp{index}, 0",
+                f"  br i1 %upper_hit{index}, label %matched, label %upper_next{index}",
+                f"upper_next{index}:",
+            ))
+        upper.extend(("  ret ptr null", "matched:", "  ret ptr %op"))
+        dispatch = ["  %unmatched = icmp eq ptr %up, null",
+                    "  br i1 %unmatched, label %dispatch0, label %fail"]
+        for index, name in enumerate(dispatch_tests):
+            operand = literal(name)
+            hit, miss = ("emit", "fail") if name == kind else ("fail", f"dispatch{index + 1}")
+            dispatch.extend((
+                f"dispatch{index}:",
+                f"  %cmp{index} = call i32 @strcmp(ptr %op, ptr {operand})",
+                f"  %hit{index} = icmp eq i32 %cmp{index}, 0",
+                f"  br i1 %hit{index}, label %{hit}, label %{miss}",
+            ))
+    else:
+        upper_input = literal("add")
+        upper_output = literal(upper_result)
+        upper = (
+            f"  %cmp = call i32 @strcmp(ptr %op, ptr {upper_input})",
+            "  %match = icmp eq i32 %cmp, 0",
+            f"  %result = select i1 %match, ptr {upper_output}, ptr null",
+            "  ret ptr %result",
+        )
+        dispatch = ("  %supported = icmp ne ptr %up, null",
+                    "  br i1 %supported, label %emit, label %fail")
     return "\n".join(constants) + f"""
-%Operands = type [3 x [{WIDTH} x i8]]
+%Operands = type [4 x [{WIDTH} x i8]]
 %Descriptor = type {{ %Operands, [4 x [{WIDTH} x i8]] }}
 declare i32 @strcmp(ptr, ptr)
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
@@ -181,10 +232,7 @@ define i32 @compile_node(ptr %d, ptr %out, ptr %service) {{
 
 define internal ptr @upper(ptr %op, ptr %service) {{
   %upper_event = call i32 %service(i32 4, ptr %op, i32 0, ptr null)
-  %cmp = call i32 @strcmp(ptr %op, ptr {upper_input})
-  %match = icmp eq i32 %cmp, 0
-  %result = select i1 %match, ptr {upper_output}, ptr null
-  ret ptr %result
+{chr(10).join(upper)}
 }}
 
 define internal i32 @lower_op(ptr %e, i32 %mode, ptr %out, ptr %service) {{
@@ -192,9 +240,8 @@ define internal i32 @lower_op(ptr %e, i32 %mode, ptr %out, ptr %service) {{
   %op = getelementptr %Operands, ptr %e, i32 0, i32 {op_index}
   %bind_event = call i32 %service(i32 3, ptr %op, i32 0, ptr null)
   %up = call ptr @upper(ptr %op, ptr %service)
-  %supported = icmp ne ptr %up, null
-  br i1 %supported, label %arith, label %fail
-arith:
+{chr(10).join(dispatch)}
+emit:
 {chr(10).join(code)}
   ret i32 {offset}
 fail:
