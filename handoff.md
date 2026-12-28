@@ -8,11 +8,14 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-234 tests the Milestone 2 clean-checkout rebuild at base `b5a445e`.
-Use the [A3 boundary replay](docs/experimental/GH-234.md) for the refusal,
-same-input hosted recovery and supported LLVM controls. The next
-dependency is SHEAR-authored lowering and lossless exact A3 result
-transport. Check #234 for exact-head independent review, CI and closure.
+GH-234 closed via PR #236 at `a4b7e48c25f8b2c98c19765d8abd83bbe7c1f6b8`.
+GH-235 starts from that revision and tests integrated SHEAR lowering
+and exact result transport for the unchanged A3 input. The first commit
+titled `GH-235 Freeze the A3 native experiment Plan` on this branch is the
+frozen Plan. It owns [the contract](docs/experimental/GH-235.md) and
+`tests/a3_native_acceptance.py`. Independent Plan review and execution
+remain pending. Start with the one native replay, then run compatibility
+and integration checks. Corpus parity remains the next dependency.
 
 ## First five minutes
 
