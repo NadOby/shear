@@ -3,11 +3,6 @@ name: shear-operate
 description: Transfer SHEAR work between agents, inspect progress or run one supervised scheduler step.
 ---
 
-## Metadata
-
-name: shear-operate
-description: Transfer SHEAR work between agents, inspect progress or run one supervised scheduler step.
-
 ## Overview
 
 This skill helps an operator move work between environments while keeping one coordinator in charge. It separates the recorded progress of a worker from the evidence needed to publish a change.
