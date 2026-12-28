@@ -145,3 +145,7 @@ The packages do not include the repository, credentials or runtime. Run
 `python3 -m unittest tests.test_development_skills tests.test_docs`
 and check the commands in an exported tree. Treat unknown or missing
 host capabilities as unverified. Report live harness tests separately.
+
+## Optional continuous operation
+
+See the [Python loop and terminal dashboard](../tools/loop/README.md) for the local Codex adapter.

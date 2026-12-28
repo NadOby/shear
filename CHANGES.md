@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-246. Track the [Python development loop](tools/loop/README.md) and unify the live console and model audit.
 - GH-244. [Admit the first real G2 rebuild descriptor from LLVM G1](docs/experimental/GH-244-results.md), verify ordered parity, refusal and recovery, and identify the next uncovered dependency.
 - GH-242. [Execute the retained LLVM-produced chunk in the unchanged GH-66 case](docs/experimental/GH-242-results.md), verify hosted parity and recovery, and inventory the first compiler rebuild dependency.
 - GH-239. [Replay the admitted G1 compiler entry through LLVM](docs/experimental/GH-239-results.md), admit the whole result after producer exit, and verify linked binding refusal and recovery.
@@ -2155,6 +2156,7 @@ negative and inconclusive experiments.
   production semantics, tests or golden records were added.
 
 ## 2026-12-23
+- GH-246. Track the [Python development loop](tools/loop/README.md) and unify the live console and model audit.
 
 ### Scoped constraint specialization (GH-123)
 
@@ -2171,6 +2173,7 @@ negative and inconclusive experiments.
 - Compile a root External into a small admitted request and resume pair. Nested callbacks retain the general continuation. Each layout occupies a separate scope slot, and both check live authority before resumption.
 
 ## 2026-12-25
+- GH-246. Track the [Python development loop](tools/loop/README.md) and unify the live console and model audit.
 
 ### Recursive relational query (GH-128)
 
@@ -2199,6 +2202,7 @@ negative and inconclusive experiments.
 - Configure maximum call depth per run. Preserve the 100,000 default, catchable failures and constant-depth tail calls.
 
 ## 2026-12-26
+- GH-246. Track the [Python development loop](tools/loop/README.md) and unify the live console and model audit.
 
 ### Identity and effects across updates (GH-141)
 
