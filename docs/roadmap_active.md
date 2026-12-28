@@ -29,6 +29,9 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   text loses graph identity on reload. Preserve the canonical graph and
   seed. [GH-190](experimental/GH-190.md) demonstrated bounded build
   planning. Keep the current build route. LLVM is first on Linux.
+  [GH-234](experimental/GH-234.md) locates the A3 translation boundary.
+  Milestone 2 needs SHEAR-authored A3 lowering and lossless exact result
+  transport before native parity can be measured.
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones
