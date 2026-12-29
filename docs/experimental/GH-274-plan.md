@@ -19,73 +19,105 @@ that tests whether the translator generalizes.
 
 ## Translation
 
-- The translator receives admitted chunks, parameter names and declared
-  limits. It receives no descriptor, argument, length, tag or test case.
+- The translator receives admitted chunks and parameter names. It receives
+  no descriptor, argument, length, tag or test case.
 - It selects behavior from instructions, never from entity names. The same
   code handles all three functions.
 - Every branch emits both sides. Native execution makes no callback into
-  Python. The object may import only `memcmp`, `memcpy` and `memmove`.
+  Python. The object may import only `memcmp`, `bcmp`, `memcpy`, `memmove`
+  and `memset`. Compiler flags are pinned and recorded.
 - An unsupported instruction refuses translation and names its node.
+- An untranslated callee is a refusing exit that yields no value.
+- The loader compares chunk digests embedded in the image with the admitted
+  chunks and refuses a stale image before any call.
 
-## Values
+## Domain and values
 
-Use a provisional 16-byte cell with a tag and a 64-bit payload. None,
-booleans and integers are immediate. Strings and entity IDs point to
-length-prefixed bytes and stay distinct types. A tuple points to a count
-followed by cells. Integer arithmetic checks overflow and refuses results
-beyond 64 bits instead of wrapping, because SHEAR integers are exact.
+Supported values are None, booleans, 64-bit integers, strings, entity IDs
+and tuples of these. `e` must be a tuple when `evals` reads it. Other
+indexable kinds, other value kinds and wider integers get a distinct
+`unsupported` refusal, never a language error or a wrapped result. The
+harness encodes strings as UTF-8 with `surrogatepass`. Only the default
+call depth limit is covered.
+
+Use a provisional 16-byte cell with an 8-byte tag and an 8-byte payload,
+aligned to 8 bytes. None, booleans and integers are immediate. Strings and
+entity IDs point to length-prefixed bytes and stay distinct types. A tuple
+points to an 8-byte count followed by its cells. There is no unwritten
+padding. The returned root cell is separate from result storage and
+excluded from its size.
 
 ## Storage
 
-The caller owns inputs and result storage. Native code allocates nothing.
-Results may borrow nested values from inputs, so inputs must outlive them.
-Inputs are never modified, including `acc`.
+The caller owns inputs and result storage. Native code allocates nothing
+and never modifies an input, including `acc`. Results may borrow from
+inputs, image constants and result storage. All three must outlive the
+result, including after a stale image is replaced. Storage must not
+overlap anything reachable from the inputs.
 
-The translator classifies each function from its chunks.
+The translator classifies functions from their chunks, considering only
+paths that complete. Classes compose through calls.
 
 | Class | Rule | Here |
 | --- | --- | --- |
-| Fixed | No growth on any path | `upper`, `child` |
-| Computed at entry | A self tail call advances an integer by a positive constant up to the length of an unchanged parameter, and appends a tuple of fixed size on each step | `evals` |
-| Unknown | Anything else | Refused without a declared limit |
+| Fixed | No growth on any completing path | `upper`, `child` |
+| Computed at entry | A self tail call advances an integer by a positive literal `s` up to the length of an unchanged parameter and appends a tuple of fixed size on each step | `evals` |
+| Unknown | Anything else, including a zero, negative or computed step | Refused |
 
-For `evals` let `k = max(0, len(e) - i)`. The result needs a header and
-`len(acc) + k` cells, plus a header and two cells for each of `k` new pairs.
-A separate native size function computes this from the arguments. The call
-receives the storage and its size, checks capacity before its first write,
-then appends in place. The tail call becomes a loop with a fixed frame.
-Checked arithmetic covers the size itself.
+For `evals` let `k = 0` if `i >= len(e)`, otherwise
+`k = ceil((len(e) - i) / s)`. When `k = 0` the function returns `acc`
+unchanged, whatever its kind, and needs no storage. Otherwise the result
+needs a count and `len(acc) + k` cells, plus a count and two cells for
+each of `k` new pairs.
 
-A declared limit is an obligation and not evidence of use. It is checked
-like any other capacity.
+A native size function returns a size, a language error or a refusal. It
+checks in hosted order: `i` is an integer, `e` has a length, the bound,
+`acc` is a tuple, the first index is valid. Errors that the hosted run
+raises before growth must win over a capacity refusal. Size arithmetic is
+checked. The call verifies capacity before its first write and then
+appends in place. The tail call becomes a loop that computes every new
+argument before assigning any.
+
+Declared limits for functions of unknown size are deferred to a separate
+ticket. Growth that cannot be sized at entry also cannot promise to leave
+storage untouched when it refuses.
 
 ## Acceptance
 
 1. **Fixed image.** Build once and record the image hash. Then draw a fresh
    seed, print it and allow replay. All cases use that image.
-2. **`upper`.** Compare all four matches, near misses, the empty string,
-   non-ASCII text and non-string values with the hosted machine.
-3. **`evals`.** Vary operand count from 0 to 10,000, start index, accumulator
+2. **Comparison.** Canonicalize both results before comparing them exactly.
+   Compare language errors by origin, kind, detail, function and node.
+3. **`upper`.** Cover all four matches, near misses, the empty string,
+   non-ASCII text, an entity ID spelled like a match and other kinds.
+4. **`evals`.** Vary operand count from 0 to 10,000, start index, accumulator
    length and element types, including shapes absent from the compiler.
-   Compare typed results exactly. Compare language errors for a wrong type
-   and a negative index. Mode 0 must refuse at `lower`.
-4. **Both sides of every branch** run natively at least once.
-5. **Changed code.** Change one admitted literal and separately the loop
-   increment. A rebuilt image must match the hosted run of the changed code
-   and differ from the original. The old image must be refused as stale.
+   Cover a wrong kind for each argument, a boolean and a negative index,
+   and a non-tuple `acc` with and without remaining items. Mode `False`
+   returns operands. Mode 0 refuses at `lower` only when an item remains
+   and only after the hosted checks that precede the call.
+5. **Both sides of every branch** run natively at least once.
+6. **Changed code.** Change one admitted literal and separately the loop
+   step. A rebuilt image must match the hosted run of the changed code and
+   the size rule for that step. The loader must refuse the old image.
    Restoring the chunk restores the hash and results.
-6. **Exact storage.** The harness fills storage with a pattern and guards
-   both ends. Bytes written must equal the prediction. One byte less must
+7. **Exact storage.** The harness measures writes itself and never reads a
+   count from the image. It repeats each case with complementary fills,
+   takes the union of changed bytes and places storage against protected
+   pages. The union must equal the predicted extent. One byte less must
    refuse with storage untouched, then succeed on a clean retry.
-7. **Meter faults.** Planted images that write one extra cell, copy the
-   accumulator to hidden stack storage, or modify an input must each fail.
-   Stack use reported by LLVM must be fixed and independent of input size.
-8. **No heap.** Imported symbols contain no allocator.
-9. **Unknown size.** A small function that doubles its accumulator on each
-   step must be refused without a limit, and accepted with one. A use just
-   beyond the limit must refuse.
-10. **Name independence.** Renaming the functions and parameters must give
-    equal results through the same translator.
+8. **Fixed stack.** LLVM must report every frame as static and the native
+   call graph must be acyclic. The 10,000-operand case must pass on a small
+   guarded stack.
+9. **Planted faults.** An extra cell, a hidden stack copy of the accumulator
+   and a modified input must each fail.
+10. **Unknown size.** Refuse to translate a function that doubles its
+    accumulator on each step.
+11. **Unseen functions.** After the translator hash is frozen, Review
+    supplies functions the implementer has not seen: another step, a
+    three-cell element, swapped operands, a different bound parameter,
+    renamed entities, a function without recursion and an unsupported
+    shape. No translator edit is allowed before these run.
 
 Hosted execution is independent of this translator but shares the compiler
 source, so it cannot reveal a defect in that source.
@@ -93,8 +125,8 @@ source, so it cannot reveal a defect in that source.
 ## Interpretation
 
 The candidate fails if translation needs an argument or an entity name, if
-`evals` storage cannot be derived from its instructions, or if any mismatch
-remains. A failure is a useful result when it names the obstacle.
+`evals` storage cannot be derived from its instructions, if the unseen
+functions need translator changes, or if any mismatch remains. A failure is a useful result when it names the obstacle.
 Missing native tools leave the result inconclusive.
 
 A positive result covers three small functions in one storage class. It

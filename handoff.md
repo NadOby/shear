@@ -8,28 +8,23 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-269 is closed. PR #271 merged it as
-`c42f8af4044aab7b4f820b2536b5bdecc6c52c3a` after independent review and
-passing hosted CI. [Its evidence](docs/experimental/GH-269.md) shows 948
-of 948 staged admissions. G2 remains unpublished and inactive.
+GH-272 is closed and merged through PR #273. The observe console shows
+[Claude Code sessions](tools/loop/README.md#claude-code-sessions). The Codex
+scheduler is stopped at the owner's request. Do not restart it without
+asking.
 
-GH-272 adds [Claude Code sessions](tools/loop/README.md#claude-code-sessions)
-to the observe console. Independent review accepted
-`664ae335321e0cc7e0557d9c0344bc796c9f01f0`. Check its PR and CI first.
-The Codex scheduler is stopped at the owner's request. Do not restart it
-without asking.
+GH-274 is active on `task/274-native-functions`, based on `4b6dd90`. Its
+[draft Plan](docs/experimental/GH-274-plan.md) translates `upper`, `evals`
+and `child` once into LLVM without a heap. Independent design review of
+`d674cfb` required changes, which the current draft includes. The owner
+reads the Plan before implementation. Next write the executable
+acceptance, freeze both, then Execute. Review supplies the unseen
+functions of criterion 11, so do not ask for them in advance.
 
-Read the GH-269 result narrowly. [The translator](experiments/compiler_call_llvm.py)
-interprets the admitted G1 bytecode in Python and emits the remaining
-guards and copies as LLVM. Child lowering runs on the Python machine.
-A native SHEAR compiler has not been demonstrated. A scratch run matched
-G3 to G2, but it reused identical images and could not detect a producer
-that still read G1. It is not tracked evidence.
-
-The proposed next ticket translates `upper` and `evals` once into LLVM
-without access to descriptors, then runs inputs chosen after the image is
-fixed. It waits for owner answers on what native self-hosting requires
-and on a bounded arena for the experiment.
+This replaces a separate G2 to G3 ticket. Read [GH-269](docs/experimental/GH-269.md)
+narrowly. [The translator](experiments/compiler_call_llvm.py) interprets the
+admitted G1 bytecode in Python and emits the remaining guards and copies
+as LLVM. A native SHEAR compiler has not been demonstrated.
 
 ## First five minutes
 
