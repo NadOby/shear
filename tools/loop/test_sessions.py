@@ -1,4 +1,5 @@
 import json,os,tempfile,time,unittest
+from unittest import mock
 from pathlib import Path
 import dashboard as ui
 import sessions
@@ -73,6 +74,92 @@ class Sessions(unittest.TestCase):
         (self.base/'bad.jsonl').write_text('{"type":"assistant","message":3}\n')
         self.assertEqual(self.only()['result'],'Match')
         self.assertEqual(sessions.launches(self.base/'missing'),[])
+
+    def test_unexpected_shapes_lose_only_their_record(self):
+        bad=[]
+        for change in (lambda d:d.pop('timestamp'),lambda d:d['message'].update(model=None),
+                       lambda d:d['message'].update(content=None),lambda d:d.update(timestamp='soon')):
+            d=json.loads(reply('bad')); change(d); bad.append(json.dumps(d)+'\n')
+        odd=reply('c',content=[{'type':'tool_use','name':'Bash','input':'text'}])
+        d=json.loads(reply('e')); d['message']['id']=[1]; listed=json.dumps(d)+'\n'
+        path=self.agent(reply('a')+''.join(bad)+odd+listed+reply('b',stop='end_turn'))
+        self.assertEqual((self.only()['count'],self.only()['result']),(448,'Match'))
+        self.assertIn('> Bash',sessions.render(path))
+
+    def test_handback_finishes_agent(self):
+        report={'type':'tool_use','name':'SubagentHandback','input':{'message':'> 123456 final\n123456 report'}}
+        path=self.agent(reply('a')+reply('b',content=[report])+reply('b',content=[]))
+        self.assertEqual((self.only()['result'],self.only()['working']),('Match',False))
+        self.assertEqual(sessions.answer(path),'> 123456 final\n123456 report')
+
+    def test_interrupted_agent_is_open_but_not_working(self):
+        path=self.agent(reply('a'))
+        self.assertTrue(self.only()['working'])
+        old=time.time()-2*sessions.LIVE
+        os.utime(path,(old,old))
+        self.assertEqual((self.only()['result'],self.only()['working']),('Open',False))
+
+    def test_failure_before_first_reply(self):
+        self.agent(reply('x','<synthetic>',isApiErrorMessage=True))
+        d=self.only()
+        self.assertEqual((d['result'],d['actual'],d['count'],d['working']),('Failed','—',None,False))
+        self.assertIn('Failed',ui.model_line(d,134))
+        self.assertIn('1 alerts',ui.totals([d]))
+
+    def test_early_mismatch_and_window_suffix(self):
+        self.agent(reply('a',requestedModel='claude-fable-5-2')+reply('b',stop='end_turn'))
+        self.assertEqual(self.only()['result'],'Mismatch')
+        self.agent(reply('a',requestedModel='claude-opus-5-6[1m]',stop='end_turn'))
+        self.assertEqual(self.only()['result'],'Match')
+
+    def test_replaced_transcript(self):
+        path=self.agent(reply('a')+reply('b'))
+        self.assertEqual(self.only()['count'],224)
+        path.write_text(reply('c'))
+        self.assertEqual(self.only()['count'],112)
+        other=path.with_suffix('.new')
+        other.write_text(reply('d')+reply('e')+reply('f'))
+        other.replace(path)
+        self.assertEqual(self.only()['count'],336)
+
+    def test_failed_session_marks_only_current_issue(self):
+        (self.base/'s1.jsonl').write_text(reply('a')+reply('b',gitBranch='main',timestamp='2026-12-29T15:00:00Z')
+            +reply('x','<synthetic>',isApiErrorMessage=True))
+        self.assertEqual({d['issue']:d['result'] for d in sessions.launches(self.base)},{'7':'Match','-':'Failed'})
+
+    def test_session_splits_by_model(self):
+        (self.base/'s1.jsonl').write_text(reply('a')+reply('b','claude-sonnet-5-6'))
+        self.assertEqual({d['actual'] for d in sessions.launches(self.base)},{'claude-opus-5-6','claude-sonnet-5-6'})
+
+    def test_oversized_tool_output_and_newest(self):
+        path=self.agent(reply('a')+json.dumps({'type':'user','x':'y'*(1<<21)})+'\n')
+        self.assertIn('text a',sessions.render(path))
+        older=self.base/'old.jsonl'
+        older.write_text(reply('z'))
+        os.utime(older,(1,1))
+        self.assertEqual(sessions.newest(self.base),path)
+
+    def test_snapshot_and_merged_history(self):
+        self.agent(reply('a'),'GH-9 review a\x1b[31mb')
+        data=self.base/'loop'
+        (data/'audit').mkdir(parents=True)
+        (data/'paused').touch()
+        (data/'state.json').write_text(json.dumps({'issue':5,'detail':'Blocked reason'}))
+        for run in ('20200101-000000-000000','20300101-000000-000000'):
+            (data/'audit'/(run+'.json')).write_text(json.dumps(
+                {'run':run,'issue':5,'role':'review','requested':'gpt','exit':0,'output':True}))
+        read=sessions.launches
+        with mock.patch.object(ui,'D',data), mock.patch.object(ui,'command',lambda *a:''), \
+             mock.patch.object(sessions,'launches',lambda:read(self.base)):
+            title,side=ui.snapshot()
+            self.assertIn('Claude running  /  #9 review',title)
+            self.assertIn('paused',title)
+            self.assertEqual(side[:5],['NEXT','Paused · check blocker below','','SCHEDULER','Blocked reason'])
+            self.assertIn('CLAUDE',side)
+            self.assertNotIn('\x1b','\n'.join(side))
+            self.assertEqual([d['issue'] for d in ui.launches(2)],[5,'9'])
+            self.assertEqual(len(ui.launches()),3)
+            self.assertFalse(ui.matches_query(read(self.base)[0],'subagents'))
 
     def test_render_omits_private_output(self):
         content=[{'type':'thinking','thinking':'SECRET'},{'type':'tool_use','name':'Bash','input':{'command':'run\nSECRET'}}]

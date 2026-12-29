@@ -32,7 +32,7 @@ r            Refresh now
 Esc          Clear filter, close detail or return to Live
 q            Quit
 
-Match means the launch evidence agrees with the request. It says nothing about test or review acceptance. Open means no recorded exit. Running · Claude refers to Claude Code, not the scheduler. Token totals exclude missing counts and cached input. Context is the largest single request. Claude rows come from its own transcripts. A main session is split by issue branch and stays Open while recently written. Log views show the last 64 KiB. No key changes scheduler state."""
+Match means the launch evidence agrees with the request. It says nothing about test or review acceptance. Open means no recorded exit. Claude running refers to Claude Code, not the scheduler. The scheduler state follows it. Token totals exclude missing counts and cached input. Context is the largest single request. Claude rows come from its own transcripts. A main session is split by issue branch and stays Open while recently written. Claude logs show replies and tool summaries, which can include part of a command. Log views show the last 64 KiB. No key changes scheduler state."""
 def tail(path, size=65536):
     try:
         with path.open('rb') as f:
@@ -144,17 +144,22 @@ def snapshot():
     elif wait>now: nxt=f'Eligible {clock(wait)} · in {age(wait-now)}'
     elif pid: nxt='Next tick after this run finishes'
     else: nxt='Waiting for scheduler timer'
-    working=[d for d in sessions.launches() if d['result']=='Open']
+    working=[d for d in sessions.launches() if d['working']]
     title=f"{state}  /  #{s.get('issue','–')}  {phase}"
-    if working: title='Running · Claude  /  '+', '.join(dict.fromkeys(f"#{d['issue']} {d['role']}" for d in working))+f'  ·  scheduler {state.lower()}'
+    if working:
+        names=list(dict.fromkeys(f"#{d['issue']} {d['role']}" for d in working))
+        title='Claude running  /  '+', '.join(names[:3])+(f' +{len(names)-3}' if len(names)>3 else '')+f'  ·  scheduler {state.lower()}'
     elif s.get('updated'): title+='  ·  '+age(now-s['updated'])+' since update'
-    side=['CLAUDE',*(f"#{d['issue']} {d['role']} · {short(d['actual'])} · {d['reason']}" for d in working),''] if working else []
-    side+=['NEXT',nxt,'', 'SCHEDULER',s.get('detail','Waiting for first transition')]
+    side=['NEXT',nxt,'', 'SCHEDULER',s.get('detail','Waiting for first transition')]
     if s.get('pending'): side.append('Queued role · '+s['pending']['role'])
+    if working: side+=['','CLAUDE',*(f"#{d['issue']} {d['role']} · {short(d['actual'])} · {d['reason']}" for d in working)]
     if pid:
         side+=['','PROCESSES',*processes(pid)]
     side+=['','WORKER NOTES',*tail(D.parent/'STATUS.md').splitlines()]
     return title,side
+
+def matches_query(d,query):
+    return query.lower().lstrip('#') in json.dumps({k:v for k,v in d.items() if k!='log'}).lower()
 
 def newest(pattern):
     try: return max(D.parent.glob(pattern),key=lambda p:p.stat().st_mtime,default=None)
@@ -206,12 +211,12 @@ def monitor(win,tab):
                     a=latest[0]
                     side[0:0]=[f"Latest · {a['role']} / {a['actual']} / {a['result']}"]
             if anchor:
-                matches=[d for d in records if query.lower().lstrip('#') in json.dumps(d).lower()]
+                matches=[d for d in records if matches_query(d,query)]
                 pos=next((i for i,d in enumerate(matches) if d==anchor or (tab==1 and d['run']==anchor['run'])),pos)
             refresh=time.monotonic()+3
         h,w=win.getmaxyx()
         win.erase()
-        rows=[d for d in records if query.lower().lstrip('#') in json.dumps(d).lower()]
+        rows=[d for d in records if matches_query(d,query)]
         pos=min(pos,max(0,len(rows)-1))
         page=max(1,h-6)
         islog=tab==0 or detail is not None
@@ -225,7 +230,7 @@ def monitor(win,tab):
                 paint(win,0,x,w-x,label,bold|(c.A_REVERSE if tab==i else accent))
                 x+=len(label)
             if w>x+10: paint(win,0,w-9,9,clock(time.time()),accent)
-            paint(win,1,0,w,title,bold|(good if title.startswith('Running') else bad if 'paused' in title or 'Failed' in title else warn))
+            paint(win,1,0,w,title,bold|(good if title.startswith('Claude') and 'failed' not in title else bad if 'paused' in title or 'ailed' in title else good if title.startswith('Running') else warn))
             if islog:
                 x,y=0,2
                 if detail is None:

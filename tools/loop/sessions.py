@@ -10,7 +10,11 @@ from paths import ROOT
 
 ROLES = ('select', 'routine', 'complex', 'design', 'review', 'publish')
 FRESH = 300  # A main session has no exit record. Treat recent writes as open.
+LIVE = 1200  # An agent may wait this long on tests without writing.
+SHOWN = 65536
+FRESH_INPUT = ('input_tokens', 'cache_creation_input_tokens')
 _parsed = {}
+_rendered = {}
 
 
 def project(root=ROOT):
@@ -18,47 +22,80 @@ def project(root=ROOT):
     return base/'projects'/re.sub(r'[^A-Za-z0-9]', '-', str(root))
 
 
-def objects(lines):
-    for raw in lines:
-        try:
-            d = json.loads(raw)
-        except ValueError:
-            continue
-        if isinstance(d, dict):
-            yield d
-
-
-def parse(path):
-    """Read complete lines appended since the last call. One entry per message."""
-    size = path.stat().st_size
-    seen = _parsed.get(path)
-    if not seen or size < seen['offset']:
-        seen = _parsed[path] = {'offset': 0, 'messages': {}, 'failed': False}
-    with path.open('rb') as f:
-        f.seek(seen['offset'])
-        data = f.read(size-seen['offset'])
-    data = data[:data.rfind(b'\n')+1]
-    seen['offset'] += len(data)
-    for d in objects(raw for raw in data.splitlines() if b'"assistant"' in raw):
-        m = d.get('message')
-        if d.get('type') != 'assistant' or not isinstance(m, dict):
-            continue
-        # Claude Code records quota and API failures as synthetic replies.
-        seen['failed'] = bool(d.get('isApiErrorMessage'))
-        if m.get('model') == '<synthetic>' or not m.get('id'):
-            continue
-        # Content blocks of one reply repeat its ID and usage. Keep the last.
-        first = seen['messages'].get(m['id'], d)
-        seen['messages'][m['id']] = dict(
-            time=first.get('time') or d.get('timestamp', ''), model=m.get('model'),
-            requested=d.get('requestedModel') or m.get('model'),
-            effort=d.get('effort'), branch=d.get('gitBranch') or '',
-            stop=m.get('stop_reason'), usage=m.get('usage') or {})
-    return seen
+def clean(text):
+    return ''.join(ch for ch in text if ch.isprintable() or ch == '\n')
 
 
 def stamp(iso):
     return datetime.fromisoformat(iso).astimezone().strftime('%Y%m%d-%H%M%S')
+
+
+def name(value):
+    """Model ID without a context-window suffix such as [1m]."""
+    return clean(value).split('[')[0]
+
+
+def reply(raw):
+    """Validate one line. Return None for anything but an assistant reply."""
+    try:
+        d = json.loads(raw)
+        if d['type'] != 'assistant':
+            return None
+        m = d['message']
+        blocks = [b for b in m['content'] if isinstance(b, dict)]
+        usage = {k: v for k, v in (m.get('usage') or {}).items() if type(v) is int}
+        # Subagents can end with a tool call that carries the final report.
+        reports = [b['input']['message'] for b in blocks
+                   if b.get('type') == 'tool_use' and b.get('name') == 'SubagentHandback']
+        return dict(
+            id=str(m['id']), time=d['timestamp'], clock=stamp(d['timestamp']),
+            model=name(m['model']), requested=name(d.get('requestedModel') or m['model']),
+            effort=clean(str(d.get('effort') or '')), branch=str(d.get('gitBranch') or ''),
+            done=m.get('stop_reason') == 'end_turn' or bool(reports), usage=usage,
+            # Quota and API failures are recorded as synthetic replies.
+            failed=bool(d.get('isApiErrorMessage')), synthetic=m['model'] == '<synthetic>',
+            text=[clean(t) for t in [b.get('text') for b in blocks if b.get('type') == 'text']
+                  + reports if isinstance(t, str) and t],
+            tools=[brief(b) for b in blocks if b.get('type') == 'tool_use'])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def brief(block):
+    given = block.get('input')
+    given = given if isinstance(given, dict) else {}
+    detail = given.get('description') or given.get('file_path') or given.get('command') or ''
+    return clean(f"> {block.get('name')}  "+str(detail).split('\n')[0][:200])
+
+
+def replies(data):
+    return [r for raw in data.splitlines() if b'"assistant"' in raw and (r := reply(raw))]
+
+
+def parse(path):
+    """Read complete lines appended since the last call. One entry per message."""
+    info = path.stat()
+    seen = _parsed.get(path)
+    if not seen or info.st_size < seen['offset'] or info.st_ino != seen['inode']:
+        seen = _parsed[path] = dict(offset=0, inode=info.st_ino, messages={},
+                                    failed=False, first='')
+    with path.open('rb') as f:
+        f.seek(seen['offset'])
+        data = f.read(info.st_size-seen['offset'])
+    data = data[:data.rfind(b'\n')+1]
+    seen['offset'] += len(data)
+    for r in replies(data):
+        seen['first'] = seen['first'] or r['time']
+        seen['failed'] = r['failed']
+        if r['synthetic']:
+            continue
+        # Blocks of one reply repeat its ID and usage. Keep the last, but any
+        # block may have carried the final report.
+        old = seen['messages'].get(r['id'], r)
+        r.update(time=old['time'], done=r['done'] or old['done'])
+        del r['text'], r['tools']
+        seen['messages'][r['id']] = r
+    return seen
 
 
 def branch_issue(branch):
@@ -66,24 +103,21 @@ def branch_issue(branch):
     return match[1] if match else '-'
 
 
-def row(messages, path, **fields):
-    def used(m, *keys):
-        return sum(m['usage'].get(k) or 0 for k in keys)
-    fresh = ('input_tokens', 'cache_creation_input_tokens')
-    last = messages[-1]
+def used(m, *keys):
+    return sum(m['usage'].get(k, 0) for k in keys)
+
+
+def row(messages, path, failed, done, **fields):
+    odd = next((m for m in messages if m['model'] != m['requested']), None)
+    shown = odd or messages[-1]
     return dict(
-        run=stamp(messages[0]['time'])+'-'+path.stem[-8:], requested=last['requested'],
-        actual=last['model'], effort=last['effort'], head='', log=str(path),
-        count=sum(used(m, *fresh, 'output_tokens') for m in messages),
+        run=stamp(messages[0]['time'])+'-'+path.stem[-8:], requested=shown['requested'],
+        actual=shown['model'], effort=shown['effort'], head='', log=str(path),
+        count=sum(used(m, *FRESH_INPUT, 'output_tokens') for m in messages),
         cached=sum(used(m, 'cache_read_input_tokens') for m in messages),
-        context=max(used(m, *fresh, 'cache_read_input_tokens') for m in messages),
+        context=max(used(m, *FRESH_INPUT, 'cache_read_input_tokens') for m in messages),
+        result='Mismatch' if odd else 'Failed' if failed else 'Match' if done else 'Open',
         **fields)
-
-
-def verdict(d, failed, done):
-    if d['actual'] != d['requested']:
-        return 'Mismatch'
-    return 'Failed' if failed else 'Match' if done else 'Open'
 
 
 def main_rows(path):
@@ -96,27 +130,32 @@ def main_rows(path):
     recent = time.time()-path.stat().st_mtime < FRESH
     for (issue, _), messages in groups.items():
         current = messages[-1]['time'] == latest
-        d = row(messages, path, issue=issue, role='main', reason='Coordinating session')
-        d['result'] = verdict(d, current and seen['failed'], not (current and recent))
-        yield d
+        yield row(messages, path, current and seen['failed'], not (current and recent),
+                  issue=issue, role='main', reason='Coordinating session',
+                  working=current and recent and not seen['failed'])
 
 
 def agent_rows(path):
     seen = parse(path)
     messages = list(seen['messages'].values())
-    if not messages:
-        return
     try:
         meta = json.loads(path.with_suffix('.meta.json').read_text())
-        reason = str(meta.get('description') or '')
+        reason = clean(str(meta.get('description') or '')).replace('\n', ' ')
     except (OSError, ValueError, AttributeError):
         reason = ''
     named = re.match(r'GH-(\w+)\s+(\w+)', reason)
-    d = row(messages, path, reason=reason or 'Subagent',
-            issue=named[1] if named else branch_issue(messages[0]['branch']),
-            role=named[2] if named and named[2] in ROLES else 'agent')
-    d['result'] = verdict(d, seen['failed'], messages[-1]['stop'] == 'end_turn')
-    yield d
+    fields = dict(reason=reason or 'Subagent',
+                  issue=named[1] if named else branch_issue(messages[0]['branch'] if messages else ''),
+                  role=named[2] if named and named[2] in ROLES else 'agent')
+    if messages:
+        done = messages[-1]['done']
+        recent = time.time()-path.stat().st_mtime < LIVE
+        yield row(messages, path, seen['failed'], done,
+                  working=recent and not done and not seen['failed'], **fields)
+    elif seen['failed']:
+        yield dict(run=stamp(seen['first'])+'-'+path.stem[-8:], requested='—', actual='—',
+                   effort='', head='', log=str(path), count=None, cached=None, context=None,
+                   result='Failed', working=False, **fields)
 
 
 def launches(base=None):
@@ -126,7 +165,7 @@ def launches(base=None):
         for path in base.glob(pattern):
             try:
                 rows += reader(path)
-            except (OSError, ValueError, TypeError, AttributeError):
+            except OSError:
                 continue
     return rows
 
@@ -141,36 +180,36 @@ def newest(base=None):
     return max(paths, default=(0, None))[1]
 
 
-def brief(block):
-    given = block.get('input') or {}
-    detail = given.get('description') or given.get('file_path') or given.get('command') or ''
-    return f"> {block.get('name')}  "+str(detail).split('\n')[0][:200]
-
-
-def render(path, size=1 << 20):
-    """Readable replies and tool names. Omits prompts, thinking and tool output."""
+def latest_replies(path, size=1 << 20):
+    """Replies near the end. Look further back past oversized tool output."""
     try:
+        total = path.stat().st_size
         with path.open('rb') as f:
-            f.seek(max(0, path.stat().st_size-size))
-            lines = f.read(size).splitlines()
+            while True:
+                f.seek(max(0, total-size))
+                found = replies(f.read(size))
+                if found or size >= total:
+                    return found
+                size *= 4
+    except OSError:
+        return []
+
+
+def render(path):
+    """Reply text and tool summaries. Omits prompts, thinking and tool output."""
+    try:
+        info = path.stat()
     except OSError:
         return ''
-    out = []
-    for d in objects(raw for raw in lines if b'"assistant"' in raw):
-        m = d.get('message')
-        if d.get('type') != 'assistant' or not isinstance(m, dict):
-            continue
-        for block in m.get('content') or []:
-            if not isinstance(block, dict):
-                continue
-            text = block.get('text') if block.get('type') == 'text' else \
-                brief(block) if block.get('type') == 'tool_use' else None
-            if text:
-                out.append(f"{stamp(d['timestamp'])[9:]} {text}")
-    return ''.join(ch for ch in '\n'.join(out) if ch.isprintable() or ch == '\n')
+    key = (path, info.st_size, info.st_mtime_ns)
+    if key not in _rendered:
+        text = '\n'.join(f"{r['clock'][9:]} {part}"
+                         for r in latest_replies(path) for part in r['text']+r['tools'])
+        _rendered.clear()
+        _rendered[key] = text[-SHOWN:]
+    return _rendered[key]
 
 
 def answer(path):
-    """The last reply that contains text."""
-    parts = re.split(r'\n(?=\d{6} )', render(path))
-    return next((p[7:] for p in reversed(parts) if not p[7:].startswith('> ')), '')
+    """The final report, or the last reply that contains text."""
+    return next((r['text'][-1] for r in reversed(latest_replies(path)) if r['text']), '')
