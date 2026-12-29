@@ -8,17 +8,22 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-[GH-260](docs/experimental/GH-260.md) advances milestone 3 from
-`2ddc360832e644effa3d4aadaf82bcae9cfb1e43`. Replay with
-`python3 -B -m tests.compiler_six_slot_acceptance --report`. The six-slot
-profile stages 39 of 948 descriptors, including `evals/0.5` with 186 ordered
-openings. The mutation refuses a wrong arity before construction and the
-fresh retry reproduces the clean prefix. Ordinal 39, `lower_op/0.10`, needs
-a checked field representation for `None`. G2 remains unpublished and
-inactive. The frozen GH-257 four-slot replay remains available.
+[GH-261](docs/experimental/GH-261.md) advances milestone 3 from
+`b2ba0313cba19677e5e71c3bdf2196c810ab98e0`. The frozen Plan is
+`9b9ea04ab19b870aed3e6912fadc00bf6507b55e` and owns
+`docs/experimental/GH-261-plan.md` and
+`tests/compiler_checked_literal_acceptance.py`.
 
-Check independent review for the exact GH-260 head and required hosted CI
-before merging.
+Replay with `python3 -B -m tests.compiler_checked_literal_acceptance --report`.
+Ordinal 39 stages the exact typed None literal with 46 ordered openings.
+The mutation refuses integer zero before construction, and a fresh retry
+reproduces the clean prefix. The checked literal profile stages 43 of 948
+descriptors. Ordinal 43, `lower_op/0.103`, requires a checked structured
+canonical literal field. G2 stays unpublished and inactive. The frozen
+GH-257 and GH-260 replays remain available.
+
+Verify the independent verdict on the exact GH-261 head and required
+hosted CI and resolve feedback before merging.
 
 ## First five minutes
 
