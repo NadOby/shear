@@ -71,8 +71,9 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   interprets the compiler in Python for each descriptor shape, so its count
   is not native compiler coverage. [GH-274](experimental/GH-274.md) replaces
   it as the direction. It translates `upper`, `evals` and `child` once, without
-  a heap or knowledge of the inputs. Extend the same translator to `lower_op`
-  before comparing G2 with G3.
+  a heap or knowledge of the inputs. [GH-277](experimental/GH-277.md) extends
+  it to the whole node compiler. One native image compiles all 948 descriptors.
+  Python still translates the compiler, builds descriptors and admits chunks.
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones

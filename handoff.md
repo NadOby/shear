@@ -8,18 +8,18 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-274 is active on `task/274-native-functions`, based on `4b6dd90`. Its
-[Plan](docs/experimental/GH-274-plan.md) and acceptance were frozen at
-`c8487bf334419367dd3a37a306df2b93fdd6a605`. The
-[result](docs/experimental/GH-274.md) is positive for `upper`, `evals` and
-`child`. Independent review of `a0a1eaf` found two unsafe size formulas.
-Both are fixed and independent review accepted
-`13596446d588c50f305a87d9c17d90d8709193d7`. Next check hosted CI on its PR,
-publish and verify closure.
+GH-277 is active on `task/277-native-node-compiler`. Its
+[Plan](docs/experimental/GH-277-plan.md) and acceptance were frozen at
+`e57b143ada1107cebe42d80ad4fd034bf7d45ac8`. The
+[result](docs/experimental/GH-277.md) is positive. Independent review rejected
+`0fef60e` for a wrong result shape. The fix and its regression cases follow.
+Next publish and verify closure.
 
-The proposed successor translates `lower_op` with the same translator and
-first adds a storage check to each append. It replaces a separate G2 to G3
-comparison. [GH-275](https://github.com/NadOby/shear/issues/275) proposes
+[GH-278](https://github.com/NadOby/shear/issues/278) then adds the native
+checks to CI. `main` accepts a merge only after `tests` passes. The owner
+approved a small trial of contracts as constraints with roles after that, and
+will decide the next step from its results.
+[GH-275](https://github.com/NadOby/shear/issues/275) proposes
 application-shaped canaries.
 
 The Codex scheduler is stopped at the owner's request. Do not restart it
