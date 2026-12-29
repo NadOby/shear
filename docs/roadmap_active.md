@@ -56,9 +56,10 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   `evals/0.5` with six operand slots and 186 ordered openings and extends
   the prefix to 39 of 948. [GH-261](experimental/GH-261.md) stages
   `lower_op/0.10` with a checked None literal and 46 ordered openings.
-  The prefix reaches 43 of 948. Ordinal 43, `lower_op/0.103`, requires a
-  checked representation for a structured canonical literal. G2 remains
-  unpublished and inactive.
+  The prefix reaches 43 of 948. [GH-263](experimental/GH-263.md) stages
+  the checked canonical singleton at ordinal 43 with 46 ordered openings
+  and reaches 62 of 948. Ordinal 62, `lower_op/0.120`, requires checked
+  empty-tuple transport. G2 remains unpublished and inactive.
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones

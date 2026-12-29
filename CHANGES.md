@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-263. [Stage a checked structured canonical literal through ordinary G2 rebuilds](docs/experimental/GH-263.md), verify field-level refusal and fresh recovery, and locate the empty tuple boundary after 62 admissions.
 - GH-261. [Stage a checked None literal through ordinary G2 rebuilds](docs/experimental/GH-261.md), verify typed refusal and fresh recovery, and locate the structured literal boundary after 43 admissions.
 - GH-260. [Stage six-operand LLVM descriptors through ordinary G2 rebuilds](docs/experimental/GH-260.md), verify the four-child result and refusal recovery, and locate the next field-type boundary after 39 admissions.
 - GH-257. [Stage checked LLVM calls and downstream descriptors in ordinary G2 staging](docs/experimental/GH-257-results.md), verify three exact recoveries, and locate the six-slot transport boundary after 29 admissions.

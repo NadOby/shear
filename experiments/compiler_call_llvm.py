@@ -11,6 +11,8 @@ OPERAND_SLOTS = 4
 SIX_OPERAND_SLOTS = 6
 NONE_MARKER = "N"
 NONE_PAYLOAD = NONE_MARKER.encode("ascii").ljust(WIDTH, b"\0")
+STRUCTURED_MARKER = "T"
+STRUCTURED_HEADER = STRUCTURED_MARKER.encode("ascii") + b"\x01S"
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,8 @@ def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS):
     require(operand_slots in (OPERAND_SLOTS, SIX_OPERAND_SLOTS))
     require(1 <= size <= operand_slots)
     require(NONE_MARKER not in tags or (kind, tuple(tags)) == ("lit", (NONE_MARKER,)))
+    require(STRUCTURED_MARKER not in tags or
+            (operand_slots == SIX_OPERAND_SLOTS and shape == ("lit", STRUCTURED_MARKER)))
     constants, code, suppliers = [], [], []
     names = {}
 
@@ -64,6 +68,23 @@ def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS):
                         f"i32 {mode}, ptr {outgoing})")
         guard(assign(f"icmp eq i32 {status}, 0"))
 
+    def structured_guard(pointer):
+        def read_byte(index):
+            address = assign(f"getelementptr i8, ptr {pointer}, i64 {index}")
+            return assign(f"load i8, ptr {address}")
+
+        for index, expected in enumerate(STRUCTURED_HEADER):
+            guard(assign(f"icmp eq i8 {read_byte(index)}, {expected}"))
+        length = read_byte(3)
+        guard(assign(f"icmp ne i8 {length}, 0"))
+        guard(assign(f"icmp ule i8 {length}, {WIDTH - 4}"))
+        for index in range(WIDTH - 4):
+            byte = read_byte(index + 4)
+            content = assign(f"icmp ult i8 {index}, {length}")
+            ascii_byte = assign(f"icmp sgt i8 {byte}, 0")
+            zero = assign(f"icmp eq i8 {byte}, 0")
+            guard(assign(f"select i1 {content}, i1 {ascii_byte}, i1 {zero}"))
+
     operands = []
     count = "0"
     for index in range(operand_slots):
@@ -83,6 +104,8 @@ def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS):
                 canonical = assign(
                     f"load i{WIDTH * 8}, ptr {constant(NONE_MARKER)}, align 1")
                 guard(assign(f"icmp eq i{WIDTH * 8} {raw}, {canonical}"))
+            elif tag == STRUCTURED_MARKER:
+                structured_guard(pointer)
             operands.append(Field(tag, pointer))
 
     def open_chunk(node):
@@ -232,6 +255,15 @@ def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS):
         emit_byte(len(row))
         for field in row:
             emit_field(field)
+        if fault == "structured" and row[0] == "LIT":
+            require(len(row) == 2 and type(row[1]) is Field and row[1].tag == STRUCTURED_MARKER)
+            # Replace the final string byte while preserving the checked field shape.
+            length_ptr = assign(f"getelementptr i8, ptr %out, i64 {offset - WIDTH + 3}")
+            length = assign(f"load i8, ptr {length_ptr}")
+            index = assign(f"zext i8 {length} to i64")
+            address = assign(f"getelementptr i8, ptr %out, i64 {offset - WIDTH + 3}")
+            last = assign(f"getelementptr i8, ptr {address}, i64 {index}")
+            code.append(f"  store i8 {ord('X')}, ptr {last}")
     require(offset <= CAPACITY)
     code.extend((f"  ret i32 {offset}", "fail:", "  ret i32 -1", "}"))
     return "\n".join((
