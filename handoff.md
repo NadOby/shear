@@ -8,22 +8,22 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-[GH-266](docs/experimental/GH-266.md) advances milestone 3 from
-`b25144633b73ab1b4c97372e55c41f2f80a674bb`. The frozen Plan is
-`36ae98baeefbeb34caee51b7d5d84931254a67de` and owns
-`docs/experimental/GH-266-plan.md` and
-`tests/compiler_checked_empty_tuple_acceptance.py`.
+GH-268 starts at `01174a660532f1cf9e84a73d912aae7228c751d9`, the merge
+of GH-266 through PR #267 after successful required hosted checks.
+[GH-266](docs/experimental/GH-266.md) stages 173 of 948 descriptors.
+Ordinal 173, `lower_op/0.220`, requires 1,061 bytes against the prior
+1,024-byte result buffer.
 
-Replay with `python3 -B -m tests.compiler_checked_empty_tuple_acceptance --report`.
-Ordinal 62 stages the checked canonical empty tuple with 46 ordered openings.
-A well-formed wrong result refuses before construction and recovery reproduces
-the 173-of-948 prefix. Ordinal 173, `lower_op/0.220`, needs 1,061 bytes in
-the current 1,024-byte result buffer. G2 stays unpublished and inactive.
-The frozen GH-257, GH-260, GH-261 and GH-263 replays remain available.
+The [GH-268 Plan](docs/experimental/GH-268-plan.md) owns that document and
+`tests/compiler_checked_result_transport_acceptance.py`. Locate its
+frozen commit with
+`git log -1 --format=%H --diff-filter=A -- docs/experimental/GH-268-plan.md`.
 
-Local focused acceptance, frozen replays, all lanes, constraint probes and
-the golden comparison passed. Independent review and hosted CI are pending.
-Verify both against the exact published head before merging.
+Next is independent Plan review, then Execute. Replay the baseline with
+`python3 -B -m tests.compiler_checked_empty_tuple_acceptance --report`.
+The new acceptance requires exact hosted parity with 213 ordered openings,
+receiver extent refusal, fresh recovery and the next measured gap. G2
+stays unpublished and inactive. Implementation and terminal checks are pending.
 
 ## First five minutes
 
