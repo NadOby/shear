@@ -1,12 +1,10 @@
-name: Semantic model
+name: Diagnostics (manual)
+
+# Started by hand only. tests.yml checks pull requests and main.
 
 on:
   workflow_dispatch:
     inputs:
-      generated_cases:
-        description: "Generated cases per participating family; 0 uses ordinary defaults"
-        required: false
-        default: "0"
       mutation_count:
         description: "Mutation sites per selected file; 0 skips campaign"
         required: false
@@ -52,96 +50,12 @@ on:
         default: false
         type: boolean
 
-  push:
-    paths:
-      - "shear/**"
-      - "tests/**"
-      - "README.md"
-      - "CLAUDE.md"
-      - "CHANGES.md"
-      - "docs/**"
-      - ".github/workflows/semantic-model.yml"
-
-  pull_request:
-    paths:
-      - "shear/**"
-      - "tests/**"
-      - "README.md"
-      - "CLAUDE.md"
-      - "CHANGES.md"
-      - "docs/**"
-      - ".github/workflows/semantic-model.yml"
+permissions:
+  contents: read
 
 jobs:
-  tests:
-    runs-on: ubuntu-latest
-
-    name: tests
-
-    env:
-      SHEAR_CASES: ${{ inputs.generated_cases || '0' }}
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-
-      - name: Run every lane, one process per lane
-        run: python -m tests.lanes --all
-
-      - name: Run Task 24 experimental probes
-        run: python -m unittest discover -s tests -t . -p 'constraint_function_*_probe.py' -v
-
-      - name: Compare golden records with the base
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
-            python -m tests.golden --base "$BEFORE"
-          else
-            python -m tests.golden --against origin/main
-          fi
-
-  gh123-acceptance:
-    name: GH-123 acceptance shard ${{ matrix.shard }} of 8
-    if: ${{ github.ref == 'refs/heads/task/123-complete-constraints' || github.head_ref == 'task/123-complete-constraints' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-
-    concurrency:
-      group: gh123-acceptance-${{ github.ref }}-${{ matrix.shard }}
-      cancel-in-progress: true
-
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-
-      - name: Run frozen acceptance shard
-        env:
-          PYTHONUNBUFFERED: "1"
-          SHARD: ${{ matrix.shard }}
-        run: >-
-          python -m tests.test_constraint_functions_complete
-          --shard "$SHARD"
-          --shards 8
-
   content-baseline:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.content_baseline == true }}
-    needs: tests
+    if: ${{ inputs.content_baseline == true }}
 
     runs-on: ubuntu-latest
     name: content baseline diagnostics
@@ -173,7 +87,7 @@ jobs:
           if-no-files-found: warn
 
   mutation-plan:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mutation_count != '' && inputs.mutation_count != '0' }}
+    if: ${{ inputs.mutation_count != '' && inputs.mutation_count != '0' }}
 
     runs-on: ubuntu-latest
     name: mutation plan
@@ -329,7 +243,7 @@ jobs:
           if-no-files-found: warn
 
   coverage-diagnostics:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.coverage_diagnostics == true }}
+    if: ${{ inputs.coverage_diagnostics == true }}
 
     runs-on: ubuntu-latest
     name: mutation coverage diagnostics
@@ -359,7 +273,7 @@ jobs:
           if-no-files-found: warn
 
   hosted-diagnostics:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.hosted_diagnostics == true }}
+    if: ${{ inputs.hosted_diagnostics == true }}
 
     runs-on: ubuntu-latest
     name: task 30 hosted-pipeline diagnostics

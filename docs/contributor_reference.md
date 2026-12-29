@@ -80,6 +80,11 @@ semantic and security gates.
 
       python3 -m tests.lanes --all
 
+  The `tests` job runs on every pull request update and on `main` after a merge,
+  for any changed path, so it can be a required check. It also runs the
+  `tools/loop` tests. Mutation campaigns and diagnostics start by hand from
+  `.github/workflows/semantic-model.yml`.
+
 - Every ordinary `tests/test_*.py` module must appear in exactly one lane in
   `tests/lanes.py`. Adding a test module without assigning it to a lane, listing
   it twice, or leaving a stale lane entry makes CI fail.
