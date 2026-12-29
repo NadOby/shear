@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from textwrap import wrap
 
+import sessions
 from paths import DATA as D
 TABS = ['Live', 'Models', 'Timeline', 'Help']
 HELP = """SHEAR   /   Operator guide
@@ -18,7 +19,7 @@ HELP = """SHEAR   /   Operator guide
 4 or ?     This guide
 
 ← → or 1–4   Switch views
-Tab          Cycle worker, test and milestone logs on Live
+Tab          Cycle Claude, worker, test and milestone logs on Live
 j k          Scroll the Live sidebar or select a history row
 ↑ ↓ PgUp PgDn   Scroll log or history
 Enter        Open selected run's log or transition details
@@ -31,7 +32,7 @@ r            Refresh now
 Esc          Clear filter, close detail or return to Live
 q            Quit
 
-Match means the launch evidence agrees with the request. It says nothing about test or review acceptance. Open means no recorded exit. Only service status indicates a running scheduler. Token totals exclude missing counts. Log views show the last 64 KiB. No key changes scheduler state."""
+Match means the launch evidence agrees with the request. It says nothing about test or review acceptance. Open means no recorded exit. Running · Claude refers to Claude Code, not the scheduler. Token totals exclude missing counts and cached input. Context is the largest single request. Claude rows come from its own transcripts. A main session is split by issue branch and stays Open while recently written. Log views show the last 64 KiB. No key changes scheduler state."""
 def tail(path, size=65536):
     try:
         with path.open('rb') as f:
@@ -79,17 +80,25 @@ def launches(limit=100):
         else: result='Match'
         d.update(result=result,actual=actual or '—',count=int(count) if count else None)
         rows.append(d)
-    return rows
+    rows+=sessions.launches()
+    return sorted(rows,key=lambda d:d['run'],reverse=True)[:limit]
+
+def short(model):
+    return model.removeprefix('claude-')
 
 def model_line(d,w):
     run=d['run']
     date=f'{run[4:6]}/{run[6:8]} {run[9:11]}:{run[11:13]}'
     tokens=f"{d['count']:,}" if d['count'] is not None else '—'
     role=d['role']
-    model=d['actual']
-    if w<69: return f"{date[-5:]} #{d['issue']:<4} {model.split('-')[-1]:7} {d['result']:8} {tokens:>9}"
+    model=short(d['actual'])
+    if w<69:
+        name=model.split('-')[0 if model!=d['actual'] else -1]
+        return f"{date[-5:]} #{d['issue']:<4} {name:7} {d['result']:8} {tokens:>9}"
     line=f"{date}  #{d['issue']:<4}  {role:8}  {model:15} {d['result']:8} {tokens:>10}"
-    return line+(f"   {d['requested']}" if w>=88 else '')
+    if w>=88: line+=f"   {short(d['requested']):15}"
+    if w>=100: line+=f"{str(d['context']//1000)+'k' if d.get('context') else '—':>7}  {d.get('effort') or ''}"
+    return line.rstrip()
 
 def totals(rows):
     known=[d['count'] for d in rows if d['count'] is not None]
@@ -97,7 +106,7 @@ def totals(rows):
 
 def table(w):
     if w<69: return 'TIME  ISSUE MODEL   AUDIT       TOKENS'
-    return 'DATE  TIME   ISSUE  ROLE      REPORTED        AUDIT        TOKENS'+('   REQUESTED' if w>=88 else '')
+    return 'DATE  TIME   ISSUE  ROLE      REPORTED        AUDIT        TOKENS'+('   REQUESTED      ' if w>=88 else '')+('CONTEXT  EFFORT' if w>=100 else '')
 
 def processes(pid):
     children={}
@@ -135,9 +144,12 @@ def snapshot():
     elif wait>now: nxt=f'Eligible {clock(wait)} · in {age(wait-now)}'
     elif pid: nxt='Next tick after this run finishes'
     else: nxt='Waiting for scheduler timer'
+    working=[d for d in sessions.launches() if d['result']=='Open']
     title=f"{state}  /  #{s.get('issue','–')}  {phase}"
-    if s.get('updated'): title+='  ·  '+age(now-s['updated'])+' since update'
-    side=['NEXT',nxt,'', 'SCHEDULER',s.get('detail','Waiting for first transition')]
+    if working: title='Running · Claude  /  '+', '.join(dict.fromkeys(f"#{d['issue']} {d['role']}" for d in working))+f'  ·  scheduler {state.lower()}'
+    elif s.get('updated'): title+='  ·  '+age(now-s['updated'])+' since update'
+    side=['CLAUDE',*(f"#{d['issue']} {d['role']} · {short(d['actual'])} · {d['reason']}" for d in working),''] if working else []
+    side+=['NEXT',nxt,'', 'SCHEDULER',s.get('detail','Waiting for first transition')]
     if s.get('pending'): side.append('Queued role · '+s['pending']['role'])
     if pid:
         side+=['','PROCESSES',*processes(pid)]
@@ -185,7 +197,7 @@ def monitor(win,tab):
             elif tab==2: records=[d for raw in reversed(tail(D/'transitions.jsonl',262144).splitlines()) if (d:=decode(raw)) and 'updated' in d]
             else: records=[]
             if tab==0:
-                path=[newest('loop/2*.log'),newest('gh*/*.log'),D.parent/'ticket-progress.md'][source]
+                path=[sessions.newest(),newest('loop/2*.log'),newest('gh*/*.log'),D.parent/'ticket-progress.md'][source]
                 if path is not None:
                     try: side[0:0]=['LAST WRITE · '+age(time.time()-path.stat().st_mtime)+' ago']
                     except OSError: pass
@@ -213,7 +225,7 @@ def monitor(win,tab):
                 paint(win,0,x,w-x,label,bold|(c.A_REVERSE if tab==i else accent))
                 x+=len(label)
             if w>x+10: paint(win,0,w-9,9,clock(time.time()),accent)
-            paint(win,1,0,w,title,bold|(bad if 'paused' in title or 'Failed' in title else good if title.startswith('Running') else warn))
+            paint(win,1,0,w,title,bold|(good if title.startswith('Running') else bad if 'paused' in title or 'Failed' in title else warn))
             if islog:
                 x,y=0,2
                 if detail is None:
@@ -230,7 +242,7 @@ def monitor(win,tab):
                 target=detail if detail is not None else path
                 if frozen is None:
                     label=str(target.name) if isinstance(target,Path) else 'Transition' if target else 'Waiting for log'
-                    data=tail(target) if isinstance(target,Path) else target or ''
+                    data=(sessions.render(target) if target.suffix=='.jsonl' else tail(target)) if isinstance(target,Path) else target or ''
                 else: label,data=frozen
                 width=w-x-1
                 page=h-y-2
@@ -283,7 +295,7 @@ def monitor(win,tab):
             query=''
         elif k==ord('r'): refresh=0
         elif k==9 and tab==0:
-            source=(source+1)%3
+            source=(source+1)%4
             frozen=None
             offset=refresh=0
         elif k in (106,107) and tab==0: sidepos=max(0,sidepos+(1 if k==106 else -1))
@@ -299,5 +311,7 @@ def monitor(win,tab):
             if k==47: typing=True
             elif rows and k in (10,13,c.KEY_ENTER,111):
                 d=rows[pos]
-                detail=D/(d['run']+('.md' if k==111 else '.log')) if tab==1 else json.dumps(d,indent=2)
+                if tab==2: detail=json.dumps(d,indent=2)
+                elif 'log' in d: detail=(sessions.answer(Path(d['log'])) or 'No answer yet') if k==111 else Path(d['log'])
+                else: detail=D/(d['run']+('.md' if k==111 else '.log'))
                 offset=0
