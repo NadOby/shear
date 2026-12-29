@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-249. [Admit a retained LLVM argument as the third ordinary G2 staging result](docs/experimental/GH-249-results.md), verify operand and binding failure recovery, and identify the literal dependency.
 - GH-248. [Admit retained LLVM equality during ordinary G2 staging](docs/experimental/GH-248-results.md), verify ordered parity and exact recovery, and witness the next argument dependency.
 - GH-246. Track the [Python development loop](tools/loop/README.md) and unify the live console and model audit.
 - GH-244. [Admit the first real G2 rebuild descriptor from LLVM G1](docs/experimental/GH-244-results.md), verify ordered parity, refusal and recovery, and identify the next uncovered dependency.

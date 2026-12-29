@@ -8,20 +8,20 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-248 targets milestone 3 from
-`f2da888f25a6063d37eeb613b4b44c4e09515b06`. Plan
-`c18da8913a62e539c937ce97396b4e8f2de4217f` freezes
-[the specification](docs/experimental/GH-248.md) and
-[terminal acceptance](tests/compiler_equality_acceptance.py).
+GH-249 advances milestone 3 from
+`f55035399cdb8cf53a40ec49e4dc93669341fb9f`. Plan
+`fc7eee36b07d88f903a09cf228aeb9af4db2a36d` freezes
+[the specification](docs/experimental/GH-249.md) and
+[terminal acceptance](tests/compiler_argument_acceptance.py).
 
-[The integrated rebuild witness](docs/experimental/GH-248-results.md)
-admits `child/0.0` and `child/0.1` into ordinary G2 staging using
-exact retained LLVM G1 outputs. It checks ordered hosted parity, operand
-order mutation, stale binding refusal and exact retry, and reuses the
-equality executable on `lower_op/0.62` in a separate replay.
-Replay with `python3 -B -m tests.compiler_equality_acceptance --report`.
-The next missing dependency is `child/0.2` (`arg`). Independent review
-and exact-head hosted CI govern publication.
+[The integrated rebuild witness](docs/experimental/GH-249-results.md)
+stages the exact retained G1 results for `child/0.0`, `child/0.1` and
+`child/0.2`, exercises wrong argument operand and stale binding refusal
+with exact retry, and separately reuses the argument executable at
+`child/0.5`. Replay with
+`python3 -B -m tests.compiler_argument_acceptance --report`.
+The next missing dependency is `child/0.3` (`lit`), with hosted output
+`LIT 0; END`. Independent review and exact-head hosted CI govern publication.
 
 ## First five minutes
 

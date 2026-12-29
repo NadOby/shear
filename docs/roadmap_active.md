@@ -45,6 +45,10 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   retained equality producer on a second real descriptor in a separate
   replay. The actual traversal stops at `child/0.2` (`arg`), with its
   hosted chunk and ordered suppliers identifying the next prerequisite.
+  [GH-249](experimental/GH-249-results.md) admits that argument as the
+  third contiguous result, checks wrong operand and stale binding recovery,
+  and reuses the producer in a separate replay. The next dependency is
+  typed literal transport and checked translation at `child/0.3` (`lit`).
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones
