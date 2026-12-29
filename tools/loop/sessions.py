@@ -57,7 +57,7 @@ def reply(raw):
             text=[clean(t) for t in [b.get('text') for b in blocks if b.get('type') == 'text']
                   + reports if isinstance(t, str) and t],
             tools=[brief(b) for b in blocks if b.get('type') == 'tool_use'])
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
         return None
 
 
@@ -120,10 +120,19 @@ def row(messages, path, failed, done, **fields):
         **fields)
 
 
+def failed_start(path, seen, **fields):
+    """A launch that failed before any model replied."""
+    return dict(run=stamp(seen['first'])+'-'+path.stem[-8:], requested='—', actual='—',
+                effort='', head='', log=str(path), count=None, cached=None, context=None,
+                result='Failed', working=False, **fields)
+
+
 def main_rows(path):
     """Split a coordinating session by issue branch and model."""
     seen = parse(path)
     groups = {}
+    if seen['failed'] and not seen['messages']:
+        yield failed_start(path, seen, issue='-', role='main', reason='Coordinating session')
     for m in seen['messages'].values():
         groups.setdefault((branch_issue(m['branch']), m['model']), []).append(m)
     latest = max((ms[-1]['time'] for ms in groups.values()), default='')
@@ -141,8 +150,9 @@ def agent_rows(path):
     try:
         meta = json.loads(path.with_suffix('.meta.json').read_text())
         reason = clean(str(meta.get('description') or '')).replace('\n', ' ')
+        asked = name(str(meta.get('model') or ''))
     except (OSError, ValueError, AttributeError):
-        reason = ''
+        reason = asked = ''
     named = re.match(r'GH-(\w+)\s+(\w+)', reason)
     fields = dict(reason=reason or 'Subagent',
                   issue=named[1] if named else branch_issue(messages[0]['branch'] if messages else ''),
@@ -150,12 +160,16 @@ def agent_rows(path):
     if messages:
         done = messages[-1]['done']
         recent = time.time()-path.stat().st_mtime < LIVE
-        yield row(messages, path, seen['failed'], done,
-                  working=recent and not done and not seen['failed'], **fields)
+        d = row(messages, path, seen['failed'], done,
+                working=recent and not done and not seen['failed'], **fields)
+        # Claude Code can substitute a model. Replies then name the substitute
+        # as requested, and only the launch metadata keeps the original.
+        other = next((m for m in messages if asked not in m['model']), None)
+        if asked != 'inherit' and other:
+            d.update(requested=asked, actual=other['model'], result='Mismatch')
+        yield d
     elif seen['failed']:
-        yield dict(run=stamp(seen['first'])+'-'+path.stem[-8:], requested='—', actual='—',
-                   effort='', head='', log=str(path), count=None, cached=None, context=None,
-                   result='Failed', working=False, **fields)
+        yield failed_start(path, seen, **fields)
 
 
 def launches(base=None):

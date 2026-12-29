@@ -148,7 +148,7 @@ def snapshot():
     title=f"{state}  /  #{s.get('issue','–')}  {phase}"
     if working:
         names=list(dict.fromkeys(f"#{d['issue']} {d['role']}" for d in working))
-        title='Claude running  /  '+', '.join(names[:3])+(f' +{len(names)-3}' if len(names)>3 else '')+f'  ·  scheduler {state.lower()}'
+        title='Claude running  /  '+', '.join(names[:3])+(f' +{len(names)-3}' if len(names)>3 else '')+f"  ·  scheduler {state.lower()} #{s.get('issue','–')} {phase.lower()}"
     elif s.get('updated'): title+='  ·  '+age(now-s['updated'])+' since update'
     side=['NEXT',nxt,'', 'SCHEDULER',s.get('detail','Waiting for first transition')]
     if s.get('pending'): side.append('Queued role · '+s['pending']['role'])

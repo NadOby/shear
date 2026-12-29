@@ -35,7 +35,8 @@ design, review and publish. Other descriptions appear as agent under the
 issue of the current branch. A transcript that ends mid-turn stays Open
 because an interrupted subagent leaves no exit record. It counts as running
 only if written in the last 20 minutes. Match means the model agreed with
-the request and the agent finished. It is not a review result.
+the request and the agent finished. It is not a review result. Mismatch
+includes a model Claude Code substituted at launch.
 
 ## Optional Linux scheduler
 

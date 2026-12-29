@@ -50,7 +50,7 @@ class Sessions(unittest.TestCase):
 
     def test_failure_and_recovery(self):
         path=self.agent(reply('a')+reply('x','<synthetic>',isApiErrorMessage=True))
-        self.assertEqual(self.only()['result'],'Failed')
+        self.assertEqual((self.only()['result'],self.only()['working']),('Failed',False))
         self.assertEqual(self.only()['actual'],'claude-opus-5-6')
         with path.open('a') as f: f.write(reply('b',stop='end_turn'))
         self.assertEqual(self.only()['result'],'Match')
@@ -65,6 +65,7 @@ class Sessions(unittest.TestCase):
         path.write_text(reply('a')+reply('b',gitBranch='main',timestamp='2026-12-29T15:00:00Z'))
         rows={d['issue']:d['result'] for d in sessions.launches(self.base)}
         self.assertEqual(rows,{'7':'Match','-':'Open'})
+        self.assertEqual([d['issue'] for d in sessions.launches(self.base) if d['working']],['-'])
         old=time.time()-2*sessions.FRESH
         os.utime(path,(old,old))
         self.assertEqual({d['result'] for d in sessions.launches(self.base)},{'Match'})
@@ -78,7 +79,7 @@ class Sessions(unittest.TestCase):
     def test_unexpected_shapes_lose_only_their_record(self):
         bad=[]
         for change in (lambda d:d.pop('timestamp'),lambda d:d['message'].update(model=None),
-                       lambda d:d['message'].update(content=None),lambda d:d.update(timestamp='soon')):
+                       lambda d:d['message'].update(content=None),lambda d:d.update(timestamp="soon"),lambda d:d.update(timestamp="0001-01-01T00:00:00+14:00")):
             d=json.loads(reply('bad')); change(d); bad.append(json.dumps(d)+'\n')
         odd=reply('c',content=[{'type':'tool_use','name':'Bash','input':'text'}])
         d=json.loads(reply('e')); d['message']['id']=[1]; listed=json.dumps(d)+'\n'
@@ -112,15 +113,34 @@ class Sessions(unittest.TestCase):
         self.agent(reply('a',requestedModel='claude-opus-5-6[1m]',stop='end_turn'))
         self.assertEqual(self.only()['result'],'Match')
 
+    def test_substituted_model(self):
+        path=self.agent(reply('a')+reply('b',stop='end_turn'))
+        meta=path.with_suffix('.meta.json')
+        for asked,result in (('opus','Match'),('claude-opus-5-6','Match'),('inherit','Match'),('fable','Mismatch')):
+            meta.write_text(json.dumps({'description':'GH-9 design x','model':asked}))
+            self.assertEqual(self.only()['result'],result,asked)
+        self.assertEqual((self.only()['requested'],self.only()['actual']),('fable','claude-opus-5-6'))
+
+    def test_failed_main_session_start(self):
+        (self.base/'s1.jsonl').write_text(reply('x','<synthetic>',isApiErrorMessage=True))
+        d=self.only()
+        self.assertEqual((d['role'],d['result'],d['count']),('main','Failed',None))
+
+    def test_render_follows_appends(self):
+        path=self.agent(reply('a'))
+        self.assertNotIn('text b',sessions.render(path))
+        with path.open('a') as f: f.write(reply('b'))
+        self.assertIn('text b',sessions.render(path))
+
     def test_replaced_transcript(self):
         path=self.agent(reply('a')+reply('b'))
         self.assertEqual(self.only()['count'],224)
         path.write_text(reply('c'))
         self.assertEqual(self.only()['count'],112)
         other=path.with_suffix('.new')
-        other.write_text(reply('d')+reply('e')+reply('f'))
+        other.write_text(reply('d')+reply('e')+reply('f')+reply('g'))
         other.replace(path)
-        self.assertEqual(self.only()['count'],336)
+        self.assertEqual(self.only()['count'],448)
 
     def test_failed_session_marks_only_current_issue(self):
         (self.base/'s1.jsonl').write_text(reply('a')+reply('b',gitBranch='main',timestamp='2026-12-29T15:00:00Z')
