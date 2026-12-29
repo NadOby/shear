@@ -52,8 +52,11 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   literal at `child/0.3`. [GH-257](experimental/GH-257-results.md) stages
   checked LLVM calls with the admitted `evals` traversal and computed
   arity, reuses argument lowering, and extends the ordinary staging
-  prefix to 29 of 948 descriptors. The next discriminator is exact
-  staging of `evals/0.5` with six operand slots and 186 ordered openings.
+  prefix to 29 of 948 descriptors. [GH-260](experimental/GH-260.md) stages
+  `evals/0.5` with six operand slots and 186 ordered openings and extends
+  the prefix to 39 of 948. The next descriptor, `lower_op/0.10`, requires
+  a checked field representation for the `None` literal. G2 remains
+  unpublished and inactive.
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones

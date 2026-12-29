@@ -487,10 +487,12 @@ def replay(*, report=False, equality=False, argument=False, literal=False):
                     changes, stale, boundary, coverage, opening_counts)
 
 
-def replay_calls(*, report=False):
+def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS):
     """Stage retained native results through the manifest's first capacity refusal."""
     if not __debug__:
         raise RuntimeError("Run acceptance with assertions enabled")
+    six_slots = operand_slots == calls.SIX_OPERAND_SLOTS
+    focus_index = 29
     session, control = a3.fresh(), a3.fresh()
     chain, hosted = session._chain, control._chain
     compiler, oracle = (a3.inventory(item, compiler=True) for item in (session, control))
@@ -555,9 +557,10 @@ def replay_calls(*, report=False):
         assert chunk is artifact.chunk
         return chunk
 
+    type_tags = {EntityID: "E", int: "I", str: "S"}
+
     def prepare(requested, fault):
         operands, _ = requested.value
-        type_tags = {EntityID: "E", int: "I", str: "S"}
         shape = (requested.kind, *(type_tags[type(item)] for item in operands[1:]))
         key = shape, fault
         if key not in images:
@@ -573,13 +576,63 @@ def replay_calls(*, report=False):
 
                     ir = translate(argument_read, kind="arg", argument=True, ordered_argument=True)
                 else:
-                    ir, suppliers = calls.translate(read, shape, fault=fault)
+                    ir, suppliers = calls.translate(read, shape, fault=fault, operand_slots=operand_slots)
             function, image_id = entry.build(root / str(len(images)), ir)
             images[key] = function, image_id, tuple(records[node] for node in suppliers)
         return images[key]
 
     images, expected = {}, {}
     staging_refs = []
+
+    def launch(requested, function, image_id, suppliers):
+        verify_binding(compiler)
+        with ExitStack() as stack:
+            a3.retain(stack, (compiler,))
+            attempts.append(image_id)
+            return entry.subprocess_invocation(
+                function, requested, compiler, suppliers, operand_slots=operand_slots)
+
+    def verify_focus(requested, invocation):
+        operands, _ = requested.value
+        children = tuple(("child", operand.value, 1) for operand in operands[2:])
+        assert tuple(event for event in invocation.events if event[0] == "child") == children
+        assert len(invocation.bindings) == 186
+        _, bindings = oracle_result(requested)
+        assert invocation.bindings == bindings
+
+    def transport_preflight():
+        requested = descriptors[focus_index]
+        operands, identity = requested.value
+        assert len(operands) == operand_slots
+        encoded = entry.encode_ordered_descriptor(requested, operand_slots=operand_slots)
+        assert encoded.split(bytes(1))[0] == b"call"
+        assert len(encoded) == (operand_slots + len(identity)) * entry.WIDTH
+        for index, field in enumerate((*operands, *identity)):
+            value = getattr(field, "value", field)
+            start = index * entry.WIDTH
+            assert encoded[start:start + entry.WIDTH] == value.encode("ascii").ljust(
+                entry.WIDTH, bytes(1))
+        function, image_id, suppliers = prepare(requested, None)
+        invocation = launch(requested, function, image_id, suppliers)
+        assert invocation.chunk is decoded[-1]
+        chunk, _ = oracle_result(requested)
+        assert not entry.differences(chunk, invocation.chunk)
+        verify_focus(requested, invocation)
+
+        oversized = replace(requested, value=((*operands, operands[-1]), identity))
+        with patch.object(entry.multiprocessing, "get_context",
+                          side_effect=AssertionError("oversized descriptor reached launch")):
+            try:
+                entry.subprocess_invocation(
+                    function, oversized, compiler, suppliers, operand_slots=operand_slots)
+            except AdmissionRejected as error:
+                assert "operand capacity" in str(error)
+            else:
+                raise AssertionError("seven operands accepted by the six-slot transport")
+        clean(baseline)
+        if report:
+            print("six-slot transport", invocation.chunk, invocation.events,
+                  "ordered openings", len(invocation.bindings), flush=True)
 
     def attempt(fault=None):
         admitted, observed, constructions = [], [], []
@@ -595,23 +648,27 @@ def replay_calls(*, report=False):
             assert requested == descriptors[index]
             _, node, version, owner, kind = descriptor_identity(requested)
             location = f"{node}, owner {owner}, version {version}, kind {kind}"
+            if six_slots:
+                location = f"ordinal {index}, {location}"
             operands, _ = requested.value
-            if len(operands) > calls.OPERAND_SLOTS:
+            if len(operands) > operand_slots:
                 boundary = index, requested
                 raise RebuildBoundary(
-                    f"{location}: operand capacity {calls.OPERAND_SLOTS}, "
+                    f"{location}: operand capacity {operand_slots}, "
                     f"required {len(operands)}; use a checked larger transport before retry")
+            for slot, operand in enumerate(operands[1:], 1):
+                if type(operand) not in type_tags:
+                    boundary = index, requested
+                    raise RebuildBoundary(
+                        f"{location}: operand slot {slot} has unsupported "
+                        f"type {type(operand).__name__}; extend the checked field "
+                        "representation before retry")
             verify_binding(compiler)
             seed.verify("pre-native-seed")
             injection = fault if kind == "call" and fault in ("target", "arity") else None
+            if fault == "focus_arity" and index == focus_index:
+                injection = "arity"
             function, image_id, suppliers = prepare(requested, injection)
-
-            def launch():
-                verify_binding(compiler)
-                with ExitStack() as stack:
-                    a3.retain(stack, (compiler,))
-                    attempts.append(image_id)
-                    return entry.subprocess_invocation(function, requested, compiler, suppliers)
 
             if kind == "call" and fault == "stale":
                 supplier = next(item for item in suppliers if item.owner == EntityID("evals"))
@@ -622,14 +679,16 @@ def replay_calls(*, report=False):
                       patch.dict(compiler.admission._chunks, {binding: replacement.chunk})):
                     injected = snapshot()
                     try:
-                        launch()
+                        launch(requested, function, image_id, suppliers)
                     finally:
                         clean(injected)
                 raise AssertionError("stale evals supplier was used")
 
-            invocation = launch()
+            invocation = launch(requested, function, image_id, suppliers)
             assert invocation.chunk is decoded[-1]
             chunk, bindings = oracle_result(requested)
+            if six_slots and index == focus_index:
+                verify_focus(requested, invocation)
             change = entry.differences(chunk, invocation.chunk)
             if change:
                 raise entry.SemanticMismatch(change, descriptor=location, recovery=LITERAL_RECOVERY)
@@ -660,7 +719,8 @@ def replay_calls(*, report=False):
             admitted.append(artifact)
 
         failure = {"target": entry.SemanticMismatch, "arity": entry.SemanticMismatch,
-                   "stale": entry.StaleBinding, None: RebuildBoundary}[fault]
+                   "focus_arity": entry.SemanticMismatch, "stale": entry.StaleBinding,
+                   None: RebuildBoundary}[fault]
         with (patch.object(chain, "compile", compile_entry),
               patch.object(chain, "_artifact", artifact), patch.object(ArtifactSet, "admit", stash)):
             try:
@@ -692,17 +752,31 @@ def replay_calls(*, report=False):
         assert all(previous() is None for previous in staging_refs)
         return tuple(admitted), tuple(observed), events, boundary, diagnostic, differences
 
-    with (TemporaryDirectory(prefix="shear-257-") as directory, no_host_lowering(),
+    with (TemporaryDirectory(prefix="shear-call-rebuild-") as directory, no_host_lowering(),
           patch.object(entry, "TemporaryFile", transport),
           patch.object(entry, "decode", decode_after_exit),
           patch.object(target.runtime, "activate", forbid_activation),
           patch.object(compiler.runtime, "activate", forbid_activation)):
         root = Path(directory)
+        if six_slots:
+            transport_preflight()
         admitted, observed, events, boundary, refusal, _ = attempt()
         retries = []
         failures = {}
-        for fault in ("target", "arity", "stale"):
-            *_, diagnostic, differences = attempt(fault)
+        faults = ("focus_arity",) if six_slots else ("target", "arity", "stale")
+        for fault in faults:
+            prefix, prefix_openings, prefix_events, _, diagnostic, differences = attempt(fault)
+            if fault == "focus_arity":
+                assert len(prefix) == focus_index
+                assert tuple(item.artifact_id for item in prefix) == tuple(
+                    item.artifact_id for item in admitted[:focus_index])
+                assert prefix_openings == observed[:focus_index]
+                assert prefix_events == events[:2 * focus_index]
+                requested = descriptors[focus_index]
+                _, node, version, owner, kind = descriptor_identity(requested)
+                assert (f"ordinal {focus_index}, {node}, owner {owner}, version {version}, "
+                        f"kind {kind}") in diagnostic
+                assert "('$[4][2]', 4, 5)" in diagnostic
             failures[fault] = diagnostic, differences
             fresh, opening_retry, trace_retry, boundary_retry, refusal_retry, _ = attempt()
             assert opening_retry == observed and trace_retry == events
@@ -722,5 +796,6 @@ def replay_calls(*, report=False):
 
     assert not root.exists()
     return CallEvidence(admitted, observed[4:], ordinal, requested.value[0], boundary_observation,
-                        refusal, tuple(retries), failures["target"][1], failures["arity"][1],
-                        failures["stale"][0])
+                        refusal, tuple(retries), failures.get("target", ("", ()))[1],
+                        failures["focus_arity" if six_slots else "arity"][1],
+                        failures.get("stale", ("", ()))[0])
