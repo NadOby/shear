@@ -166,6 +166,12 @@ crossed = ("x", "row", "at", "out"), ("if", ("lt", arg("at"), ("len", arg("row")
     ("let", "b", ONE, ("let", "a", arg("b"), crossing("a"))),
     ("let", "a", lit(2), ("let", "b", arg("a"), crossing("b")))), ("concat", out, ("tuple", x)))
 
+# ``each`` appends a callee result whose size depends on the item of the step. The
+# generated programs miss a translator that ignores this.
+sized = ("x",), ("if", ("eq", x, ONE), lit(()), ("tuple", x, ("tuple", x)))
+each = ("e", "i", "out"), ("if", MORE, (
+    "call", "each", e, NEXT, ("concat", out, ("tuple", ("call", "sized", ITEM)))), out)
+
 
 # -- refusals ------------------------------------------------------------------
 def prefix(name, call, row=("tuple", ITEM), end=lit(())):
@@ -204,6 +210,8 @@ PROGRAMS = [
     entry([("joined", (row,)) for row in (
         ((), (2, 3)), ((1, 2), ()), (1, (4,)), ((4,), 1), ((5,), (6,)))], joined=joined, carry=carry),
     entry(drawn("crossed", one, items, start, lambda rng: ()), crossed=crossed),
+    entry([("each", (row, 0, ())) for row in ((), (1,), (1, 2, 2), (2, 1, 1), (2, 2))],
+          each=each, sized=sized),
     entry([("spread", ((((), (1, 2, 3)), ((), (4, 5, 6))), 0))], spread=spread, carry=carry),
     refused("f", ("e", "i"), prefix("f", zero), zero),
     refused("f", ("e", "i"), prefix("f", stuck), stuck),

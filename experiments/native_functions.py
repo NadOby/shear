@@ -975,7 +975,8 @@ class Body:
             self.append(node, v)
         else:
             v = self.cell(node, v)
-            self.depends(v)  # callers trust the reported kind and length
+            if self.unit.loop:  # callers trust the reported kind and length
+                self.depends(v)
         grows = self.unit.acc is not None or self.unit.prefix
         if self.dry:
             total = self.load("%total")
