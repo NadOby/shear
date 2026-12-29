@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-269. [Stage all 948 descriptors with eight checked operand slots](docs/experimental/GH-269.md), verify pre-launch capacity refusal, detect a late-slot swap and reproduce both fresh recoveries before G2 publication.
 - GH-268. [Stage a checked 1,061-byte retained LLVM result through ordinary G2 rebuilds](docs/experimental/GH-268.md), verify receiver refusal and recovery, and locate the eight-operand boundary after 206 admissions.
 - GH-266. [Stage a checked canonical empty tuple through ordinary G2 rebuilds](docs/experimental/GH-266.md), verify typed refusal and fresh recovery, and locate the result capacity boundary after 173 admissions.
 - GH-263. [Stage a checked structured canonical literal through ordinary G2 rebuilds](docs/experimental/GH-263.md), verify field-level refusal and fresh recovery, and locate the empty tuple boundary after 62 admissions.

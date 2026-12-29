@@ -10,6 +10,7 @@ from .compiler_entry_llvm import CAPACITY, WIDTH, UnsupportedShape, require
 EXTENDED_RESULT_CAPACITY = 2048
 OPERAND_SLOTS = 4
 SIX_OPERAND_SLOTS = 6
+EIGHT_OPERAND_SLOTS = 8
 NONE_MARKER = "N"
 NONE_PAYLOAD = NONE_MARKER.encode("ascii").ljust(WIDTH, b"\0")
 STRUCTURED_MARKER = "T"
@@ -45,11 +46,12 @@ def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS,
     """
     kind, *tags = shape
     size = len(shape)
-    require(operand_slots in (OPERAND_SLOTS, SIX_OPERAND_SLOTS))
+    require(operand_slots in (OPERAND_SLOTS, SIX_OPERAND_SLOTS, EIGHT_OPERAND_SLOTS))
     require(1 <= size <= operand_slots)
     require(NONE_MARKER not in tags or (kind, tuple(tags)) == ("lit", (NONE_MARKER,)))
     require(STRUCTURED_MARKER not in tags or
-            (operand_slots == SIX_OPERAND_SLOTS and shape == ("lit", STRUCTURED_MARKER)))
+            (operand_slots in (SIX_OPERAND_SLOTS, EIGHT_OPERAND_SLOTS)
+             and shape == ("lit", STRUCTURED_MARKER)))
     constants, code, suppliers = [], [], []
     names = {}
 
