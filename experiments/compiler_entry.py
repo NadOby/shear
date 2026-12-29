@@ -22,7 +22,7 @@ from tests.test_hosted_pipeline import body_node
 from . import a3
 from .compiler_call_llvm import (
     EMPTY_TUPLE_PAYLOAD, EXTENDED_RESULT_CAPACITY, NONE_PAYLOAD, OPERAND_SLOTS,
-    SIX_OPERAND_SLOTS, STRUCTURED_HEADER, STRUCTURED_MARKER,
+    EIGHT_OPERAND_SLOTS, SIX_OPERAND_SLOTS, STRUCTURED_HEADER, STRUCTURED_MARKER,
 )
 from .compiler_entry_llvm import CAPACITY, WIDTH, translate
 
@@ -143,7 +143,7 @@ def encode_descriptor(descriptor):
 
 
 def check_operand_capacity(descriptor, operand_slots):
-    if (operand_slots not in (OPERAND_SLOTS, SIX_OPERAND_SLOTS)
+    if (operand_slots not in (OPERAND_SLOTS, SIX_OPERAND_SLOTS, EIGHT_OPERAND_SLOTS)
             or not 1 <= len(descriptor.value[0]) <= operand_slots):
         raise AdmissionRejected("descriptor outside native operand capacity")
 
@@ -180,7 +180,8 @@ def encode_ordered_descriptor(descriptor, *, operand_slots=OPERAND_SLOTS,
                 and index == 1 and field is None):
             encoded.append(NONE_PAYLOAD)
             continue
-        if (checked_structured and operand_slots == SIX_OPERAND_SLOTS
+        if (checked_structured
+                and operand_slots in (SIX_OPERAND_SLOTS, EIGHT_OPERAND_SLOTS)
                 and descriptor.kind == operands[0] == "lit" and len(operands) == 2
                 and index == 1):
             element = structured_element(

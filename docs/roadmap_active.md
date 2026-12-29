@@ -64,8 +64,10 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   for 1,061 bytes against the prior 1,024-byte limit.
   [GH-268](experimental/GH-268.md) stages that result with 213 ordered
   openings and reaches 206 of 948. Ordinal 206, `lower_op/0.250`, requires
-  eight operand slots against the six checked slots. G2 remains unpublished
-  and inactive.
+  eight operand slots against the six checked slots.
+  [GH-269](experimental/GH-269.md) admits that descriptor with 265 ordered
+  openings and observes all 948 admissions in the ordinary traversal
+  before publication. G2 remains unpublished and inactive.
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones

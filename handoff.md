@@ -8,24 +8,27 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-268 is based on `01174a660532f1cf9e84a73d912aae7228c751d9`, the merge
-of GH-266 through PR #267. Its independently reviewed [Plan](docs/experimental/GH-268-plan.md)
-was frozen at `94779ab69e0e9a6a62f38b2739b7db6c65a61ce3` together with
-`tests/compiler_checked_result_transport_acceptance.py`.
+GH-269 targets milestone 3 on `84cbc00e23d352c77c20e4f443d4c79a3caa8cff`,
+the merge of GH-268 through PR #270. The [Plan](docs/experimental/GH-269-plan.md)
+and [executable acceptance](tests/compiler_checked_input_transport_acceptance.py)
+were frozen at `4e9f2aecdeeccd6596c11f8d7146ce58a4d4aa10` after the
+scheduler design review of `9b41cb8534c1365f50450d4bfdbf712087131495`.
 
-[Execute evidence](docs/experimental/GH-268.md) shows that the provisional
-2,048-byte profile stages 206 of 948 descriptors, including ordinal 173
-with 213 exact ordered openings. The frozen acceptance verifies the truncated
-result refusal before construction, matching prefix and fresh recovery.
-Ordinal 206 needs eight checked operand slots and has six. See the report
-for the proposed milestone 3 discriminator and the evidence for #213 and
-#214. G2 stays unpublished and inactive.
+The [GH-268 baseline](docs/experimental/GH-268.md) admits 206 of 948
+descriptors with six checked slots. GH-269 adds the provisional
+eight-slot profile over the 2,048-byte checked result profile. Run
+`python3 -B -m tests.compiler_checked_input_transport_acceptance --report`
+for the ordinary traversal, insufficient-capacity refusal and seeded
+field swap, with a separate recovery after each. G2 stays unpublished
+and inactive.
 
-Run `python3 -B -m tests.compiler_checked_result_transport_acceptance --report`
-and `python3 -B -m tests.compiler_checked_empty_tuple_acceptance --report`
-to compare the new and prior profiles. Next is independent Review of the
-implementation commit, followed by publication with required hosted CI on
-the reviewed head. Hosted CI and closure are pending.
+[Execute evidence](docs/experimental/GH-269.md) shows 948 of 948 admissions
+with 1,896 events before publication, including 265 exact ordered hosted
+openings at ordinal 206. The six-slot refusal, seeded swap and both
+recoveries passed. The earlier six-slot acceptance still reaches 206.
+All eight lanes, docs, probes and goldens passed locally. Independent Review and hosted
+CI are pending. After Review, publish the reviewed head, check required
+hosted CI and verify closure before selecting another issue.
 
 ## First five minutes
 

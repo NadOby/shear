@@ -110,6 +110,21 @@ class CallEvidence:
     staging_events: tuple = ()
 
 
+@dataclass(frozen=True)
+class InputEvidence:
+    admitted: tuple
+    observations: tuple
+    events: tuple
+    next_ordinal: int
+    diagnostic: str
+    differences: tuple
+    rejected_openings: tuple
+    counts: tuple
+
+
+INPUT_ORDINAL = 206
+
+
 def hosted_compile(chain, compiler, descriptor):
     records = []
     run = machine.run
@@ -507,14 +522,24 @@ def replay(*, report=False, equality=False, argument=False, literal=False):
                     changes, stale, boundary, coverage, opening_counts)
 
 
+def replay_checked_input(*, report=False):
+    return replay_calls(
+        report=report, operand_slots=calls.EIGHT_OPERAND_SLOTS,
+        checked_none=True, checked_structured=True, checked_empty_tuple=True,
+        checked_result_transport=True,
+    )
+
+
 def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
                  checked_none=False, checked_structured=False, checked_empty_tuple=False,
                  checked_result_transport=False):
     """Stage retained native results through the manifest's first unsupported descriptor."""
     if not __debug__:
         raise RuntimeError("Run acceptance with assertions enabled")
-    six_slots = operand_slots == calls.SIX_OPERAND_SLOTS
-    assert not checked_none or six_slots
+    checked_input = operand_slots == calls.EIGHT_OPERAND_SLOTS
+    wide_slots = operand_slots in (calls.SIX_OPERAND_SLOTS, calls.EIGHT_OPERAND_SLOTS)
+    assert not checked_input or checked_result_transport
+    assert not checked_none or wide_slots
     assert not checked_structured or checked_none
     assert not checked_empty_tuple or checked_structured
     assert not checked_result_transport or checked_empty_tuple
@@ -610,10 +635,14 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
             return calls.NONE_MARKER
         return type_tags.get(type(operand))
 
-    def prepare(requested, fault):
+    def prepare(requested, fault, capacity):
         operands, _ = requested.value
         shape = (requested.kind, *(field_tag(requested.kind, item) for item in operands[1:]))
-        key = (shape, fault, result_capacity) if checked_result_transport else (shape, fault)
+        key = (shape, fault)
+        if checked_result_transport:
+            key += (result_capacity,)
+        if checked_input:
+            key += (capacity,)
         if key not in images:
             with ExitStack() as stack:
                 a3.retain(stack, (compiler,))
@@ -628,7 +657,7 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
                     ir = translate(argument_read, kind="arg", argument=True, ordered_argument=True)
                 else:
                     ir, suppliers = calls.translate(
-                        read, shape, fault=fault, operand_slots=operand_slots,
+                        read, shape, fault=fault, operand_slots=capacity,
                         result_capacity=result_capacity,
                         checked_empty_tuple=checked_empty_tuple and shape == (
                             "lit", calls.STRUCTURED_MARKER))
@@ -639,13 +668,13 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
     images, expected = {}, {}
     staging_refs = []
 
-    def launch(requested, function, image_id, suppliers):
+    def launch(requested, function, image_id, suppliers, capacity):
         verify_binding(compiler)
         with ExitStack() as stack:
             a3.retain(stack, (compiler,))
             attempts.append(image_id)
             return entry.subprocess_invocation(
-                function, requested, compiler, suppliers, operand_slots=operand_slots,
+                function, requested, compiler, suppliers, operand_slots=capacity,
                 checked_none=checked_none, checked_structured=checked_structured,
                 checked_empty_tuple=checked_empty_tuple,
                 checked_result_transport=checked_result_transport)
@@ -745,10 +774,10 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
                 expected_field = value.encode("ascii").ljust(entry.WIDTH, b"\0")
             start = index * entry.WIDTH
             assert encoded[start:start + entry.WIDTH] == expected_field
-        function, image_id, suppliers = prepare(requested, None)
+        function, image_id, suppliers = prepare(requested, None, operand_slots)
         if checked_structured:
             structured_preflight(requested, encoded, function)
-        invocation = launch(requested, function, image_id, suppliers)
+        invocation = launch(requested, function, image_id, suppliers, operand_slots)
         assert invocation.chunk is decoded[-1]
         chunk, _ = oracle_result(requested)
         assert not entry.differences(chunk, invocation.chunk)
@@ -764,36 +793,39 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
             except AdmissionRejected as error:
                 assert "operand capacity" in str(error)
             else:
-                raise AssertionError("seven operands accepted by the six-slot transport")
+                raise AssertionError(f"oversized descriptor accepted with {operand_slots} checked slots")
         clean(baseline)
         if report:
-            print("six-slot transport", invocation.chunk, invocation.events,
+            label = "eight-slot transport" if checked_input else "six-slot transport"
+            print(label, invocation.chunk, invocation.events,
                   "ordered openings", len(invocation.bindings), flush=True)
 
-    def attempt(fault=None):
+    def attempt(fault=None, *, capacity=operand_slots):
         admitted, observed, constructions = [], [], []
         before_trace = len(session._trace.snapshot())
         staging = None
         before_launch = len(attempts), len(transports), len(decoded)
+        preparations = []
+        rejected_openings = ()
         boundary = None
         invalid_extent = None
         before_extents = len(completed_extents)
         before_processes = len(producer_processes)
 
         def compile_entry(requested, generation):
-            nonlocal boundary, invalid_extent
+            nonlocal boundary, invalid_extent, rejected_openings
             assert generation == bound.compiler_generation == 1
             index = len(admitted)
             assert requested == descriptors[index]
             _, node, version, owner, kind = descriptor_identity(requested)
             location = f"{node}, owner {owner}, version {version}, kind {kind}"
-            if six_slots:
+            if wide_slots:
                 location = f"ordinal {index}, {location}"
             operands, _ = requested.value
-            if len(operands) > operand_slots:
+            if len(operands) > capacity:
                 boundary = index, requested
                 raise RebuildBoundary(
-                    f"{location}: operand capacity {operand_slots}, "
+                    f"{location}: operand capacity {capacity}, "
                     f"required {len(operands)}; use a checked larger transport before retry")
             for slot, operand in enumerate(operands[1:], 1):
                 if field_tag(kind, operand) is None:
@@ -812,7 +844,8 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
                 if checked_empty_tuple:
                     injection = "empty_tuple"
             try:
-                function, image_id, suppliers = prepare(requested, injection)
+                preparations.append(index)
+                function, image_id, suppliers = prepare(requested, injection, capacity)
             except calls.ResultCapacity as error:
                 if not checked_empty_tuple or injection is not None:
                     raise
@@ -830,7 +863,7 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
                       patch.dict(compiler.admission._chunks, {binding: replacement.chunk})):
                     injected = snapshot()
                     try:
-                        launch(requested, function, image_id, suppliers)
+                        launch(requested, function, image_id, suppliers, capacity)
                     finally:
                         clean(injected)
                 raise AssertionError("stale evals supplier was used")
@@ -842,22 +875,38 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
 
                 with patch.object(entry, "checked_result_extent", truncate):
                     try:
-                        launch(requested, function, image_id, suppliers)
+                        launch(requested, function, image_id, suppliers, capacity)
                     except entry.ResultExtent as error:
                         invalid_extent = error.expected_bytes, error.measured_bytes
                         raise RebuildBoundary(f"{location}: {error}") from error
                 raise AssertionError("truncated result reached decoding")
 
-            invocation = launch(requested, function, image_id, suppliers)
+            if fault == "input_swap" and index == INPUT_ORDINAL:
+                encode = entry.encode_ordered_descriptor
+
+                def swap(descriptor, **profile):
+                    assert descriptor == requested and profile["operand_slots"] == capacity
+                    encoded = encode(descriptor, **profile)
+                    first, second, end = (slot * entry.WIDTH for slot in (6, 7, 8))
+                    return (encoded[:first] + encoded[second:end]
+                            + encoded[first:second] + encoded[end:])
+
+                with patch.object(entry, "encode_ordered_descriptor", swap):
+                    invocation = launch(requested, function, image_id, suppliers, capacity)
+                rejected_openings = invocation.bindings
+            else:
+                invocation = launch(requested, function, image_id, suppliers, capacity)
             assert invocation.chunk is decoded[-1]
             chunk, bindings = oracle_result(requested)
-            if six_slots and index == focus_index:
+            if wide_slots and index == focus_index:
                 verify_focus(requested, invocation)
             if checked_result_transport and index == RESULT_EXTENT_ORDINAL:
                 assert completed_extents[-1] == 1061
                 assert len(invocation.bindings) == len(bindings) == 213
                 assert a3.exact(invocation.bindings, bindings)
                 assert a3.exact(invocation.chunk, chunk)
+            if checked_input:
+                assert a3.exact(invocation.bindings, bindings)
             change = entry.differences(chunk, invocation.chunk)
             if change:
                 raise entry.SemanticMismatch(change, descriptor=location, recovery=LITERAL_RECOVERY)
@@ -889,12 +938,23 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
             assert candidate.get(*key) is artifact and candidate.chunks()[key] is artifact.chunk
             admitted.append(artifact)
 
-        failure = {"target": entry.SemanticMismatch, "arity": entry.SemanticMismatch,
+        emit = session._trace.emit
+
+        def stop_before_publication(kind, route, **fields):
+            emit(kind, route, **fields)
+            if kind == ADMIT and len(admitted) == len(descriptors):
+                raise RebuildBoundary("")
+
+        failure = {"input_swap": entry.SemanticMismatch, "target": entry.SemanticMismatch,
+                   "arity": entry.SemanticMismatch,
                    "focus_arity": entry.SemanticMismatch, "literal": entry.SemanticMismatch,
                    "stale": entry.StaleBinding,
                    "result_extent": RebuildBoundary, None: RebuildBoundary}[fault]
         with (patch.object(chain, "compile", compile_entry),
-              patch.object(chain, "_artifact", artifact), patch.object(ArtifactSet, "admit", stash)):
+              patch.object(chain, "_artifact", artifact), patch.object(ArtifactSet, "admit", stash),
+              ExitStack() as completion):
+            if checked_input:
+                completion.enter_context(patch.object(session._trace, "emit", stop_before_publication))
             try:
                 chain.rebuild_through(2)
             except failure as error:
@@ -933,6 +993,14 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
             differences = ExtentFailure(
                 RESULT_EXTENT_ORDINAL, "receiver", expected_bytes,
                 measured_bytes, diagnostic, tuple(admitted), tuple(observed[4:]), events)
+        if checked_input:
+            assert preparations == list(range(launches))
+            if boundary is not None:
+                assert boundary == (len(admitted), descriptors[len(admitted)])
+            counts = (len(preparations), len(attempts) - before_launch[0],
+                      len(decoded) - before_launch[2], len(constructions), len(admitted))
+            return InputEvidence(tuple(admitted), tuple(observed), events, len(admitted),
+                                 diagnostic, differences, rejected_openings, counts)
         return tuple(admitted), tuple(observed), events, boundary, diagnostic, differences
 
     with (TemporaryDirectory(prefix="shear-call-rebuild-") as directory, no_host_lowering(),
@@ -945,8 +1013,21 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
         root = Path(directory)
         if context is not None:
             instrumentation.enter_context(patch.object(context, "Process", track_process))
-        if six_slots:
+        if wide_slots:
             transport_preflight()
+        if checked_input:
+            clean_attempt = attempt()
+            if report:
+                print("clean staging", clean_attempt.next_ordinal, clean_attempt.diagnostic, flush=True)
+            short = attempt(capacity=calls.SIX_OPERAND_SLOTS)
+            after_short = attempt()
+            swapped = attempt("input_swap")
+            after_swap = attempt()
+            if report:
+                print("capacity refusal", short.counts, short.diagnostic)
+                print("seeded swap", swapped.counts, swapped.diagnostic, swapped.differences)
+                print("fresh recoveries", after_short.next_ordinal, after_swap.next_ordinal)
+            return clean_attempt, short, after_short, swapped, after_swap
         admitted, observed, events, boundary, refusal, _ = attempt()
         if report and checked_result_transport:
             print("clean staging", len(admitted), refusal, flush=True)
@@ -957,7 +1038,7 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
         elif checked_none:
             faults = ("literal",)
         else:
-            faults = ("focus_arity",) if six_slots else ("target", "arity", "stale")
+            faults = ("focus_arity",) if wide_slots else ("target", "arity", "stale")
         for fault in faults:
             prefix, prefix_openings, prefix_events, _, diagnostic, differences = attempt(fault)
             if fault in ("focus_arity", "literal"):
@@ -1009,7 +1090,7 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
     assert not root.exists()
     return CallEvidence(admitted, observed[4:], ordinal, requested.value[0], boundary_observation,
                         refusal, tuple(retries), failures.get("target", ("", ()))[1],
-                        failures.get("focus_arity" if six_slots else "arity", ("", ()))[1],
+                        failures.get("focus_arity" if wide_slots else "arity", ("", ()))[1],
                         failures.get("stale", ("", ()))[0],
                         failures.get("literal", ("", ()))[1],
                         failures.get("result_extent", ("", None))[1], events)
