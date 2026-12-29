@@ -8,20 +8,17 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-257 advances milestone 3 from
-`b8f222d2586eaf28739fcddfa2afc32b989f4a14`. Find the frozen Plan head
-with `git log -1 --format=%H -- docs/experimental/GH-257.md`. Plan owns
-[the specification](docs/experimental/GH-257.md) and
-[terminal acceptance](tests/compiler_call_acceptance.py).
+[GH-260](docs/experimental/GH-260.md) advances milestone 3 from
+`2ddc360832e644effa3d4aadaf82bcae9cfb1e43`. Replay with
+`python3 -B -m tests.compiler_six_slot_acceptance --report`. The six-slot
+profile stages 39 of 948 descriptors, including `evals/0.5` with 186 ordered
+openings. The mutation refuses a wrong arity before construction and the
+fresh retry reproduces the clean prefix. Ordinal 39, `lower_op/0.10`, needs
+a checked field representation for `None`. G2 remains unpublished and
+inactive. The frozen GH-257 four-slot replay remains available.
 
-[GH-257 Execute](docs/experimental/GH-257-results.md) extends the
-four-of-948 baseline to 29 contiguous admissions. Run
-`python3 -B -m tests.compiler_call_acceptance --report` for LLVM staging,
-typed results, ordered openings, three fault refusals and fresh recovery.
-Ordinal 29 (`evals/0.5`) needs six operand slots against the checked
-four-slot transport. G2 remains incomplete, unpublished and inactive.
-The scheduler accepted the Plan at `b0b0db20c994`. Independently review
-the Execute head before publishing and check required CI before merging.
+Check independent review for the exact GH-260 head and required hosted CI
+before merging.
 
 ## First five minutes
 

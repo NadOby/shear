@@ -19,7 +19,7 @@ from tests.live_support import no_host_lowering
 from tests.test_hosted_pipeline import body_node
 
 from . import a3
-from .compiler_call_llvm import OPERAND_SLOTS
+from .compiler_call_llvm import OPERAND_SLOTS, SIX_OPERAND_SLOTS
 from .compiler_entry_llvm import CAPACITY, WIDTH, translate
 
 NODE = EntityID("gh66_target/0.6")
@@ -126,10 +126,15 @@ def encode_descriptor(descriptor):
     return b"".join((*slots[:operand_count], padding, *slots[operand_count:]))
 
 
-def encode_ordered_descriptor(descriptor):
-    operands, identity = descriptor.value
-    if not 1 <= len(operands) <= OPERAND_SLOTS:
+def check_operand_capacity(descriptor, operand_slots):
+    if (operand_slots not in (OPERAND_SLOTS, SIX_OPERAND_SLOTS)
+            or not 1 <= len(descriptor.value[0]) <= operand_slots):
         raise AdmissionRejected("descriptor outside native operand capacity")
+
+
+def encode_ordered_descriptor(descriptor, *, operand_slots=OPERAND_SLOTS):
+    check_operand_capacity(descriptor, operand_slots)
+    operands, identity = descriptor.value
     fields = (*operands, *identity)
     encoded = []
     for field in fields:
@@ -146,7 +151,7 @@ def encode_ordered_descriptor(descriptor):
         if not 0 < len(data) < WIDTH or b"\0" in data:
             raise AdmissionRejected("descriptor outside native transport bounds")
         encoded.append(data.ljust(WIDTH, b"\0"))
-    encoded[len(operands):len(operands)] = [bytes(WIDTH)] * (OPERAND_SLOTS - len(operands))
+    encoded[len(operands):len(operands)] = [bytes(WIDTH)] * (operand_slots - len(operands))
     return b"".join(encoded)
 
 
@@ -197,10 +202,11 @@ def binding_record(artifact):
             artifact.artifact_id, repr(artifact.chunk))
 
 
-def invoke(function, descriptor, compiler, suppliers=()):
+def invoke(function, descriptor, compiler, suppliers=(), *, operand_slots=OPERAND_SLOTS):
     """Run inside the producer only. Return copied bytes and observed events."""
-    encode = encode_ordered_descriptor if suppliers else encode_descriptor
-    source = C.create_string_buffer(encode(descriptor))
+    encoded = (encode_ordered_descriptor(descriptor, operand_slots=operand_slots)
+               if suppliers else encode_descriptor(descriptor))
+    source = C.create_string_buffer(encoded)
     output = C.create_string_buffer(CAPACITY)
     events = []
     bindings = []
@@ -262,10 +268,12 @@ def invoke(function, descriptor, compiler, suppliers=()):
         C.memset(output, 0, C.sizeof(output))
 
 
-def produce_bytes(stream, function, descriptor, compiler, suppliers=()):
+def produce_bytes(stream, function, descriptor, compiler, suppliers=(), *,
+                  operand_slots=OPERAND_SLOTS):
     """Producer process entry. The receiver decodes only after a successful join."""
     try:
-        payload, events, bindings = invoke(function, descriptor, compiler, suppliers)
+        payload, events, bindings = invoke(
+            function, descriptor, compiler, suppliers, operand_slots=operand_slots)
     except LanguageError:
         stream.write(b"L")
     except AdmissionRejected:
@@ -283,13 +291,17 @@ def produce_bytes(stream, function, descriptor, compiler, suppliers=()):
     stream.flush()
 
 
-def subprocess_invocation(function, descriptor, compiler, suppliers=()):
+def subprocess_invocation(function, descriptor, compiler, suppliers=(), *,
+                          operand_slots=OPERAND_SLOTS):
+    if suppliers:
+        check_operand_capacity(descriptor, operand_slots)
     # This single-threaded experiment forks the prepared compiler and loaded
     # image so the admitted child helper executes inside the producer.
     context = multiprocessing.get_context("fork")
     with TemporaryFile() as stream:
         process = context.Process(target=produce_bytes,
-                                  args=(stream, function, descriptor, compiler, suppliers))
+                                  args=(stream, function, descriptor, compiler, suppliers),
+                                  kwargs={"operand_slots": operand_slots})
         process.start()
         try:
             process.join(20)

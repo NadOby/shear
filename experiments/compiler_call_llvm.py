@@ -8,6 +8,7 @@ from .compiler_entry_llvm import CAPACITY, WIDTH, require
 
 
 OPERAND_SLOTS = 4
+SIX_OPERAND_SLOTS = 6
 
 
 @dataclass(frozen=True)
@@ -21,7 +22,7 @@ class Length:
     adjustment: int = 0
 
 
-def translate(read, shape, *, fault=None):
+def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS):
     """Specialize on operand types and count while keeping operand values native.
 
     The opcode selects the specialization. Every followed length branch is
@@ -30,7 +31,8 @@ def translate(read, shape, *, fault=None):
     """
     kind, *tags = shape
     size = len(shape)
-    require(1 <= size <= OPERAND_SLOTS)
+    require(operand_slots in (OPERAND_SLOTS, SIX_OPERAND_SLOTS))
+    require(1 <= size <= operand_slots)
     constants, code, suppliers = [], [], []
     names = {}
 
@@ -61,7 +63,7 @@ def translate(read, shape, *, fault=None):
 
     operands = []
     count = "0"
-    for index in range(OPERAND_SLOTS):
+    for index in range(operand_slots):
         pointer = assign(f"getelementptr i8, ptr %d, i64 {WIDTH * index}")
         first = assign(f"load i8, ptr {pointer}")
         present = assign(f"icmp ne i8 {first}, 0")
@@ -184,7 +186,7 @@ def translate(read, shape, *, fault=None):
         nonlocal offset
         if type(value) is Length:
             adjusted = assign(f"add i32 {count}, {value.adjustment}")
-            bounded = assign(f"icmp ule i32 {adjusted}, {OPERAND_SLOTS}")
+            bounded = assign(f"icmp ule i32 {adjusted}, {operand_slots}")
             guard(bounded)
             digit = assign(f"trunc i32 {adjusted} to i8")
             ascii_digit = assign(f"add i8 {digit}, 48")
