@@ -18,6 +18,26 @@ Open means no recorded exit. Match confirms launch evidence only.
 Totals exclude unknown token counts. Printed model reports exit nonzero
 for missing, incomplete or failed launch evidence.
 
+## Claude Code sessions
+
+The console also reads the transcripts Claude Code keeps for this checkout
+under `~/.claude/projects` or `CLAUDE_CONFIG_DIR`. It needs no hooks or
+scheduler and never writes there. Models lists each subagent and splits the
+main session by issue branch and model. Tokens exclude cached input. Context
+is the largest single request. Live follows the newest transcript, showing
+replies and a one-line tool summary with its description, path or up to 200
+characters of the command. Prompts, thinking and tool output are omitted. `--raw` covers Codex
+launches only.
+
+Start a subagent description with `GH-<n>` and its role, for example
+`GH-272 review observer change`. Roles are select, routine, complex,
+design, review and publish. Other descriptions appear as agent under the
+issue of the current branch. A transcript that ends mid-turn stays Open
+because an interrupted subagent leaves no exit record. It counts as running
+only if written in the last 20 minutes. Match means the model agreed with
+the request and the agent finished. It is not a review result. Mismatch
+includes a model Claude Code substituted at launch.
+
 ## Optional Linux scheduler
 
 Use only in a trusted checkout authorized for autonomous work including

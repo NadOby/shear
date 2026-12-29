@@ -149,3 +149,4 @@ host capabilities as unverified. Report live harness tests separately.
 ## Optional continuous operation
 
 See the [Python loop and terminal dashboard](../tools/loop/README.md) for the local Codex adapter.
+The dashboard also shows [Claude Code sessions](../tools/loop/README.md#claude-code-sessions).

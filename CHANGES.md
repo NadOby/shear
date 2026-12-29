@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-272. Show [Claude Code sessions and subagents](tools/loop/README.md#claude-code-sessions) with model, effort, tokens and context in the observe console.
 - GH-269. [Stage all 948 descriptors with eight checked operand slots](docs/experimental/GH-269.md), verify pre-launch capacity refusal, detect a late-slot swap and reproduce both fresh recoveries before G2 publication.
 - GH-268. [Stage a checked 1,061-byte retained LLVM result through ordinary G2 rebuilds](docs/experimental/GH-268.md), verify receiver refusal and recovery, and locate the eight-operand boundary after 206 admissions.
 - GH-266. [Stage a checked canonical empty tuple through ordinary G2 rebuilds](docs/experimental/GH-266.md), verify typed refusal and fresh recovery, and locate the result capacity boundary after 173 admissions.
