@@ -1,6 +1,9 @@
 # GH-274 Input-independent native functions without a heap
 
-Status: draft. Acceptance is not frozen and no implementation exists.
+The owner approved this direction on 2026-12-29. The
+[executable acceptance](../../tests/native_functions_acceptance.py) states the
+interface and uses a [separate harness](../../tests/native_functions_harness.py)
+that the implementer does not edit.
 
 Can admitted SHEAR functions be translated to LLVM once, then run
 correctly on inputs the translator never saw, in storage sized before the
@@ -36,9 +39,11 @@ that tests whether the translator generalizes.
 Supported values are None, booleans, 64-bit integers, strings, entity IDs
 and tuples of these. `e` must be a tuple when `evals` reads it. Other
 indexable kinds, other value kinds and wider integers get a distinct
-`unsupported` refusal, never a language error or a wrapped result. The
-harness encodes strings as UTF-8 with `surrogatepass`. Only the default
-call depth limit is covered.
+`unsupported` refusal, never a language error or a wrapped result. A tuple
+containing an unsupported value counts as unsupported. The
+harness encodes strings as UTF-8 with `surrogatepass`. Tuples holding lone
+surrogates are excluded as `mode`, because hosted equality raises a host
+encoding error on them. Only the default call depth limit is covered.
 
 Use a provisional 16-byte cell with an 8-byte tag and an 8-byte payload,
 aligned to 8 bytes. None, booleans and integers are immediate. Strings and
@@ -74,7 +79,9 @@ A native size function returns a size, a language error or a refusal. It
 checks in hosted order: `i` is an integer, `e` has a length, the bound,
 `acc` is a tuple, the first index is valid. Errors that the hosted run
 raises before growth must win over a capacity refusal. Size arithmetic is
-checked. The call verifies capacity before its first write and then
+checked and overflow returns `unsupported`. When a path reaches an
+untranslated callee, the size function may return that refusal or the
+predicted size, and the call may leave storage partly written. The call verifies capacity before its first write and then
 appends in place. The tail call becomes a loop that computes every new
 argument before assigning any.
 
@@ -96,9 +103,11 @@ storage untouched when it refuses.
    and a non-tuple `acc` with and without remaining items. Mode `False`
    returns operands. Mode 0 refuses at `lower` only when an item remains
    and only after the hosted checks that precede the call.
-5. **Both sides of every branch** run natively at least once.
-6. **Changed code.** Change one admitted literal and separately the loop
-   step. A rebuilt image must match the hosted run of the changed code and
+5. **Both sides of every branch** run at least once. Coverage comes from
+   the hosted trace of cases whose native result matched.
+6. **Changed code.** Edit a program of the three functions with a stub
+   `lower`, whose unedited chunks equal the compiler's, and admit it again.
+   Change one literal and separately the loop step. A rebuilt image must match the hosted run of the changed code and
    the size rule for that step. The loader must refuse the old image.
    Restoring the chunk restores the hash and results.
 7. **Exact storage.** The harness measures writes itself and never reads a
