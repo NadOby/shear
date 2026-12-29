@@ -8,23 +8,20 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-252 advances milestone 3 from
-`13d3bd78ccf57d037e62dd59f23d2b3d489a1c55`. Plan
-`fa2b52d9e4fe6f68db24bd58c18760ff5b248d4b` freezes
-[the specification](docs/experimental/GH-252.md) and
-[terminal acceptance](tests/compiler_literal_acceptance.py).
+GH-257 advances milestone 3 from
+`b8f222d2586eaf28739fcddfa2afc32b989f4a14`. Find the frozen Plan head
+with `git log -1 --format=%H -- docs/experimental/GH-257.md`. Plan owns
+[the specification](docs/experimental/GH-257.md) and
+[terminal acceptance](tests/compiler_call_acceptance.py).
 
-[The integrated rebuild witness](docs/experimental/GH-252-results.md)
-stages the exact retained G1 literal `LIT 0; END` at `child/0.3` after
-the previous three admissions. It compares all 46 hosted suppliers in order,
-tests wrong integer output and stale supplier binding, and verifies fresh
-recovery after each failure. Replay with
-`python3 -B -m tests.compiler_literal_acceptance --report`.
-
-The traversal stops at `child/0.4` (`call`), whose independent hosted
-result and 108 ordered suppliers identify the next prerequisite. Independent
-review of the implementation and exact-head hosted CI govern publication.
-G2 remains incomplete and unpublished.
+[GH-257 Execute](docs/experimental/GH-257-results.md) extends the
+four-of-948 baseline to 29 contiguous admissions. Run
+`python3 -B -m tests.compiler_call_acceptance --report` for LLVM staging,
+typed results, ordered openings, three fault refusals and fresh recovery.
+Ordinal 29 (`evals/0.5`) needs six operand slots against the checked
+four-slot transport. G2 remains incomplete, unpublished and inactive.
+The scheduler accepted the Plan at `b0b0db20c994`. Independently review
+the Execute head before publishing and check required CI before merging.
 
 ## First five minutes
 

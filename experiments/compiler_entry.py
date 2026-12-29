@@ -19,6 +19,7 @@ from tests.live_support import no_host_lowering
 from tests.test_hosted_pipeline import body_node
 
 from . import a3
+from .compiler_call_llvm import OPERAND_SLOTS
 from .compiler_entry_llvm import CAPACITY, WIDTH, translate
 
 NODE = EntityID("gh66_target/0.6")
@@ -28,6 +29,7 @@ LOWER = EntityID("lower_op/0.0")
 SERVICE = C.CFUNCTYPE(C.c_int, C.c_int, C.c_void_p, C.c_int, C.c_void_p)
 EVENTS = ("compile_node", "lower_op", "op", "upper", "child")
 ENVELOPE_LIMIT = 8192
+ORDERED_ENVELOPE_LIMIT = 65536
 
 
 class StaleBinding(AdmissionRejected):
@@ -124,6 +126,30 @@ def encode_descriptor(descriptor):
     return b"".join((*slots[:operand_count], padding, *slots[operand_count:]))
 
 
+def encode_ordered_descriptor(descriptor):
+    operands, identity = descriptor.value
+    if not 1 <= len(operands) <= OPERAND_SLOTS:
+        raise AdmissionRejected("descriptor outside native operand capacity")
+    fields = (*operands, *identity)
+    encoded = []
+    for field in fields:
+        if hasattr(field, "value"):
+            field = field.value
+        if type(field) is int:
+            field = str(field)
+        if type(field) is not str:
+            raise AdmissionRejected("unsupported native descriptor field type")
+        try:
+            data = field.encode("ascii")
+        except UnicodeEncodeError as error:
+            raise AdmissionRejected("descriptor outside native transport bounds") from error
+        if not 0 < len(data) < WIDTH or b"\0" in data:
+            raise AdmissionRejected("descriptor outside native transport bounds")
+        encoded.append(data.ljust(WIDTH, b"\0"))
+    encoded[len(operands):len(operands)] = [bytes(WIDTH)] * (OPERAND_SLOTS - len(operands))
+    return b"".join(encoded)
+
+
 def decode(payload):
     """Decode bounded row arities and scalar types supplied by the producer."""
     if not payload or len(payload) > CAPACITY or not 1 <= payload[0] <= 16:
@@ -171,9 +197,10 @@ def binding_record(artifact):
             artifact.artifact_id, repr(artifact.chunk))
 
 
-def invoke(function, descriptor, compiler):
+def invoke(function, descriptor, compiler, suppliers=()):
     """Run inside the producer only. Return copied bytes and observed events."""
-    source = C.create_string_buffer(encode_descriptor(descriptor))
+    encode = encode_ordered_descriptor if suppliers else encode_descriptor
+    source = C.create_string_buffer(encode(descriptor))
     output = C.create_string_buffer(CAPACITY)
     events = []
     bindings = []
@@ -195,6 +222,13 @@ def invoke(function, descriptor, compiler):
     @SERVICE
     def service(code, incoming, mode, outgoing):
         try:
+            if 6 <= code < 6 + len(suppliers):
+                artifact = suppliers[code - 6]
+                if resolve(version.state, artifact.entity, artifact.owner) is not artifact.chunk:
+                    raise AdmissionRejected("native supplier lost its admitted chunk binding")
+                return 0
+            if not 1 <= code <= len(EVENTS):
+                raise ProducerFailure("unexpected native service code")
             field = C.string_at(incoming, WIDTH).split(b"\0", 1)[0].decode("ascii") if incoming else None
             event = EVENTS[code - 1]
             events.append((event, field, mode))
@@ -228,10 +262,10 @@ def invoke(function, descriptor, compiler):
         C.memset(output, 0, C.sizeof(output))
 
 
-def produce_bytes(stream, function, descriptor, compiler):
+def produce_bytes(stream, function, descriptor, compiler, suppliers=()):
     """Producer process entry. The receiver decodes only after a successful join."""
     try:
-        payload, events, bindings = invoke(function, descriptor, compiler)
+        payload, events, bindings = invoke(function, descriptor, compiler, suppliers)
     except LanguageError:
         stream.write(b"L")
     except AdmissionRejected:
@@ -241,20 +275,21 @@ def produce_bytes(stream, function, descriptor, compiler):
     else:
         metadata = json.dumps((events, bindings), separators=(",", ":")).encode("ascii")
         packet = b"S" + len(payload).to_bytes(2, "little") + payload + metadata
-        if len(packet) > ENVELOPE_LIMIT:
+        limit = ORDERED_ENVELOPE_LIMIT if suppliers else ENVELOPE_LIMIT
+        if len(packet) > limit:
             stream.write(b"T")
         else:
             stream.write(packet)
     stream.flush()
 
 
-def subprocess_invocation(function, descriptor, compiler):
+def subprocess_invocation(function, descriptor, compiler, suppliers=()):
     # This single-threaded experiment forks the prepared compiler and loaded
     # image so the admitted child helper executes inside the producer.
     context = multiprocessing.get_context("fork")
     with TemporaryFile() as stream:
         process = context.Process(target=produce_bytes,
-                                  args=(stream, function, descriptor, compiler))
+                                  args=(stream, function, descriptor, compiler, suppliers))
         process.start()
         try:
             process.join(20)
@@ -268,14 +303,15 @@ def subprocess_invocation(function, descriptor, compiler):
                 process.join()
             process.close()
         stream.seek(0)
-        packet = stream.read(ENVELOPE_LIMIT + 1)
+        limit = ORDERED_ENVELOPE_LIMIT if suppliers else ENVELOPE_LIMIT
+        packet = stream.read(limit + 1)
     if packet == b"L":
         raise ProducerLanguageFailure("admitted child raised a SHEAR language error")
     if packet == b"A":
         raise AdmissionRejected("admitted child refused its compiler binding")
     if packet == b"N":
         raise ProducerFailure("native compiler or hosted child service failed")
-    if not 3 < len(packet) <= ENVELOPE_LIMIT or packet[:1] != b"S":
+    if not 3 < len(packet) <= limit or packet[:1] != b"S":
         raise a3.TransportError("invalid native producer envelope")
     size = int.from_bytes(packet[1:3], "little")
     if not 0 < size <= CAPACITY or 3 + size >= len(packet):
