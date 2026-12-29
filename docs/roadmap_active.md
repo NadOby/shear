@@ -47,8 +47,11 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   hosted chunk and ordered suppliers identifying the next prerequisite.
   [GH-249](experimental/GH-249-results.md) admits that argument as the
   third contiguous result, checks wrong operand and stale binding recovery,
-  and reuses the producer in a separate replay. The next dependency is
-  typed literal transport and checked translation at `child/0.3` (`lit`).
+  and reuses the producer in a separate replay.
+  [GH-252](experimental/GH-252-results.md) stages the exact retained integer
+  literal at `child/0.3`. The next dependency is checked call lowering at
+  `child/0.4`, including the admitted `evals` traversal and computed arity.
+  That descriptor precedes either subsequent argument in ordinary staging.
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones
