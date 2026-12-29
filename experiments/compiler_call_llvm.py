@@ -7,6 +7,7 @@ from shear.hosted_bootstrap.descriptors import _plain
 from .compiler_entry_llvm import CAPACITY, WIDTH, UnsupportedShape, require
 
 
+EXTENDED_RESULT_CAPACITY = 2048
 OPERAND_SLOTS = 4
 SIX_OPERAND_SLOTS = 6
 NONE_MARKER = "N"
@@ -19,8 +20,8 @@ STRUCTURED_HEADER = STRUCTURED_MARKER.encode("ascii") + b"\x01S"
 class ResultCapacity(UnsupportedShape):
     """The specialized producer output exceeds the bounded result buffer."""
 
-    def __init__(self, required):
-        super().__init__(f"native result capacity {CAPACITY} bytes, required {required}")
+    def __init__(self, required, capacity):
+        super().__init__(f"native result capacity {capacity} bytes, required {required}")
 
 
 @dataclass(frozen=True)
@@ -35,7 +36,7 @@ class Length:
 
 
 def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS,
-              checked_empty_tuple=False):
+              checked_empty_tuple=False, result_capacity=CAPACITY):
     """Specialize on operand types and count while keeping operand values native.
 
     The opcode selects the specialization. Every followed length branch is
@@ -288,8 +289,8 @@ def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS,
             address = assign(f"getelementptr i8, ptr %out, i64 {offset - WIDTH + 3}")
             last = assign(f"getelementptr i8, ptr {address}, i64 {index}")
             code.append(f"  store i8 {ord('X')}, ptr {last}")
-    if offset > CAPACITY:
-        raise ResultCapacity(offset)
+    if offset > result_capacity:
+        raise ResultCapacity(offset, result_capacity)
     code.extend((f"  ret i32 {offset}", "fail:", "  ret i32 -1", "}"))
     return "\n".join((
         *constants,

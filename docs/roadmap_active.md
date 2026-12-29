@@ -61,7 +61,10 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   and reaches 62 of 948. [GH-266](experimental/GH-266.md) stages the checked
   canonical empty tuple at ordinal 62 with 46 ordered openings and reaches
   173 of 948. Ordinal 173, `lower_op/0.220`, requires checked result transport
-  for 1,061 bytes against the current 1,024-byte limit. G2 remains unpublished
+  for 1,061 bytes against the prior 1,024-byte limit.
+  [GH-268](experimental/GH-268.md) stages that result with 213 ordered
+  openings and reaches 206 of 948. Ordinal 206, `lower_op/0.250`, requires
+  eight operand slots against the six checked slots. G2 remains unpublished
   and inactive.
   Custom MLIR remains optional. Do not extend the C11 reference.
 

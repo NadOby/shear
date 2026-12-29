@@ -21,8 +21,8 @@ from tests.test_hosted_pipeline import body_node
 
 from . import a3
 from .compiler_call_llvm import (
-    EMPTY_TUPLE_PAYLOAD, NONE_PAYLOAD, OPERAND_SLOTS, SIX_OPERAND_SLOTS, STRUCTURED_HEADER,
-    STRUCTURED_MARKER,
+    EMPTY_TUPLE_PAYLOAD, EXTENDED_RESULT_CAPACITY, NONE_PAYLOAD, OPERAND_SLOTS,
+    SIX_OPERAND_SLOTS, STRUCTURED_HEADER, STRUCTURED_MARKER,
 )
 from .compiler_entry_llvm import CAPACITY, WIDTH, translate
 
@@ -46,6 +46,18 @@ class ProducerFailure(RuntimeError):
 
 class ProducerLanguageFailure(ProducerFailure):
     """An admitted hosted helper raised a SHEAR language error."""
+
+
+class ResultExtent(a3.TransportError):
+    """The successful producer frame has an invalid result extent."""
+
+    def __init__(self, expected, measured, capacity):
+        self.expected_bytes = expected
+        self.measured_bytes = measured
+        super().__init__(
+            f"receiver transport result extent has {measured} bytes available, "
+            f"declared {expected}, capacity {capacity}; restore a complete producer frame and retry"
+        )
 
 
 class SemanticMismatch(ValueError):
@@ -195,9 +207,9 @@ def encode_ordered_descriptor(descriptor, *, operand_slots=OPERAND_SLOTS,
     return b"".join(encoded)
 
 
-def decode(payload, *, checked_empty_tuple=False):
+def decode(payload, *, checked_empty_tuple=False, result_capacity=CAPACITY):
     """Decode bounded row arities and field types supplied by the producer."""
-    if not payload or len(payload) > CAPACITY or not 1 <= payload[0] <= 16:
+    if not payload or len(payload) > result_capacity or not 1 <= payload[0] <= 16:
         raise a3.TransportError("invalid native chunk size or arity")
     offset = 1
     rows = []
@@ -263,14 +275,15 @@ def binding_record(artifact):
 
 
 def invoke(function, descriptor, compiler, suppliers=(), *, operand_slots=OPERAND_SLOTS,
-           checked_none=False, checked_structured=False, checked_empty_tuple=False):
+           checked_none=False, checked_structured=False, checked_empty_tuple=False,
+           result_capacity=CAPACITY):
     """Run inside the producer only. Return copied bytes and observed events."""
     encoded = (encode_ordered_descriptor(
                    descriptor, operand_slots=operand_slots, checked_none=checked_none,
                    checked_structured=checked_structured, checked_empty_tuple=checked_empty_tuple)
                if suppliers else encode_descriptor(descriptor))
     source = C.create_string_buffer(encoded)
-    output = C.create_string_buffer(CAPACITY)
+    output = C.create_string_buffer(result_capacity)
     events = []
     bindings = []
     errors = []
@@ -321,7 +334,7 @@ def invoke(function, descriptor, compiler, suppliers=(), *, operand_slots=OPERAN
         size = function(source, output, service)
         if errors:
             raise errors[0]
-        if not 0 < size <= CAPACITY:
+        if not 0 < size <= result_capacity:
             raise ProducerFailure("LLVM entry refused the checked native path")
         if a3.snapshot((compiler,)) != baseline:
             raise ProducerFailure("compiler runtime state changed during native production")
@@ -333,13 +346,13 @@ def invoke(function, descriptor, compiler, suppliers=(), *, operand_slots=OPERAN
 
 def produce_bytes(stream, function, descriptor, compiler, suppliers=(), *,
                   operand_slots=OPERAND_SLOTS, checked_none=False,
-                  checked_structured=False, checked_empty_tuple=False):
+                  checked_structured=False, checked_empty_tuple=False, result_capacity=CAPACITY):
     """Producer process entry. The receiver decodes only after a successful join."""
     try:
         payload, events, bindings = invoke(
             function, descriptor, compiler, suppliers, operand_slots=operand_slots,
             checked_none=checked_none, checked_structured=checked_structured,
-            checked_empty_tuple=checked_empty_tuple)
+            checked_empty_tuple=checked_empty_tuple, result_capacity=result_capacity)
     except LanguageError:
         stream.write(b"L")
     except AdmissionRejected:
@@ -357,9 +370,19 @@ def produce_bytes(stream, function, descriptor, compiler, suppliers=(), *,
     stream.flush()
 
 
+def checked_result_extent(packet, capacity):
+    size = int.from_bytes(packet[1:3], "little")
+    available = len(packet) - 3
+    if not 0 < size <= capacity or size >= available:
+        raise ResultExtent(size, available, capacity)
+    return size
+
+
 def subprocess_invocation(function, descriptor, compiler, suppliers=(), *,
                           operand_slots=OPERAND_SLOTS, checked_none=False,
-                          checked_structured=False, checked_empty_tuple=False):
+                          checked_structured=False, checked_empty_tuple=False,
+                          checked_result_transport=False):
+    result_capacity = EXTENDED_RESULT_CAPACITY if checked_result_transport else CAPACITY
     if suppliers:
         check_operand_capacity(descriptor, operand_slots)
     # This single-threaded experiment forks the prepared compiler and loaded
@@ -370,7 +393,8 @@ def subprocess_invocation(function, descriptor, compiler, suppliers=(), *,
                                   args=(stream, function, descriptor, compiler, suppliers),
                                   kwargs={"operand_slots": operand_slots, "checked_none": checked_none,
                                           "checked_structured": checked_structured,
-                                          "checked_empty_tuple": checked_empty_tuple})
+                                          "checked_empty_tuple": checked_empty_tuple,
+                                          "result_capacity": result_capacity})
         process.start()
         try:
             process.join(20)
@@ -394,11 +418,17 @@ def subprocess_invocation(function, descriptor, compiler, suppliers=(), *,
         raise ProducerFailure("native compiler or hosted child service failed")
     if not 3 < len(packet) <= limit or packet[:1] != b"S":
         raise a3.TransportError("invalid native producer envelope")
-    size = int.from_bytes(packet[1:3], "little")
-    if not 0 < size <= CAPACITY or 3 + size >= len(packet):
-        raise a3.TransportError("invalid native producer payload size")
+    if checked_result_transport:
+        size = checked_result_extent(packet, result_capacity)
+    else:
+        size = int.from_bytes(packet[1:3], "little")
+        if not 0 < size <= CAPACITY or 3 + size >= len(packet):
+            raise a3.TransportError("invalid native producer payload size")
     payload = packet[3:3 + size]
-    if (checked_empty_tuple and checked_structured and checked_none
+    if checked_result_transport:
+        chunk = decode(payload, checked_empty_tuple=checked_empty_tuple,
+                       result_capacity=result_capacity)
+    elif (checked_empty_tuple and checked_structured and checked_none
             and operand_slots == SIX_OPERAND_SLOTS):
         chunk = decode(payload, checked_empty_tuple=True)
     else:

@@ -8,22 +8,24 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-[GH-266](docs/experimental/GH-266.md) advances milestone 3 from
-`b25144633b73ab1b4c97372e55c41f2f80a674bb`. The frozen Plan is
-`36ae98baeefbeb34caee51b7d5d84931254a67de` and owns
-`docs/experimental/GH-266-plan.md` and
-`tests/compiler_checked_empty_tuple_acceptance.py`.
+GH-268 is based on `01174a660532f1cf9e84a73d912aae7228c751d9`, the merge
+of GH-266 through PR #267. Its independently reviewed [Plan](docs/experimental/GH-268-plan.md)
+was frozen at `94779ab69e0e9a6a62f38b2739b7db6c65a61ce3` together with
+`tests/compiler_checked_result_transport_acceptance.py`.
 
-Replay with `python3 -B -m tests.compiler_checked_empty_tuple_acceptance --report`.
-Ordinal 62 stages the checked canonical empty tuple with 46 ordered openings.
-A well-formed wrong result refuses before construction and recovery reproduces
-the 173-of-948 prefix. Ordinal 173, `lower_op/0.220`, needs 1,061 bytes in
-the current 1,024-byte result buffer. G2 stays unpublished and inactive.
-The frozen GH-257, GH-260, GH-261 and GH-263 replays remain available.
+[Execute evidence](docs/experimental/GH-268.md) shows that the provisional
+2,048-byte profile stages 206 of 948 descriptors, including ordinal 173
+with 213 exact ordered openings. The frozen acceptance verifies the truncated
+result refusal before construction, matching prefix and fresh recovery.
+Ordinal 206 needs eight checked operand slots and has six. See the report
+for the proposed milestone 3 discriminator and the evidence for #213 and
+#214. G2 stays unpublished and inactive.
 
-Local focused acceptance, frozen replays, all lanes, constraint probes and
-the golden comparison passed. Independent review and hosted CI are pending.
-Verify both against the exact published head before merging.
+Run `python3 -B -m tests.compiler_checked_result_transport_acceptance --report`
+and `python3 -B -m tests.compiler_checked_empty_tuple_acceptance --report`
+to compare the new and prior profiles. Next is independent Review of the
+implementation commit, followed by publication with required hosted CI on
+the reviewed head. Hosted CI and closure are pending.
 
 ## First five minutes
 
