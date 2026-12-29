@@ -2,6 +2,7 @@
 from collections import Counter
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
+import ctypes as C
 import gc
 import multiprocessing
 from pathlib import Path
@@ -10,6 +11,7 @@ from unittest.mock import patch
 from weakref import ref
 
 from shear import EntityID, machine
+from shear.canonical import CanonicalNode
 from shear.hosted_bootstrap import AdmissionRejected
 from shear.hosted_bootstrap.artifacts import Artifact, ArtifactSet
 from shear.hosted_bootstrap.descriptors import describe
@@ -488,13 +490,15 @@ def replay(*, report=False, equality=False, argument=False, literal=False):
                     changes, stale, boundary, coverage, opening_counts)
 
 
-def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS, checked_none=False):
-    """Stage retained native results through the manifest's first capacity refusal."""
+def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
+                 checked_none=False, checked_structured=False):
+    """Stage retained native results through the manifest's first unsupported descriptor."""
     if not __debug__:
         raise RuntimeError("Run acceptance with assertions enabled")
     six_slots = operand_slots == calls.SIX_OPERAND_SLOTS
     assert not checked_none or six_slots
-    focus_index = 39 if checked_none else 29
+    assert not checked_structured or checked_none
+    focus_index = 43 if checked_structured else 39 if checked_none else 29
     session, control = a3.fresh(), a3.fresh()
     chain, hosted = session._chain, control._chain
     compiler, oracle = (a3.inventory(item, compiler=True) for item in (session, control))
@@ -562,6 +566,8 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS, checked_non
     type_tags = {EntityID: "E", int: "I", str: "S"}
 
     def field_tag(kind, operand):
+        if checked_structured and kind == "lit" and entry.structured_element(operand) is not None:
+            return calls.STRUCTURED_MARKER
         if checked_none and kind == "lit" and operand is None:
             return calls.NONE_MARKER
         return type_tags.get(type(operand))
@@ -598,7 +604,7 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS, checked_non
             attempts.append(image_id)
             return entry.subprocess_invocation(
                 function, requested, compiler, suppliers, operand_slots=operand_slots,
-                checked_none=checked_none)
+                checked_none=checked_none, checked_structured=checked_structured)
 
     def verify_focus(requested, invocation):
         if checked_none:
@@ -612,26 +618,79 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS, checked_non
         _, bindings = oracle_result(requested)
         assert invocation.bindings == bindings
 
+    def structured_preflight(requested, encoded, function):
+        operands, identity = requested.value
+        for invalid in (tuple(operands[1]), CanonicalNode(("__type__", "tuple", ())),
+                        CanonicalNode(("__type__", "tuple", ("é",))),
+                        CanonicalNode(("__type__", "tuple", ("A" * 77,)))):
+            malformed = replace(requested, value=(("lit", invalid), identity))
+            try:
+                entry.encode_ordered_descriptor(
+                    malformed, operand_slots=operand_slots, checked_structured=True)
+            except AdmissionRejected as error:
+                assert "descriptor field type" in str(error)
+            else:
+                raise AssertionError("unsupported structured operand encoded")
+
+        opened = []
+
+        @entry.SERVICE
+        def service(*args):
+            opened.append(args[0])
+            return -1
+
+        # Validate the same bad field at the native input and host output boundaries.
+        width = entry.WIDTH
+        raw = encoded[width:2 * width]
+        for index, value in ((0, 85), (1, 0), (1, 2), (2, 73), (3, 0),
+                             (3, 77), (4, 0), (4, 128), (7, 1), (79, 1)):
+            malformed = raw[:index] + bytes((value,)) + raw[index + 1:]
+            source = C.create_string_buffer(encoded[:width] + malformed + encoded[2 * width:])
+            output = C.create_string_buffer(entry.CAPACITY)
+            assert function(source, output, service) == -1
+            assert not opened and not any(output.raw)
+            check_structured_output(b"LIT", malformed)
+        check_structured_output(b"ARG", raw)
+
+    def check_structured_output(opcode, raw):
+        packet = bytes((1, 2)) + b"S" + opcode.ljust(entry.WIDTH, b"\0") + b"T" + raw
+        try:
+            decode(packet)
+        except a3.TransportError as error:
+            assert "structured literal field" in str(error)
+        else:
+            raise AssertionError("invalid structured result decoded")
+
     def transport_preflight():
         requested = descriptors[focus_index]
         operands, identity = requested.value
-        if checked_none:
+        if checked_structured:
+            literal = CanonicalNode(("__type__", "tuple", ("END",)))
+            assert a3.exact(operands, ("lit", literal))
+        elif checked_none:
             assert operands == ("lit", None)
         else:
             assert len(operands) == operand_slots
         encoded = entry.encode_ordered_descriptor(
-            requested, operand_slots=operand_slots, checked_none=checked_none)
+            requested, operand_slots=operand_slots, checked_none=checked_none,
+            checked_structured=checked_structured)
         assert encoded.split(bytes(1))[0] == requested.kind.encode("ascii")
         assert len(encoded) == (operand_slots + len(identity)) * entry.WIDTH
         padding = ("",) * (operand_slots - len(operands))
         fields = (*operands, *padding, *identity)
         for index, field in enumerate(fields):
             value = getattr(field, "value", field)
-            expected_field = (calls.NONE_PAYLOAD if field is None else
-                              value.encode("ascii").ljust(entry.WIDTH, bytes(1)))
+            if checked_structured and index == 1:
+                expected_field = b"T\x01S\x03END".ljust(entry.WIDTH, b"\0")
+            elif field is None:
+                expected_field = calls.NONE_PAYLOAD
+            else:
+                expected_field = value.encode("ascii").ljust(entry.WIDTH, b"\0")
             start = index * entry.WIDTH
             assert encoded[start:start + entry.WIDTH] == expected_field
         function, image_id, suppliers = prepare(requested, None)
+        if checked_structured:
+            structured_preflight(requested, encoded, function)
         invocation = launch(requested, function, image_id, suppliers)
         assert invocation.chunk is decoded[-1]
         chunk, _ = oracle_result(requested)
@@ -689,7 +748,7 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS, checked_non
             if fault == "focus_arity" and index == focus_index:
                 injection = "arity"
             if fault == "literal" and index == focus_index:
-                injection = "literal"
+                injection = "structured" if checked_structured else "literal"
             function, image_id, suppliers = prepare(requested, injection)
 
             if kind == "call" and fault == "stale":
@@ -796,19 +855,23 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS, checked_non
                 assert len(prefix) == focus_index
                 assert tuple(item.artifact_id for item in prefix) == tuple(
                     item.artifact_id for item in admitted[:focus_index])
-                assert prefix_openings == observed[:focus_index]
+                assert a3.exact(prefix_openings, observed[:focus_index])
                 assert prefix_events == events[:2 * focus_index]
                 requested = descriptors[focus_index]
                 _, node, version, owner, kind = descriptor_identity(requested)
                 assert (f"ordinal {focus_index}, {node}, owner {owner}, version {version}, "
                         f"kind {kind}") in diagnostic
-                expected_difference = (("$[0][1]", None, 0) if checked_none
-                                       else ("$[4][2]", 4, 5))
+                if checked_structured:
+                    expected_difference = ("$[0][1][2][0]", "END", "ENX")
+                elif checked_none:
+                    expected_difference = ("$[0][1]", None, 0)
+                else:
+                    expected_difference = ("$[4][2]", 4, 5)
                 assert differences == (expected_difference,)
                 assert repr(expected_difference) in diagnostic
             failures[fault] = diagnostic, differences
             fresh, opening_retry, trace_retry, boundary_retry, refusal_retry, _ = attempt()
-            assert opening_retry == observed and trace_retry == events
+            assert a3.exact(opening_retry, observed) and trace_retry == events
             assert boundary_retry == boundary and refusal_retry == refusal
             retries.append(fresh)
         ordinal, requested = boundary

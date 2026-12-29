@@ -8,21 +8,21 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-[GH-261](docs/experimental/GH-261.md) advances milestone 3 from
-`b2ba0313cba19677e5e71c3bdf2196c810ab98e0`. The frozen Plan is
-`9b9ea04ab19b870aed3e6912fadc00bf6507b55e` and owns
-`docs/experimental/GH-261-plan.md` and
-`tests/compiler_checked_literal_acceptance.py`.
+[GH-263](docs/experimental/GH-263.md) advances milestone 3 from
+`2f79497785ea6174ddda961b985f21e68ee0bd69`. The frozen Plan is
+`cad6513619c2e6b9c50d54b5f0db8c8fc9fc4528` and owns
+`docs/experimental/GH-263-plan.md` and
+`tests/compiler_checked_structured_literal_acceptance.py`.
 
-Replay with `python3 -B -m tests.compiler_checked_literal_acceptance --report`.
-Ordinal 39 stages the exact typed None literal with 46 ordered openings.
-The mutation refuses integer zero before construction, and a fresh retry
-reproduces the clean prefix. The checked literal profile stages 43 of 948
-descriptors. Ordinal 43, `lower_op/0.103`, requires a checked structured
-canonical literal field. G2 stays unpublished and inactive. The frozen
-GH-257 and GH-260 replays remain available.
+Replay with `python3 -B -m tests.compiler_checked_structured_literal_acceptance --report`.
+Ordinal 43 stages the checked canonical singleton with 46 ordered openings.
+The mutation refuses the wrong string element before artifact construction
+and a fresh traversal reproduces the 62-of-948 prefix. Ordinal 62,
+`lower_op/0.120`, requires checked canonical empty-tuple transport. G2 stays
+unpublished and inactive. The frozen GH-257, GH-260 and GH-261 replays remain
+available.
 
-Verify the independent verdict on the exact GH-261 head and required
+Verify the independent verdict on the exact GH-263 head and required
 hosted CI and resolve feedback before merging.
 
 ## First five minutes
