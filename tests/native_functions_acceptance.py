@@ -7,9 +7,11 @@ Interface of experiments/native_functions.py, written by the implementer.
 names, the root node and ``{node: admitted chunk}``. Entity and parameter names are
 opaque. A CALL target absent from ``functions`` is an untranslated callee.
 ``image.ir`` is LLVM IR text; the harness compiles it with pinned flags.
-``image.symbols`` maps every function to ``(size symbol, call symbol)``.
+``image.symbols`` maps every function to ``(size symbol, call symbol)``; symbols are
+distinct and match ``native_[A-Za-z0-9_]+``.
 ``Refused`` is an exception with ``function`` and ``node``: the untranslatable
-instruction, or the instruction whose growth cannot be sized.
+instruction, or the instruction whose growth cannot be sized. Import helper modules at
+the top level: every file outside the standard library and committed shear/ is frozen.
 
 ``check(library, functions) -> int`` compares the digest embedded in the compiled
 library (a path) with ``functions`` and returns 0 or 5 (stale) before any call.
@@ -26,27 +28,33 @@ The image embeds these 32 raw bytes once: sha256 over
 Tags: 1 None (payload 0), 2 bool (0 or 1), 3 int64, 4 string, 5 entity ID, 6 tuple,
 7 any value outside the supported domain. Strings and entity IDs point to a u64 byte
 length and bytes, tuples to a u64 count and cells, all aligned to 8. A tuple holding an
-unsupported value anywhere is itself tag 7, so no deep scan is needed.
+unsupported value anywhere is itself tag 7, so no deep scan is needed. A tag 7 argument
+returns 2 before every other outcome, even a language error or an unread argument. A
+string is supported, but reading its length or an item returns 2.
 
 Status: 0 success, 1 language error, 2 unsupported, 3 untranslated callee, 4 capacity,
 5 stale. ``size`` returns every outcome known before growth and otherwise the exact
 bytes; where an untranslated callee will be reached it may return 3 or those bytes.
 ``call`` returns 1, 2 or 3 in preference to 4. Status 1 fills ``err`` with the hosted
 error, detail in hosted order, function and node as entity ID cells. Status 3 fills
-``function`` and ``node`` with the call site. Only status 0 writes the root cell.
+``function`` and ``node`` with the exact CALL site. Only status 0 writes the root cell.
 Size arithmetic that overflows is unsupported. ``args`` and all inputs are read-only.
+Each frame is static and at most 4096 bytes. The object has no writable data and no
+.data section; .data.rel.ro is allowed.
 
 --unseen FILE compares functions supplied later. FILE defines PROGRAMS, a list of dicts:
 ``entities`` (input-format program), ``functions`` (names to translate) and either
-``refused`` (the EntityID value of the refused node, or True for any) or ``cases`` (a
+``refused`` (the EntityID value of the node the refusal must name) or ``cases`` (a
 list, or a callable taking a random.Random) of ``(function, args)``, optionally with a
 third item "unsupported", and ``extent(function, args) -> bytes``.
+It needs at least one hosted comparison and one refusal.
 """
 import argparse
 import random
 import runpy
 import secrets
 import shutil
+import signal
 import sys
 import time
 from functools import partial
@@ -62,6 +70,7 @@ from tests.test_lang import make_state
 
 NAMES = "upper", "evals", "child"
 WIDE = 2**63
+LIMIT = 600  # seconds for one whole run
 STEP, ADD = ("lit", 1), ("lit", "add")
 
 
@@ -118,7 +127,7 @@ def upper_cases():
 def child_cases(rng):
     return [("child", (item, mode)) for item in values(rng, 8)
             for mode in (1, 0, False, True, None, "0", ID("0"), (0,), -1, 2**32, -WIDE)] + [
-        ("child", (b"x", 1)), ("child", ((1, [2]), 1)), ("child", (1, WIDE))]
+        ("child", (b"x", 1)), ("child", ((1, [2]), 1)), ("child", (1, WIDE)), ("child", (b"x", 0))]
 
 
 def evals_cases(rng, rounds):
@@ -147,7 +156,10 @@ def evals_cases(rng, rounds):
     e, acc = (1, 2, 3), (4,)
     for other in (b"xy", [1], {"a": 1}, (1, WIDE), ((b"",),), WIDE):
         cases += [("evals", (other, 0, acc, 1)), ("evals", (e, 0, other, 1)),
-                  ("evals", (e, 3, other, 1)), ("evals", (e, 0, acc, other))]
+                  ("evals", (e, 3, other, 1)), ("evals", (e, 0, acc, other)),
+                  # Unsupported wins over an unread argument and over language errors.
+                  ("evals", (e, 3, acc, other)), ("evals", (e, -1, acc, other)),
+                  ("evals", (other, True, None, 0)), ("evals", (None, "x", other, 0))]
     return cases + [("evals", (e, wide, acc, 1)) for wide in (WIDE, -WIDE - 1, 2**64)]
 
 
@@ -185,8 +197,8 @@ def compare(program, built, cases, rule):
 
 
 class Acceptance:
-    def __init__(self, module, root, report):
-        self.module, self.root, self.report = module, root, report
+    def __init__(self, translator, root, report):
+        self.translator, self.root, self.report = translator, root, report
         self.failed, self.builds = [], 0
 
     def step(self, label, action):
@@ -205,14 +217,14 @@ class Acceptance:
 
     def build(self, program):
         self.builds += 1
-        built = native.translate(self.module, program, self.root / f"image{self.builds}")
+        built = native.translate(self.translator, program, self.root / f"image{self.builds}")
         assert not built.problems, "; ".join(built.problems)
         assert built.library.read_bytes().count(program.digest()) == 1, "digest is not embedded once"
         assert self.stale(built.library, program) == native.OK, "loader refused a current image"
         return built
 
     def stale(self, library, program):
-        return native.request(self.module, "check", program, library.parent, library)
+        return self.translator.request("check", program.opaque, library)[0]
 
     def same(self, before, built):
         assert built.library.read_bytes() == before, "the image file changed during the run"
@@ -220,11 +232,11 @@ class Acceptance:
     def refused(self, entities, functions, node=None):
         program = native.Program(make_state(entities), functions)
         try:
-            native.translate(self.module, program, self.root / "refused")
+            native.translate(self.translator, program, self.root / "refused")
         except native.Refused as error:
             assert error.function in program.functions, "refusal names no supplied function"
             assert error.node in program.functions[error.function][2], "refusal names no node"
-            assert node in (None, True, error.node.value), f"refused at {error.node.value}, not {node}"
+            assert node in (None, error.node.value), f"refused at {error.node.value}, not {node}"
             return f"{error.node.value}: {error}"
         raise AssertionError("translation was not refused")
 
@@ -295,17 +307,27 @@ class Acceptance:
         return "; ".join(notes)
 
     def unseen(self, path, seed):
+        compared, refused = [], []
+
         for number, entry in enumerate(runpy.run_path(str(path))["PROGRAMS"]):
             def one(entry=entry, number=number):
                 entities, functions = entry["entities"], entry["functions"]
                 if entry.get("refused"):
-                    return self.refused(entities, functions, entry["refused"])
+                    refused.append(self.refused(entities, functions, entry["refused"]))
+                    return refused[-1]
                 program = native.Program(make_state(entities), functions)
                 built = self.build(program)
                 cases = entry["cases"](random.Random(f"{seed}:{number}")) if callable(entry["cases"]) else entry["cases"]
                 assert cases, "no cases"
-                return compare(program, built, cases, entry["extent"])[1]
+                tally = compare(program, built, cases, entry["extent"])[1]
+                compared.extend(tally.keys() - {"unsupported"})
+                return tally
             self.step(f"11 unseen program {number} {entry['functions']}", one)
+
+        def both():
+            assert compared, "no passing case was compared with a hosted result"
+            assert refused, "no expected refusal was checked"
+        self.step("11 has a comparison and a refusal", both)
 
     def standard(self, program, built, seed):
         rule, opened = partial(extent, 1), set()
@@ -325,7 +347,7 @@ class Acceptance:
             return f"{len(opened)} nodes"
 
         def overflow():
-            counts = 2**58, 2**60, WIDE - 1, WIDE, 2**64 - 1
+            counts = 2**59, 2**60, WIDE - 1, WIDE, 2**64 - 1
             messages = native.run(built, program, [
                 partial(native.forged_count, name="evals", count=count) for count in counts])
             assert not any(messages), messages
@@ -349,9 +371,16 @@ def main():
     parser.add_argument("--translator", help="required SHA-256 of the frozen translator")
     parser.add_argument("--module", default="experiments.native_functions", help=argparse.SUPPRESS)
     options = parser.parse_args()
-    frozen = native.require_module(options.module)
-    print(f"translator {options.module} sha256 {frozen}")
-    if options.unseen and options.translator != frozen:
+
+    def expired(*_):
+        raise SystemExit(f"FAIL: the run exceeded its overall limit of {LIMIT} seconds")
+    signal.signal(signal.SIGALRM, expired)
+    signal.alarm(LIMIT)
+    translator = native.Translator(options.module)
+    print("frozen files", *(f"{digest} {name}" for name, digest in sorted(translator.files.items())),
+          sep="\n  ")
+    print(f"translator {options.module} sha256 {translator.hash}", flush=True)
+    if options.unseen and options.translator != translator.hash:
         raise SystemExit("FAIL: --unseen needs --translator with the frozen SHA-256 above")
     try:
         native.require_tools()
@@ -359,7 +388,7 @@ def main():
         print(f"INCONCLUSIVE: {error}")
         raise SystemExit(2) from error
     with TemporaryDirectory() as directory:
-        run = Acceptance(options.module, Path(directory), options.report)
+        run = Acceptance(translator, Path(directory), options.report)
         built = []
         if not options.unseen:
             program = native.Program(compiler_source_state(), NAMES)
@@ -379,8 +408,7 @@ def main():
             before = built[0].library.read_bytes()
             run.standard(program, built[0], seed)
             run.step("1 image unchanged", lambda: run.same(before, built[0]))
-        if native.require_module(options.module) != frozen:
-            run.failed.append("the translator changed during the run")
+        run.step("translator still frozen", lambda: translator.identify() and None)
     if run.failed:
         raise SystemExit(f"GH-274 native functions: FAILED {run.failed}")
     print("GH-274 native functions: " + ("unseen functions" if options.unseen else

@@ -14,11 +14,13 @@ import signal
 import struct
 import subprocess
 import sys
+import sysconfig
 import traceback
 from dataclasses import dataclass
 from hashlib import sha256
 from importlib import import_module, util
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from shear import EntityID, Runtime, machine
 from shear.canonical import CanonicalNode, canonical_serialize, canonicalize
@@ -31,7 +33,7 @@ NONE, BOOL, INT, STR, ENTITY, TUPLE, OTHER = range(1, 8)
 OK, LANGUAGE, UNSUPPORTED, UNTRANSLATED, CAPACITY, STALE = range(6)
 IMPORTS = {"memcmp", "bcmp", "memcpy", "memmove", "memset"}
 ERROR_BYTES, OUT_BYTES = 200, 224  # error record; then root cell; then size
-STACK, GUARD, SPARE, PAGE = 16 << 10, 8 << 20, 64, mmap.PAGESIZE
+STACK, FRAME, GUARD, SPARE, PAGE = 16 << 10, 4096, 8 << 20, 64, mmap.PAGESIZE
 FILLS = 0x55, 0xAA
 FLAGS = (
     ("llvm-as", "image.ll", "-o", "image.bc"),
@@ -62,7 +64,8 @@ def tool(*command, cwd=None):
 
 
 def require_tools():
-    for name in ("llvm-as", "opt", "llc", "clang", "llvm-nm", "llvm-dis", "llvm-link"):
+    for name in ("llvm-as", "opt", "llc", "clang", "llvm-nm", "llvm-dis", "llvm-link",
+                 "llvm-readelf"):
         try:
             version = tool(name, "--version")
         except (OSError, AssertionError) as error:
@@ -131,8 +134,13 @@ class Program:
 
         try:
             value = machine.run(self.runtime, EntityID(name), *args, resolver=resolve)
-        except Untranslated:
-            return ("untranslated",), opened
+        except Untranslated as error:
+            # The machine's own frame knows the exact call site.
+            step = error.__traceback__
+            while step.tb_frame.f_code.co_name != "_execute":
+                step = step.tb_next
+            site = step.tb_frame.f_locals
+            return ("untranslated", site["call_function"], site["call_node"]), opened
         except Exception as error:
             if not hasattr(error, "error"):
                 raise
@@ -158,7 +166,7 @@ def worker():
     """Run one request; the module sees opaque chunks and no case or seed."""
     module, action, output, *rest = sys.argv[1:]
     functions = pickle.load(sys.stdin.buffer)
-    candidate = import_module(module)
+    candidate, result = import_module(module), None
     if action == "translate":
         assert [*inspect.signature(candidate.translate).parameters] == ["functions"], (
             "translate must take exactly one parameter named functions")
@@ -167,27 +175,51 @@ def worker():
             result = "image", str(image.ir), dict(image.symbols)
         except candidate.Refused as error:
             result = "refused", error.function, error.node, str(error)
-    else:
+    elif action == "check":
         assert [*inspect.signature(candidate.check).parameters] == ["library", "functions"]
         result = candidate.check(Path(rest[0]), functions)
-    Path(output).write_bytes(pickle.dumps(result))
+    stdlib, loaded = Path(sysconfig.get_path("stdlib")).resolve(), {}
+    for item in list(sys.modules.values()):
+        if file := getattr(item, "__file__", None):
+            path = Path(file).resolve()
+            if not path.is_relative_to(stdlib) or "site-packages" in path.parts:
+                loaded[str(path)] = sha256(path.read_bytes()).hexdigest()
+    Path(output).write_bytes(pickle.dumps((result, loaded)))
 
 
-def request(module, action, program, directory, *rest):
-    directory.mkdir(exist_ok=True)
-    output = directory / "answer.pickle"
-    done = subprocess.run(
-        [sys.executable, "-B", "-c", "from tests.native_functions_harness import worker; worker()",
-         module, action, str(output), *map(str, rest)],
-        cwd=ROOT, input=pickle.dumps(program.opaque), capture_output=True, timeout=120)
-    assert not done.returncode, f"{action} failed:\n{done.stderr.decode()[-3000:]}"
-    return pickle.loads(output.read_bytes())
+class Translator:
+    """The implementer's module and the frozen files its process loads."""
 
+    def __init__(self, module):
+        if util.find_spec(module) is None:
+            raise SystemExit(
+                f"FAIL: missing module {module}: the GH-274 translator is not implemented")
+        self.module, self.files = module, None
+        self.files = self.identify()
+        self.hash = sha256(repr(sorted(self.files.items())).encode()).hexdigest()
 
-def require_module(module):
-    if util.find_spec(module) is None:
-        raise SystemExit(f"FAIL: missing module {module}: the GH-274 translator is not implemented")
-    return sha256(Path(util.find_spec(module).origin).read_bytes()).hexdigest()
+    def identify(self):
+        return self.request("identify", {})[1]
+
+    def request(self, action, functions, *rest):
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "answer.pickle"
+            code = "from tests.native_functions_harness import worker; worker()"
+            done = subprocess.run(
+                [sys.executable, "-B", "-c", code, self.module, action, str(output),
+                 *map(str, rest)],
+                cwd=ROOT, input=pickle.dumps(functions), capture_output=True, timeout=120)
+            assert not done.returncode, f"{action} failed:\n{done.stderr.decode()[-3000:]}"
+            result, loaded = pickle.loads(output.read_bytes())
+        committed = {str(ROOT / name) for name in
+                     set(tool("git", "ls-files", "shear", cwd=ROOT).splitlines())
+                     - set(tool("git", "diff", "--name-only", "HEAD", "--", "shear",
+                                cwd=ROOT).splitlines())}
+        files = {name.removeprefix(f"{ROOT}/"): digest for name, digest in loaded.items()
+                 if name not in committed}
+        changed = self.files is not None and files.items() - self.files.items()
+        assert not changed, f"{action} loaded files that are not frozen: {sorted(changed)}"
+        return result, files
 
 
 # -- images --------------------------------------------------------------------
@@ -237,13 +269,18 @@ class Built:
     ir: str
 
 
-def translate(module, program, directory):
-    kind, *data = request(module, "translate", program, directory)
+def translate(translator, program, directory):
+    (kind, *data), _ = translator.request("translate", program.opaque)
     if kind == "refused":
         function, node, message = data
         raise Refused(program.names[function], program.names[node], message)
     ir, symbols = data
     assert set(symbols) == set(program.opaque), "symbols must name every supplied function"
+    names = [name for pair in symbols.values() for name in pair]
+    for name in names:
+        assert re.fullmatch(r"native_[A-Za-z0-9_]+", name), (
+            f"symbol {name!r} does not match native_[A-Za-z0-9_]+")
+    assert len(set(names)) == 2 * len(symbols), "symbols are not distinct"
     return build(ir, {program.names[f]: tuple(s) for f, s in symbols.items()}, directory)
 
 
@@ -257,8 +294,8 @@ def build(ir, symbols, directory, fault=None):
             number, function = fault
             size, call = symbols[function]
             (directory / "fault.c").write_text(FAULTS)
-            tool("clang", "-O0", "-fno-stack-protector", "-emit-llvm", "-c", f"-DFAULT={number}", f"-DSIZE={size}",
-                 f"-DCALL={call}", "-fPIC", "fault.c", "-o", "fault.bc", cwd=directory)
+            tool("clang", "-O0", "-fno-stack-protector", "-emit-llvm", "-c",
+                 f"-DFAULT={number}", f"-DSIZE={size}", f"-DCALL={call}", "-fPIC", "fault.c", "-o", "fault.bc", cwd=directory)
             tool("llvm-link", "image.bc", "fault.bc", "-o", "image.bc", cwd=directory)
             symbols = symbols | {function: ("fault_size", "fault_call")}
     library, frames = directory / "image.so", {}
@@ -270,6 +307,12 @@ def build(ir, symbols, directory, fault=None):
         frames[where.split(":", 1)[1]] = int(size)
         if kind != "static":
             problems.append(f"{kind} frame in {where}")
+        if int(size) > FRAME:
+            problems.append(f"{size}-byte frame in {where} exceeds {FRAME}")
+    for name, flags in re.findall(r"^ *\[ *\d+\] (\S+) +\S+ +\S+ \S+ \S+ \S+ +([A-Z]+) ",
+                                  tool("llvm-readelf", "-SW", "image.o", cwd=directory), re.M):
+        if not name.startswith(".data.rel.ro") and ("W" in flags or name.startswith(".data")):
+            problems.append(f"data section {name} ({flags})")
     listing = tool("llvm-dis", "image.bc", "-o", "-", cwd=directory)
     unquoted = re.sub(r'"[^"]*"', "Q", listing)
     problems += [f"mutable global: {line[:80]}" for line in unquoted.splitlines()
@@ -318,43 +361,58 @@ def supported(value):
 
 
 def encode(args):
-    """Cells, objects and pointer positions. Shared tuples stay shared. The
-    argument cells come last, against the protected page."""
-    blob, pointers, seen = bytearray(), [], {}
+    """One blob per argument, then the argument cells, and the pointers between
+    them. Children precede their tuple, so an argument's last cell ends its blob.
+    Shared values stay shared."""
+    outside, blobs, pointers, seen = object(), [], [], {}
+    args = [value if supported(value) else outside for value in args]
 
-    def obj(value):
-        if id(value) in seen:
-            return seen[id(value)]
-        at = seen[id(value)] = len(blob)
-        if type(value) is tuple:
-            blob.extend(struct.pack("<Q", len(value)) + bytes(16 * len(value)))
-            for index, item in enumerate(value):
-                cell(at + 8 + 16 * index, item)
-        else:
-            text = value if type(value) is str else value.value
-            data = text.encode("utf-8", "surrogatepass")
-            blob.extend(struct.pack("<Q", len(data)) + data + bytes(-len(data) % 8))
-        return at
+    def cell(value):
+        if value is outside:
+            return OTHER, 0
+        tag = {type(None): NONE, bool: BOOL, int: INT, str: STR, EntityID: ENTITY,
+               tuple: TUPLE}[type(value)]
+        if tag in (NONE, BOOL, INT):
+            return tag, (value or 0) % 2**64
+        if id(value) not in seen:
+            if tag == TUPLE:
+                seen[id(value)] = cells(value, struct.pack("<Q", len(value)))
+            else:
+                text = value if tag == STR else value.value
+                data = text.encode("utf-8", "surrogatepass")
+                seen[id(value)] = len(blobs) - 1, len(blobs[-1])
+                blobs[-1].extend(struct.pack("<Q", len(data)) + data + bytes(-len(data) % 8))
+        return tag, seen[id(value)]
 
-    def cell(at, value):
-        tag, payload = {type(None): NONE, bool: BOOL, int: INT, str: STR, EntityID: ENTITY,
-                        tuple: TUPLE}[type(value)], 0
-        if tag in (BOOL, INT):
-            payload = value % 2**64
-        elif tag != NONE:
-            payload = obj(value)
-            pointers.append(at + 8)
-        blob[at:at + 16] = struct.pack("<QQ", tag, payload)
+    def cells(values, head=b""):
+        ready, blob = [cell(value) for value in values], blobs[-1]
+        at = len(blob)
+        blob.extend(head)
+        for tag, payload in ready:
+            if type(payload) is tuple:
+                pointers.append((len(blobs) - 1, len(blob) + 8, payload))
+                payload = 0
+            blob.extend(struct.pack("<QQ", tag, payload))
+        return len(blobs) - 1, at
 
     for value in args:
-        if type(value) in (str, EntityID, tuple) and supported(value):
-            obj(value)
-    first = len(blob)
-    blob.extend(struct.pack("<QQ", OTHER, 0) * len(args))
-    for index, value in enumerate(args):
-        if supported(value):
-            cell(first + 16 * index, value)
-    return blob, pointers, first
+        blobs.append(bytearray())
+        cell(value)
+    blobs.append(bytearray())
+    cells(args)
+    return blobs, pointers
+
+
+def place(args):
+    """Regions holding ``args``, each ending at a protected page; the last
+    region holds the argument cells."""
+    blobs, pointers = encode(args)
+    regions = [Region(len(blob)) for blob in blobs]
+    for index, at, (target, offset) in pointers:
+        struct.pack_into("<Q", blobs[index], at, regions[target].start + offset)
+    for region, blob in zip(regions, blobs):
+        ctypes.memmove(region.start, bytes(blob), len(blob))
+    return regions
 
 
 LIBC = ctypes.CDLL(None, use_errno=True)
@@ -462,20 +520,16 @@ class Native:
         return exact((origin, kind, detail, names.get(function), names.get(node)))
 
     def check(self, name, args, expected, extent):
-        blob, pointers, at = encode(args)
-        inputs = Region(len(blob))
-        for p in pointers:
-            struct.pack_into("<Q", blob, p, struct.unpack_from("<Q", blob, p)[0] + inputs.start)
-        blob = bytes(blob)
-        ctypes.memmove(inputs.start, blob, len(blob))
-        args, (size, call) = inputs.start + at, self.symbols[EntityID(name)]
+        inputs = place(args)
+        before = [region.bytes() for region in inputs]
+        args, (size, call) = inputs[-1].start, self.symbols[EntityID(name)]
         store = Region(extent + SPARE)
-        regions = [(inputs.start, inputs.end), (store.start, store.end), *self.image]
+        regions = [*((r.start, r.end) for r in inputs), (store.start, store.end), *self.image]
         error, root, count = (self.out.start + n for n in (0, ERROR_BYTES, ERROR_BYTES + 16))
         blank = bytes([FILLS[0]]) * 16
 
         def unchanged():
-            assert ctypes.string_at(inputs.start, len(blob)) == blob, "input changed"
+            assert [region.bytes() for region in inputs] == before, "input changed"
 
         def refusal(status, out, wanted):
             assert status == wanted, f"status {status}, expected {wanted}"
@@ -483,11 +537,9 @@ class Native:
             if wanted == LANGUAGE:
                 assert self.error(out, regions) == expected[1], "different language error"
             if wanted == UNTRANSLATED:
-                function, node = (self.program.names.get(self.decode(out[i:i + 16], regions))
-                                  for i in (32, 48))
-                chunk = self.program.functions[function][2][node]
-                assert any(i[0] == "CALL" and i[1] not in self.program.functions
-                           for i in chunk), "wrong untranslated call site"
+                site = tuple(self.program.names.get(self.decode(out[i:i + 16], regions))
+                             for i in (32, 48))
+                assert site == expected[1:], f"call site {site}, expected {expected[1:]}"
 
         def attempt(address, capacity, fill):
             """Run the call; return offsets of changed bytes relative to address."""
@@ -524,14 +576,16 @@ class Native:
                 assert all(0 <= i < extent for i in changed), "wrote outside extent"
             return
         if extent:
-            status, out, changed = attempt(exact_fit, extent - 1, FILLS[0])
-            refusal(status, out, CAPACITY)
-            assert not changed, "capacity refusal wrote storage"
+            for capacity in sorted({0, extent - 8, extent - 1}):
+                status, out, changed = attempt(exact_fit, capacity, FILLS[0])
+                refusal(status, out, CAPACITY)
+                assert not changed, "capacity refusal wrote storage"
         union = set()
         for address, capacity, fill in ((exact_fit, extent, FILLS[0]),
                                         (spare, extent + SPARE, FILLS[1])):
             if address == spare:
-                inputs.protect(READ)
+                for region in inputs:
+                    region.protect(READ)
             status, out, changed = attempt(address, capacity, fill)
             assert status == OK, f"status {status}, expected success"
             assert all(0 <= i < extent for i in changed), "wrote outside extent"
@@ -543,18 +597,14 @@ class Native:
 
 def forged_count(native, name, count):
     """Size of a tuple that claims ``count`` items must not wrap around."""
-    blob, pointers, at = encode(((None,) * 64, 0, (), 1))
-    region = Region(len(blob))
-    for p in pointers:
-        struct.pack_into("<Q", blob, p, struct.unpack_from("<Q", blob, p)[0] + region.start)
-    struct.pack_into("<Q", blob, struct.unpack_from("<Q", blob, at + 8)[0] - region.start, count)
-    ctypes.memmove(region.start, bytes(blob), len(blob))
-    status, _ = native.call(native.symbols[EntityID(name)][0], region.start + at,
+    regions = place(((None,) * 64, 0, (), 1))
+    ctypes.c_uint64.from_address(regions[0].start).value = count
+    status, _ = native.call(native.symbols[EntityID(name)][0], regions[-1].start,
                             native.out.start + ERROR_BYTES + 16, native.out.start)
     assert status == UNSUPPORTED, f"size overflow gave status {status}"
 
 
-def run(built, program, checks, seconds=30):
+def run(built, program, checks, seconds=20):
     """Run thunks ``check(native)`` in children; return one message or None each."""
     trampoline = built.library.with_name("trampoline.so")
     trampoline.with_suffix(".c").write_text(TRAMPOLINE)
@@ -583,12 +633,15 @@ def run(built, program, checks, seconds=30):
             finally:
                 os._exit(0)
         os.close(sink)
-        with os.fdopen(source, "rb") as stream:
-            while True:
-                try:
+        try:
+            with os.fdopen(source, "rb") as stream:
+                while True:
                     results.append(pickle.load(stream))
-                except (EOFError, pickle.UnpicklingError):
-                    break
+        except (EOFError, pickle.UnpicklingError):
+            pass
+        except BaseException:  # the overall time limit
+            os.kill(child, signal.SIGKILL)
+            raise
         code = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
         if len(results) < len(checks):
             results.append(f"crash: child ended with {code}")

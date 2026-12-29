@@ -39,8 +39,11 @@ that tests whether the translator generalizes.
 Supported values are None, booleans, 64-bit integers, strings, entity IDs
 and tuples of these. `e` must be a tuple when `evals` reads it. Other
 indexable kinds, other value kinds and wider integers get a distinct
-`unsupported` refusal, never a language error or a wrapped result. A tuple
-containing an unsupported value counts as unsupported. The
+`unsupported` refusal, never a language error or a wrapped result. A
+top-level argument that is or contains an unsupported value gets this
+refusal before every other outcome, including when `k = 0` and before a
+language error. A string is a supported value, but `evals` refuses it as
+unsupported when it reads the length or an item of `e`. The
 harness encodes strings as UTF-8 with `surrogatepass`. Tuples holding lone
 surrogates are excluded as `mode`, because hosted equality raises a host
 encoding error on them. Only the default call depth limit is covered.
@@ -65,13 +68,13 @@ paths that complete. Classes compose through calls.
 
 | Class | Rule | Here |
 | --- | --- | --- |
-| Fixed | No growth on any completing path | `upper`, `child` |
+| Fixed | No recursion on any completing path. The size is constant: zero, or that of the tuples of fixed size the path builds | `upper`, `child`, both zero |
 | Computed at entry | A self tail call advances an integer by a positive literal `s` up to the length of an unchanged parameter and appends a tuple of fixed size on each step | `evals` |
 | Unknown | Anything else, including a zero, negative or computed step | Refused |
 
 For `evals` let `k = 0` if `i >= len(e)`, otherwise
 `k = ceil((len(e) - i) / s)`. When `k = 0` the function returns `acc`
-unchanged, whatever its kind, and needs no storage. Otherwise the result
+unchanged, whatever its supported kind, and needs no storage. Otherwise the result
 needs a count and `len(acc) + k` cells, plus a count and two cells for
 each of `k` new pairs.
 
@@ -81,8 +84,9 @@ checks in hosted order: `i` is an integer, `e` has a length, the bound,
 raises before growth must win over a capacity refusal. Size arithmetic is
 checked and overflow returns `unsupported`. When a path reaches an
 untranslated callee, the size function may return that refusal or the
-predicted size, and the call may leave storage partly written. The call verifies capacity before its first write and then
-appends in place. The tail call becomes a loop that computes every new
+predicted size, and the call may leave storage partly written. Its refusal
+names the exact call site. The call verifies capacity before its first
+write and then appends in place. The tail call becomes a loop that computes every new
 argument before assigning any.
 
 Declared limits for functions of unknown size are deferred to a separate
@@ -107,16 +111,19 @@ storage untouched when it refuses.
    the hosted trace of cases whose native result matched.
 6. **Changed code.** Edit a program of the three functions with a stub
    `lower`, whose unedited chunks equal the compiler's, and admit it again.
-   Change one literal and separately the loop step. A rebuilt image must match the hosted run of the changed code and
-   the size rule for that step. The loader must refuse the old image.
+   Change one literal and separately the loop step. A rebuilt image must
+   match the hosted run of the changed code and the size rule for that
+   step. The loader must refuse the old image.
    Restoring the chunk restores the hash and results.
 7. **Exact storage.** The harness measures writes itself and never reads a
    count from the image. It repeats each case with complementary fills,
    takes the union of changed bytes and places storage against protected
-   pages. The union must equal the predicted extent. One byte less must
-   refuse with storage untouched, then succeed on a clean retry.
-8. **Fixed stack.** LLVM must report every frame as static and the native
-   call graph must be acyclic. The 10,000-operand case must pass on a small
+   pages. The union must equal the predicted extent. Capacities of zero, one
+   byte less and eight bytes less must refuse with storage untouched,
+   then succeed on a clean retry. Reading past `e` or `acc` must fail.
+8. **Fixed stack.** LLVM must report every frame as static and at most 4096
+   bytes. The native call graph must be acyclic, with no `.data` or other
+   writable section. The 10,000-operand case must pass on a small
    guarded stack.
 9. **Planted faults.** An extra cell, a hidden stack copy of the accumulator
    and a modified input must each fail.
@@ -126,7 +133,10 @@ storage untouched when it refuses.
     supplies functions the implementer has not seen: another step, a
     three-cell element, swapped operands, a different bound parameter,
     renamed entities, a function without recursion and an unsupported
-    shape. No translator edit is allowed before these run.
+    shape. The hash covers every file the translator process loads outside
+    the standard library and committed `shear/`. No edit to those files is
+    allowed before these run. At least one comparison and one refusal that
+    names the expected node are required.
 
 Hosted execution is independent of this translator but shares the compiler
 source, so it cannot reveal a defect in that source.
