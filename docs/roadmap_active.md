@@ -49,9 +49,11 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   third contiguous result, checks wrong operand and stale binding recovery,
   and reuses the producer in a separate replay.
   [GH-252](experimental/GH-252-results.md) stages the exact retained integer
-  literal at `child/0.3`. The next dependency is checked call lowering at
-  `child/0.4`, including the admitted `evals` traversal and computed arity.
-  That descriptor precedes either subsequent argument in ordinary staging.
+  literal at `child/0.3`. [GH-257](experimental/GH-257-results.md) stages
+  checked LLVM calls with the admitted `evals` traversal and computed
+  arity, reuses argument lowering, and extends the ordinary staging
+  prefix to 29 of 948 descriptors. The next discriminator is exact
+  staging of `evals/0.5` with six operand slots and 186 ordered openings.
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones

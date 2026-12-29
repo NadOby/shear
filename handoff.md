@@ -14,15 +14,14 @@ with `git log -1 --format=%H -- docs/experimental/GH-257.md`. Plan owns
 [the specification](docs/experimental/GH-257.md) and
 [terminal acceptance](tests/compiler_call_acceptance.py).
 
-[GH-252](docs/experimental/GH-252-results.md) establishes the unchanged
-four-of-948 baseline. The GH-257 hosted preflight
-(`python3 -B -m tests.compiler_call_acceptance --hosted`) confirms the
-ordered observations through ordinal 29, including calls with one and
-two child operands and the first six-slot descriptor. The provisional
-target is 29 contiguous admissions with a reproduced capacity refusal.
-The terminal LLVM replay awaits implementation. G2 remains incomplete
-and unpublished. Independently review the Plan before implementing
-checked call lowering and running full integration.
+[GH-257 Execute](docs/experimental/GH-257-results.md) extends the
+four-of-948 baseline to 29 contiguous admissions. Run
+`python3 -B -m tests.compiler_call_acceptance --report` for LLVM staging,
+typed results, ordered openings, three fault refusals and fresh recovery.
+Ordinal 29 (`evals/0.5`) needs six operand slots against the checked
+four-slot transport. G2 remains incomplete, unpublished and inactive.
+The scheduler accepted the Plan at `b0b0db20c994`. Independently review
+the Execute head before publishing and check required CI before merging.
 
 ## First five minutes
 

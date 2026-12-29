@@ -19,6 +19,7 @@ from tests.live_support import no_host_lowering
 from tests.test_hosted_pipeline import body_node
 
 from . import a3, compiler_entry as entry
+from . import compiler_call_llvm as calls
 from .compiler_entry_llvm import UnsupportedShape, translate
 
 
@@ -73,6 +74,20 @@ class ArgumentEvidence(EqualityEvidence):
 class LiteralEvidence(ArgumentEvidence):
     operands: tuple
     mutant_retry: tuple
+
+
+@dataclass(frozen=True)
+class CallEvidence:
+    admitted: tuple
+    native_observations: tuple
+    next_ordinal: int
+    next_operands: tuple
+    next_hosted_observation: tuple
+    refusal: str
+    retries: tuple
+    wrong_target: tuple
+    wrong_arity: tuple
+    stale: str
 
 
 def hosted_compile(chain, compiler, descriptor):
@@ -470,3 +485,242 @@ def replay(*, report=False, equality=False, argument=False, literal=False):
         )
     return Evidence(descriptor_identity(first), oracle, first_admissions[0], restored[0],
                     changes, stale, boundary, coverage, opening_counts)
+
+
+def replay_calls(*, report=False):
+    """Stage retained native results through the manifest's first capacity refusal."""
+    if not __debug__:
+        raise RuntimeError("Run acceptance with assertions enabled")
+    session, control = a3.fresh(), a3.fresh()
+    chain, hosted = session._chain, control._chain
+    compiler, oracle = (a3.inventory(item, compiler=True) for item in (session, control))
+    seed = a3.inventory(session, compiler=True, compiler_generation=0)
+    target = a3.inventory(session)
+    inventories = target, compiler, seed
+    assert chain.manifest == hosted.manifest and chain.state.id == hosted.state.id
+    assert compiler.runtime is not oracle.runtime and compiler.admission is not oracle.admission
+    for name, params in (("compile_node", ("d",)), ("lower_op", ("e", "mode")),
+                         ("upper", ("op",)), ("evals", ("e", "i", "acc", "mode")),
+                         ("child", ("x", "mode"))):
+        owner = EntityID(name)
+        definition = _definition_of(chain.state.values[owner])
+        if (definition is None or definition.params != params
+                or body_node(chain.state, owner) != EntityID(f"{name}/0.0")):
+            raise AdmissionRejected(f"unsupported native frame bindings for {name}")
+
+    records = {artifact.entity: artifact for _, artifact in compiler.records}
+    descriptors = tuple(describe(chain.state, node.entity, node.owner)
+                        for node in chain.manifest.code_nodes)
+    bound = session._bound()
+    processes = set(multiprocessing.active_children())
+    transports, decoded, attempts = [], [], []
+    open_transport, decode = entry.TemporaryFile, entry.decode
+    construct, admit = chain._artifact, ArtifactSet.admit
+
+    def snapshot():
+        return (a3.snapshot(inventories), entry.binding_snapshot(inventories),
+                tuple((generation, id(item), item.valid) for generation, item in chain._sets.items()),
+                tuple(chain._reports), dict(bound._productions), bound.compiler_generation)
+
+    def transport():
+        stream = open_transport()
+        transports.append(stream)
+        return stream
+
+    def decode_after_exit(payload):
+        assert transports[-1].closed and set(multiprocessing.active_children()) == processes
+        chunk = decode(payload)
+        decoded.append(chunk)
+        return chunk
+
+    def forbid_activation(*args, **kwargs):
+        raise AssertionError("activation during compiler rebuild witness")
+
+    baseline = snapshot()
+
+    def clean(expected):
+        assert snapshot() == expected
+        assert set(multiprocessing.active_children()) == processes
+        assert all(stream.closed for stream in transports)
+        assert 2 not in chain._sets
+
+    def oracle_result(requested):
+        if requested not in expected:
+            expected[requested] = hosted_compile(hosted, oracle, requested)
+        return expected[requested]
+
+    def read(node):
+        artifact = records[node]
+        chunk = compiler.resolve(node, artifact.owner)
+        assert chunk is artifact.chunk
+        return chunk
+
+    def prepare(requested, fault):
+        operands, _ = requested.value
+        type_tags = {EntityID: "E", int: "I", str: "S"}
+        shape = (requested.kind, *(type_tags[type(item)] for item in operands[1:]))
+        key = shape, fault
+        if key not in images:
+            with ExitStack() as stack:
+                a3.retain(stack, (compiler,))
+                if requested.kind == "arg":
+                    suppliers = {}
+
+                    def argument_read(name):
+                        node = EntityID(name)
+                        suppliers[node] = None
+                        return read(node)
+
+                    ir = translate(argument_read, kind="arg", argument=True, ordered_argument=True)
+                else:
+                    ir, suppliers = calls.translate(read, shape, fault=fault)
+            function, image_id = entry.build(root / str(len(images)), ir)
+            images[key] = function, image_id, tuple(records[node] for node in suppliers)
+        return images[key]
+
+    images, expected = {}, {}
+    staging_refs = []
+
+    def attempt(fault=None):
+        admitted, observed, constructions = [], [], []
+        before_trace = len(session._trace.snapshot())
+        staging = None
+        before_launch = len(attempts), len(transports), len(decoded)
+        boundary = None
+
+        def compile_entry(requested, generation):
+            nonlocal boundary
+            assert generation == bound.compiler_generation == 1
+            index = len(admitted)
+            assert requested == descriptors[index]
+            _, node, version, owner, kind = descriptor_identity(requested)
+            location = f"{node}, owner {owner}, version {version}, kind {kind}"
+            operands, _ = requested.value
+            if len(operands) > calls.OPERAND_SLOTS:
+                boundary = index, requested
+                raise RebuildBoundary(
+                    f"{location}: operand capacity {calls.OPERAND_SLOTS}, "
+                    f"required {len(operands)}; use a checked larger transport before retry")
+            verify_binding(compiler)
+            seed.verify("pre-native-seed")
+            injection = fault if kind == "call" and fault in ("target", "arity") else None
+            function, image_id, suppliers = prepare(requested, injection)
+
+            def launch():
+                verify_binding(compiler)
+                with ExitStack() as stack:
+                    a3.retain(stack, (compiler,))
+                    attempts.append(image_id)
+                    return entry.subprocess_invocation(function, requested, compiler, suppliers)
+
+            if kind == "call" and fault == "stale":
+                supplier = next(item for item in suppliers if item.owner == EntityID("evals"))
+                replacement = next(item for item in suppliers
+                                   if item.owner == supplier.owner and item is not supplier)
+                binding = supplier.entity, supplier.version
+                with (patch.dict(compiler.admission._artifacts, {binding: replacement}),
+                      patch.dict(compiler.admission._chunks, {binding: replacement.chunk})):
+                    injected = snapshot()
+                    try:
+                        launch()
+                    finally:
+                        clean(injected)
+                raise AssertionError("stale evals supplier was used")
+
+            invocation = launch()
+            assert invocation.chunk is decoded[-1]
+            chunk, bindings = oracle_result(requested)
+            change = entry.differences(chunk, invocation.chunk)
+            if change:
+                raise entry.SemanticMismatch(change, descriptor=location, recovery=LITERAL_RECOVERY)
+            assert invocation.bindings == bindings
+            observed.append((node, kind, invocation.chunk, invocation.bindings))
+            return invocation.chunk
+
+        def artifact(*args):
+            assert args[3] is decoded[-1] is observed[-1][2]
+            constructions.append(args)
+            return construct(*args)
+
+        def stash(candidate, artifact):
+            nonlocal staging
+            if staging is None:
+                assert all(previous() is not candidate for previous in staging_refs)
+                staging = ref(candidate)
+                staging_refs.append(staging)
+            assert staging() is candidate
+            requested = descriptors[len(admitted)]
+            assert (artifact.entity, artifact.version, artifact.owner) == requested.value[1][1:]
+            assert artifact.chunk is observed[-1][2] and artifact.generation == 2
+            assert artifact.produced_by == 1 and artifact.domain == compiler.domain
+            assert artifact.state_id == chain.state.id
+            admit(candidate, artifact)
+            key = artifact.entity, artifact.version
+            assert candidate.get(*key) is artifact and candidate.chunks()[key] is artifact.chunk
+            admitted.append(artifact)
+
+        failure = {"target": entry.SemanticMismatch, "arity": entry.SemanticMismatch,
+                   "stale": entry.StaleBinding, None: RebuildBoundary}[fault]
+        with (patch.object(chain, "compile", compile_entry),
+              patch.object(chain, "_artifact", artifact), patch.object(ArtifactSet, "admit", stash)):
+            try:
+                chain.rebuild_through(2)
+            except failure as error:
+                diagnostic = str(error)
+                differences = getattr(error, "differences", ())
+            else:
+                raise AssertionError("ordinary staging did not reach the expected refusal")
+        clean(baseline)
+        assert len(constructions) == len(observed) == len(admitted)
+        launches = len(admitted) + int(failure is entry.SemanticMismatch)
+        assert tuple(end - start for start, end in zip(
+            before_launch, (len(attempts), len(transports), len(decoded)), strict=True
+        )) == (launches,) * 3
+        if failure is entry.SemanticMismatch:
+            assert descriptors[len(admitted)].value[1][1].value in diagnostic
+            assert diagnostic.endswith(LITERAL_RECOVERY)
+        events = session._trace.snapshot()[before_trace:]
+        assert tuple((event.kind, event.route) for event in events) == (
+            (PRODUCE, SHEAR_COMPILER), (ADMIT, HOST_ADMISSION)
+        ) * len(admitted)
+        for index, event in enumerate(events):
+            artifact = admitted[index // 2]
+            assert (event.entity, event.version, event.artifact_id,
+                    event.generation, event.compiler_generation) == (
+                artifact.entity, artifact.version, artifact.artifact_id, 2, 1)
+        gc.collect()
+        assert all(previous() is None for previous in staging_refs)
+        return tuple(admitted), tuple(observed), events, boundary, diagnostic, differences
+
+    with (TemporaryDirectory(prefix="shear-257-") as directory, no_host_lowering(),
+          patch.object(entry, "TemporaryFile", transport),
+          patch.object(entry, "decode", decode_after_exit),
+          patch.object(target.runtime, "activate", forbid_activation),
+          patch.object(compiler.runtime, "activate", forbid_activation)):
+        root = Path(directory)
+        admitted, observed, events, boundary, refusal, _ = attempt()
+        retries = []
+        failures = {}
+        for fault in ("target", "arity", "stale"):
+            *_, diagnostic, differences = attempt(fault)
+            failures[fault] = diagnostic, differences
+            fresh, opening_retry, trace_retry, boundary_retry, refusal_retry, _ = attempt()
+            assert opening_retry == observed and trace_retry == events
+            assert boundary_retry == boundary and refusal_retry == refusal
+            retries.append(fresh)
+        ordinal, requested = boundary
+        chunk, bindings = oracle_result(requested)
+        boundary_observation = requested.value[1][1].value, requested.kind, chunk, bindings
+        clean(baseline)
+        if report:
+            print("contiguous staging", len(admitted), "of", len(descriptors))
+            print("first refusal", ordinal, requested.value[0], refusal)
+            print("admitted kind counts", dict(Counter(item.kind for item in descriptors[:ordinal])))
+            print("retained LLVM images", tuple((key, image[1]) for key, image in images.items()))
+            print("fault refusals", failures)
+            print("fresh recoveries", len(retries))
+
+    assert not root.exists()
+    return CallEvidence(admitted, observed[4:], ordinal, requested.value[0], boundary_observation,
+                        refusal, tuple(retries), failures["target"][1], failures["arity"][1],
+                        failures["stale"][0])

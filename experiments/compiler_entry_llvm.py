@@ -14,7 +14,8 @@ def require(condition):
         raise UnsupportedShape("unsupported admitted compiler path")
 
 
-def translate(read, *, kind="add", swap=False, equality=False, argument=False, literal_operand=False):
+def translate(read, *, kind="add", swap=False, equality=False, argument=False,
+              literal_operand=False, ordered_argument=False):
     """Translate only the checked descriptor, linked call and local bindings."""
     if kind not in ("add", "if") and not (
         (equality and kind == "eq") or (argument and kind == "arg")
@@ -24,11 +25,15 @@ def translate(read, *, kind="add", swap=False, equality=False, argument=False, l
     conditional = kind == "if"
     projected_operand = kind in ("arg", "lit")
     unmatched_upper = conditional or kind == "eq" or projected_operand
+    require(not ordered_argument or kind == "arg")
+    suppliers = []
 
     def root(name):
         return f"{name}/0.0"
 
     def chunk(node):
+        if ordered_argument:
+            suppliers.append(node)
         instructions = a3.descriptor(read(node))
         require(instructions[-1] == ("END",))
         return instructions[:-1]
@@ -267,9 +272,25 @@ define internal i32 @lower_op(ptr %e, i32 %mode, ptr %out, ptr %service) {{
   %up = call ptr @upper(ptr %op, ptr %service)
 {chr(10).join(dispatch)}
 emit:
+{argument_openings(suppliers)}
 {chr(10).join(code)}
   ret i32 {offset}
 fail:
   ret i32 -1
 }}
 """
+
+
+def argument_openings(suppliers):
+    """Reopen the argument specialization's retained reads at invocation."""
+    nodes = tuple(dict.fromkeys(suppliers))
+    lines = []
+    for index, node in enumerate(suppliers):
+        lines.extend((
+            f"  %opened{index} = call i32 %service(i32 {6 + nodes.index(node)}, "
+            "ptr null, i32 0, ptr null)",
+            f"  %open_ok{index} = icmp eq i32 %opened{index}, 0",
+            f"  br i1 %open_ok{index}, label %open_next{index}, label %fail",
+            f"open_next{index}:",
+        ))
+    return "\n".join(lines)
