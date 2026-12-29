@@ -13,8 +13,9 @@ GH-274 is active on `task/274-native-functions`, based on `4b6dd90`. Its
 `c8487bf334419367dd3a37a306df2b93fdd6a605`. The
 [result](docs/experimental/GH-274.md) is positive for `upper`, `evals` and
 `child`. Independent review of `a0a1eaf` found two unsafe size formulas.
-Both are fixed. Next obtain independent acceptance of the current head,
-then check hosted CI, publish and verify closure.
+Both are fixed and independent review accepted
+`13596446d588c50f305a87d9c17d90d8709193d7`. Next check hosted CI on its PR,
+publish and verify closure.
 
 The proposed successor translates `lower_op` with the same translator and
 first adds a storage check to each append. It replaces a separate G2 to G3
