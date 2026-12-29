@@ -54,8 +54,10 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   arity, reuses argument lowering, and extends the ordinary staging
   prefix to 29 of 948 descriptors. [GH-260](experimental/GH-260.md) stages
   `evals/0.5` with six operand slots and 186 ordered openings and extends
-  the prefix to 39 of 948. The next descriptor, `lower_op/0.10`, requires
-  a checked field representation for the `None` literal. G2 remains
+  the prefix to 39 of 948. [GH-261](experimental/GH-261.md) stages
+  `lower_op/0.10` with a checked None literal and 46 ordered openings.
+  The prefix reaches 43 of 948. Ordinal 43, `lower_op/0.103`, requires a
+  checked representation for a structured canonical literal. G2 remains
   unpublished and inactive.
   Custom MLIR remains optional. Do not extend the C11 reference.
 

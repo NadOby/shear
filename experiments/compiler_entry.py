@@ -19,7 +19,7 @@ from tests.live_support import no_host_lowering
 from tests.test_hosted_pipeline import body_node
 
 from . import a3
-from .compiler_call_llvm import OPERAND_SLOTS, SIX_OPERAND_SLOTS
+from .compiler_call_llvm import NONE_PAYLOAD, OPERAND_SLOTS, SIX_OPERAND_SLOTS
 from .compiler_entry_llvm import CAPACITY, WIDTH, translate
 
 NODE = EntityID("gh66_target/0.6")
@@ -132,12 +132,16 @@ def check_operand_capacity(descriptor, operand_slots):
         raise AdmissionRejected("descriptor outside native operand capacity")
 
 
-def encode_ordered_descriptor(descriptor, *, operand_slots=OPERAND_SLOTS):
+def encode_ordered_descriptor(descriptor, *, operand_slots=OPERAND_SLOTS, checked_none=False):
     check_operand_capacity(descriptor, operand_slots)
     operands, identity = descriptor.value
     fields = (*operands, *identity)
     encoded = []
-    for field in fields:
+    for index, field in enumerate(fields):
+        if (checked_none and descriptor.kind == "lit" and len(operands) == 2
+                and index == 1 and field is None):
+            encoded.append(NONE_PAYLOAD)
+            continue
         if hasattr(field, "value"):
             field = field.value
         if type(field) is int:
@@ -173,6 +177,11 @@ def decode(payload):
             tag = payload[offset]
             raw = payload[offset + 1:offset + 1 + WIDTH]
             offset += 1 + WIDTH
+            if tag == ord("N"):
+                if raw != NONE_PAYLOAD:
+                    raise a3.TransportError("invalid native None payload")
+                row.append(None)
+                continue
             text, terminator, padding = raw.partition(b"\0")
             if tag not in b"SEI" or not text or not terminator or any(padding):
                 raise a3.TransportError("invalid native field tag or padding")
@@ -202,9 +211,10 @@ def binding_record(artifact):
             artifact.artifact_id, repr(artifact.chunk))
 
 
-def invoke(function, descriptor, compiler, suppliers=(), *, operand_slots=OPERAND_SLOTS):
+def invoke(function, descriptor, compiler, suppliers=(), *, operand_slots=OPERAND_SLOTS, checked_none=False):
     """Run inside the producer only. Return copied bytes and observed events."""
-    encoded = (encode_ordered_descriptor(descriptor, operand_slots=operand_slots)
+    encoded = (encode_ordered_descriptor(
+                   descriptor, operand_slots=operand_slots, checked_none=checked_none)
                if suppliers else encode_descriptor(descriptor))
     source = C.create_string_buffer(encoded)
     output = C.create_string_buffer(CAPACITY)
@@ -269,11 +279,12 @@ def invoke(function, descriptor, compiler, suppliers=(), *, operand_slots=OPERAN
 
 
 def produce_bytes(stream, function, descriptor, compiler, suppliers=(), *,
-                  operand_slots=OPERAND_SLOTS):
+                  operand_slots=OPERAND_SLOTS, checked_none=False):
     """Producer process entry. The receiver decodes only after a successful join."""
     try:
         payload, events, bindings = invoke(
-            function, descriptor, compiler, suppliers, operand_slots=operand_slots)
+            function, descriptor, compiler, suppliers, operand_slots=operand_slots,
+            checked_none=checked_none)
     except LanguageError:
         stream.write(b"L")
     except AdmissionRejected:
@@ -292,7 +303,7 @@ def produce_bytes(stream, function, descriptor, compiler, suppliers=(), *,
 
 
 def subprocess_invocation(function, descriptor, compiler, suppliers=(), *,
-                          operand_slots=OPERAND_SLOTS):
+                          operand_slots=OPERAND_SLOTS, checked_none=False):
     if suppliers:
         check_operand_capacity(descriptor, operand_slots)
     # This single-threaded experiment forks the prepared compiler and loaded
@@ -301,7 +312,7 @@ def subprocess_invocation(function, descriptor, compiler, suppliers=(), *,
     with TemporaryFile() as stream:
         process = context.Process(target=produce_bytes,
                                   args=(stream, function, descriptor, compiler, suppliers),
-                                  kwargs={"operand_slots": operand_slots})
+                                  kwargs={"operand_slots": operand_slots, "checked_none": checked_none})
         process.start()
         try:
             process.join(20)

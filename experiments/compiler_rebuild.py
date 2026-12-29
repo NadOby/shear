@@ -88,6 +88,7 @@ class CallEvidence:
     wrong_target: tuple
     wrong_arity: tuple
     stale: str
+    wrong_literal: tuple = ()
 
 
 def hosted_compile(chain, compiler, descriptor):
@@ -487,12 +488,13 @@ def replay(*, report=False, equality=False, argument=False, literal=False):
                     changes, stale, boundary, coverage, opening_counts)
 
 
-def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS):
+def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS, checked_none=False):
     """Stage retained native results through the manifest's first capacity refusal."""
     if not __debug__:
         raise RuntimeError("Run acceptance with assertions enabled")
     six_slots = operand_slots == calls.SIX_OPERAND_SLOTS
-    focus_index = 29
+    assert not checked_none or six_slots
+    focus_index = 39 if checked_none else 29
     session, control = a3.fresh(), a3.fresh()
     chain, hosted = session._chain, control._chain
     compiler, oracle = (a3.inventory(item, compiler=True) for item in (session, control))
@@ -559,9 +561,14 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS):
 
     type_tags = {EntityID: "E", int: "I", str: "S"}
 
+    def field_tag(kind, operand):
+        if checked_none and kind == "lit" and operand is None:
+            return calls.NONE_MARKER
+        return type_tags.get(type(operand))
+
     def prepare(requested, fault):
         operands, _ = requested.value
-        shape = (requested.kind, *(type_tags[type(item)] for item in operands[1:]))
+        shape = (requested.kind, *(field_tag(requested.kind, item) for item in operands[1:]))
         key = shape, fault
         if key not in images:
             with ExitStack() as stack:
@@ -590,9 +597,14 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS):
             a3.retain(stack, (compiler,))
             attempts.append(image_id)
             return entry.subprocess_invocation(
-                function, requested, compiler, suppliers, operand_slots=operand_slots)
+                function, requested, compiler, suppliers, operand_slots=operand_slots,
+                checked_none=checked_none)
 
     def verify_focus(requested, invocation):
+        if checked_none:
+            assert len(invocation.bindings) == 46
+            assert invocation.bindings == oracle_result(requested)[1]
+            return
         operands, _ = requested.value
         children = tuple(("child", operand.value, 1) for operand in operands[2:])
         assert tuple(event for event in invocation.events if event[0] == "child") == children
@@ -603,15 +615,22 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS):
     def transport_preflight():
         requested = descriptors[focus_index]
         operands, identity = requested.value
-        assert len(operands) == operand_slots
-        encoded = entry.encode_ordered_descriptor(requested, operand_slots=operand_slots)
-        assert encoded.split(bytes(1))[0] == b"call"
+        if checked_none:
+            assert operands == ("lit", None)
+        else:
+            assert len(operands) == operand_slots
+        encoded = entry.encode_ordered_descriptor(
+            requested, operand_slots=operand_slots, checked_none=checked_none)
+        assert encoded.split(bytes(1))[0] == requested.kind.encode("ascii")
         assert len(encoded) == (operand_slots + len(identity)) * entry.WIDTH
-        for index, field in enumerate((*operands, *identity)):
+        padding = ("",) * (operand_slots - len(operands))
+        fields = (*operands, *padding, *identity)
+        for index, field in enumerate(fields):
             value = getattr(field, "value", field)
+            expected_field = (calls.NONE_PAYLOAD if field is None else
+                              value.encode("ascii").ljust(entry.WIDTH, bytes(1)))
             start = index * entry.WIDTH
-            assert encoded[start:start + entry.WIDTH] == value.encode("ascii").ljust(
-                entry.WIDTH, bytes(1))
+            assert encoded[start:start + entry.WIDTH] == expected_field
         function, image_id, suppliers = prepare(requested, None)
         invocation = launch(requested, function, image_id, suppliers)
         assert invocation.chunk is decoded[-1]
@@ -619,7 +638,8 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS):
         assert not entry.differences(chunk, invocation.chunk)
         verify_focus(requested, invocation)
 
-        oversized = replace(requested, value=((*operands, operands[-1]), identity))
+        extra = (operands[-1],) * (operand_slots + 1 - len(operands))
+        oversized = replace(requested, value=((*operands, *extra), identity))
         with patch.object(entry.multiprocessing, "get_context",
                           side_effect=AssertionError("oversized descriptor reached launch")):
             try:
@@ -657,7 +677,7 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS):
                     f"{location}: operand capacity {operand_slots}, "
                     f"required {len(operands)}; use a checked larger transport before retry")
             for slot, operand in enumerate(operands[1:], 1):
-                if type(operand) not in type_tags:
+                if field_tag(kind, operand) is None:
                     boundary = index, requested
                     raise RebuildBoundary(
                         f"{location}: operand slot {slot} has unsupported "
@@ -668,6 +688,8 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS):
             injection = fault if kind == "call" and fault in ("target", "arity") else None
             if fault == "focus_arity" and index == focus_index:
                 injection = "arity"
+            if fault == "literal" and index == focus_index:
+                injection = "literal"
             function, image_id, suppliers = prepare(requested, injection)
 
             if kind == "call" and fault == "stale":
@@ -719,7 +741,8 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS):
             admitted.append(artifact)
 
         failure = {"target": entry.SemanticMismatch, "arity": entry.SemanticMismatch,
-                   "focus_arity": entry.SemanticMismatch, "stale": entry.StaleBinding,
+                   "focus_arity": entry.SemanticMismatch, "literal": entry.SemanticMismatch,
+                   "stale": entry.StaleBinding,
                    None: RebuildBoundary}[fault]
         with (patch.object(chain, "compile", compile_entry),
               patch.object(chain, "_artifact", artifact), patch.object(ArtifactSet, "admit", stash)):
@@ -763,10 +786,13 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS):
         admitted, observed, events, boundary, refusal, _ = attempt()
         retries = []
         failures = {}
-        faults = ("focus_arity",) if six_slots else ("target", "arity", "stale")
+        if checked_none:
+            faults = ("literal",)
+        else:
+            faults = ("focus_arity",) if six_slots else ("target", "arity", "stale")
         for fault in faults:
             prefix, prefix_openings, prefix_events, _, diagnostic, differences = attempt(fault)
-            if fault == "focus_arity":
+            if fault in ("focus_arity", "literal"):
                 assert len(prefix) == focus_index
                 assert tuple(item.artifact_id for item in prefix) == tuple(
                     item.artifact_id for item in admitted[:focus_index])
@@ -776,7 +802,10 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS):
                 _, node, version, owner, kind = descriptor_identity(requested)
                 assert (f"ordinal {focus_index}, {node}, owner {owner}, version {version}, "
                         f"kind {kind}") in diagnostic
-                assert "('$[4][2]', 4, 5)" in diagnostic
+                expected_difference = (("$[0][1]", None, 0) if checked_none
+                                       else ("$[4][2]", 4, 5))
+                assert differences == (expected_difference,)
+                assert repr(expected_difference) in diagnostic
             failures[fault] = diagnostic, differences
             fresh, opening_retry, trace_retry, boundary_retry, refusal_retry, _ = attempt()
             assert opening_retry == observed and trace_retry == events
@@ -786,7 +815,11 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS):
         chunk, bindings = oracle_result(requested)
         boundary_observation = requested.value[1][1].value, requested.kind, chunk, bindings
         clean(baseline)
+        if checked_none:
+            assert len(descriptors) == 948 and ordinal == len(admitted) >= 40
         if report:
+            if checked_none:
+                print("boundary hosted chunk", chunk, "ordered openings", len(bindings))
             print("contiguous staging", len(admitted), "of", len(descriptors))
             print("first refusal", ordinal, requested.value[0], refusal)
             print("admitted kind counts", dict(Counter(item.kind for item in descriptors[:ordinal])))
@@ -797,5 +830,6 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS):
     assert not root.exists()
     return CallEvidence(admitted, observed[4:], ordinal, requested.value[0], boundary_observation,
                         refusal, tuple(retries), failures.get("target", ("", ()))[1],
-                        failures["focus_arity" if six_slots else "arity"][1],
-                        failures.get("stale", ("", ()))[0])
+                        failures.get("focus_arity" if six_slots else "arity", ("", ()))[1],
+                        failures.get("stale", ("", ()))[0],
+                        failures.get("literal", ("", ()))[1])

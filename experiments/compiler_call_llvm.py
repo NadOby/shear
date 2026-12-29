@@ -9,6 +9,8 @@ from .compiler_entry_llvm import CAPACITY, WIDTH, require
 
 OPERAND_SLOTS = 4
 SIX_OPERAND_SLOTS = 6
+NONE_MARKER = "N"
+NONE_PAYLOAD = NONE_MARKER.encode("ascii").ljust(WIDTH, b"\0")
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,7 @@ def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS):
     size = len(shape)
     require(operand_slots in (OPERAND_SLOTS, SIX_OPERAND_SLOTS))
     require(1 <= size <= operand_slots)
+    require(NONE_MARKER not in tags or (kind, tuple(tags)) == ("lit", (NONE_MARKER,)))
     constants, code, suppliers = [], [], []
     names = {}
 
@@ -74,7 +77,13 @@ def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS):
             guard(assign(f"icmp eq i32 {comparison}, 0"))
             operands.append(kind)
         elif index < size:
-            operands.append(Field(tags[index - 1], pointer))
+            tag = tags[index - 1]
+            if tag == NONE_MARKER:
+                raw = assign(f"load i{WIDTH * 8}, ptr {pointer}, align 1")
+                canonical = assign(
+                    f"load i{WIDTH * 8}, ptr {constant(NONE_MARKER)}, align 1")
+                guard(assign(f"icmp eq i{WIDTH * 8} {raw}, {canonical}"))
+            operands.append(Field(tag, pointer))
 
     def open_chunk(node):
         if node not in suppliers:
@@ -208,6 +217,10 @@ def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS):
     emit_byte(len(rows))
     for row in rows:
         require(type(row) is tuple and 1 <= len(row) <= 8)
+        if fault == "literal" and row[0] == "LIT":
+            opcode, value = row
+            require(type(value) is Field and value.tag == NONE_MARKER)
+            row = opcode, 0
         if row[0] == "CALL" and fault:
             opcode, target, arity = row
             if fault == "target":
