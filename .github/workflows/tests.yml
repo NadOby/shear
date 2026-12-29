@@ -1,0 +1,59 @@
+name: Tests
+
+# No path filters: `tests` is required on main, and a filtered pull request
+# would wait for it forever.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      generated_cases:
+        description: "Generated cases per participating family; 0 uses ordinary defaults"
+        required: false
+        default: "0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      SHEAR_CASES: ${{ inputs.generated_cases || '0' }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Run every lane, one process per lane
+        run: python -m tests.lanes --all
+
+      - name: Run Task 24 experimental probes
+        run: python -m unittest discover -s tests -t . -p 'constraint_function_*_probe.py' -v
+
+      - name: Run the development tool tests
+        run: python -m unittest discover -s tools/loop -v
+
+      - name: Compare golden records with the base
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            python -m tests.golden --base "$BEFORE"
+          else
+            python -m tests.golden --against origin/main
+          fi

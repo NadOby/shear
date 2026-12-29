@@ -690,15 +690,15 @@ selected work set is built before sharding, deterministically shuffled from the
 campaign seed, and individual mutants are distributed round-robin across the
 configured shards. Each mutant still runs the complete semantic suite.
 
-Manual workflow dispatch exposes:
+A manual run of the diagnostics workflow (`semantic-model.yml`) exposes:
 
-    generated_cases
     mutation_count
     mutation_seed
     mutation_batch
     mutation_shards
 
-`generated_cases=0` uses ordinary generated-test budgets.
+A manual run of the tests workflow (`tests.yml`) exposes `generated_cases`;
+0 uses ordinary generated-test budgets.
 `mutation_count=0` skips the heavy mutation campaign.
 `mutation_shards` sets how many jobs share the campaign. Left empty, a small
 plan job counts the selected mutants with the campaign's own selection
