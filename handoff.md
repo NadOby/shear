@@ -8,23 +8,21 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-272 is closed and merged through PR #273. The observe console shows
-[Claude Code sessions](tools/loop/README.md#claude-code-sessions). The Codex
-scheduler is stopped at the owner's request. Do not restart it without
-asking.
-
 GH-274 is active on `task/274-native-functions`, based on `4b6dd90`. Its
-[draft Plan](docs/experimental/GH-274-plan.md) translates `upper`, `evals`
-and `child` once into LLVM without a heap. Independent design review of
-`d674cfb` required changes, which the current draft includes. The owner
-reads the Plan before implementation. Next write the executable
-acceptance, freeze both, then Execute. Review supplies the unseen
-functions of criterion 11, so do not ask for them in advance.
+[Plan](docs/experimental/GH-274-plan.md) and acceptance were frozen at
+`c8487bf334419367dd3a37a306df2b93fdd6a605`. The
+[result](docs/experimental/GH-274.md) is positive for `upper`, `evals` and
+`child`. Independent review of `a0a1eaf` found two unsafe size formulas.
+Both are fixed. Next obtain independent acceptance of the current head,
+then check hosted CI, publish and verify closure.
 
-This replaces a separate G2 to G3 ticket. Read [GH-269](docs/experimental/GH-269.md)
-narrowly. [The translator](experiments/compiler_call_llvm.py) interprets the
-admitted G1 bytecode in Python and emits the remaining guards and copies
-as LLVM. A native SHEAR compiler has not been demonstrated.
+The proposed successor translates `lower_op` with the same translator and
+first adds a storage check to each append. It replaces a separate G2 to G3
+comparison. [GH-275](https://github.com/NadOby/shear/issues/275) proposes
+application-shaped canaries.
+
+The Codex scheduler is stopped at the owner's request. Do not restart it
+without asking.
 
 ## First five minutes
 

@@ -969,7 +969,7 @@ def uniform(unit):
         return True
     index = min(unit.bounds)[0]
     depended = unit.hard | (unit.ints - {index})
-    for pair in unit.pairs - unit.bounds:
+    for pair in unit.pairs - {min(unit.bounds)}:
         depended.update(pair)
     depended.update(i for i, step in unit.adds if i != index or step > min(unit.steps))
     return not depended & (unit.changed | {unit.acc})
@@ -979,7 +979,8 @@ def routines(module, unit):
     """The internal size and run routines, bounding the stack each one needs."""
     body = Body(module, unit, False)
     run = body.build()
-    unit.sensitive, unit.run_need = frozenset(unit.hard), body.need()
+    unit.sensitive = frozenset(range(len(unit.params)) if unit.loop else unit.hard)
+    unit.run_need = body.need()
     last = body.deepest or Node("mk", unit.root)
     if unit.dynamic:
         unit.uniform = unit.loop and uniform(unit)

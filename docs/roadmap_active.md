@@ -67,7 +67,12 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   eight operand slots against the six checked slots.
   [GH-269](experimental/GH-269.md) admits that descriptor with 265 ordered
   openings and observes all 948 admissions in the ordinary traversal
-  before publication. G2 remains unpublished and inactive.
+  before publication. G2 remains unpublished and inactive. That route
+  interprets the compiler in Python for each descriptor shape, so its count
+  is not native compiler coverage. [GH-274](experimental/GH-274.md) replaces
+  it as the direction. It translates `upper`, `evals` and `child` once, without
+  a heap or knowledge of the inputs. Extend the same translator to `lower_op`
+  before comparing G2 with G3.
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones
