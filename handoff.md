@@ -8,28 +8,22 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-269 is closed. PR #271 merged it as
-`c42f8af4044aab7b4f820b2536b5bdecc6c52c3a` after independent review and
-passing hosted CI. [Its evidence](docs/experimental/GH-269.md) shows 948
-of 948 staged admissions. G2 remains unpublished and inactive.
+GH-274 is active on `task/274-native-functions`, based on `4b6dd90`. Its
+[Plan](docs/experimental/GH-274-plan.md) and acceptance were frozen at
+`c8487bf334419367dd3a37a306df2b93fdd6a605`. The
+[result](docs/experimental/GH-274.md) is positive for `upper`, `evals` and
+`child`. Independent review of `a0a1eaf` found two unsafe size formulas.
+Both are fixed and independent review accepted
+`13596446d588c50f305a87d9c17d90d8709193d7`. Next check hosted CI on its PR,
+publish and verify closure.
 
-GH-272 adds [Claude Code sessions](tools/loop/README.md#claude-code-sessions)
-to the observe console. Independent review accepted
-`664ae335321e0cc7e0557d9c0344bc796c9f01f0`. Check its PR and CI first.
+The proposed successor translates `lower_op` with the same translator and
+first adds a storage check to each append. It replaces a separate G2 to G3
+comparison. [GH-275](https://github.com/NadOby/shear/issues/275) proposes
+application-shaped canaries.
+
 The Codex scheduler is stopped at the owner's request. Do not restart it
 without asking.
-
-Read the GH-269 result narrowly. [The translator](experiments/compiler_call_llvm.py)
-interprets the admitted G1 bytecode in Python and emits the remaining
-guards and copies as LLVM. Child lowering runs on the Python machine.
-A native SHEAR compiler has not been demonstrated. A scratch run matched
-G3 to G2, but it reused identical images and could not detect a producer
-that still read G1. It is not tracked evidence.
-
-The proposed next ticket translates `upper` and `evals` once into LLVM
-without access to descriptors, then runs inputs chosen after the image is
-fixed. It waits for owner answers on what native self-hosting requires
-and on a bounded arena for the experiment.
 
 ## First five minutes
 
