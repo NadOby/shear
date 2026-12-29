@@ -173,18 +173,22 @@ def resumes(node, name):
     return call.op == "call" and call.data == name
 
 
-def extends(node, name, lets, concatenated=False):
+def extends(node, name, lets, concatenated=False, seen=None):
     """Whether ``node`` can be a concatenation onto parameter ``name``."""
+    seen = set() if seen is None else seen
     if node.op == "arg":
         if node.data in lets:  # sibling branches may bind one name differently
-            return any(extends(bound, name, lets, concatenated) for bound in lets[node.data])
+            if (node.data, concatenated) in seen:  # and names through each other
+                return False
+            seen.add((node.data, concatenated))
+            return any(extends(bound, name, lets, concatenated, seen) for bound in lets[node.data])
         return concatenated and node.data == name
     if node.op == "concat":
-        return extends(node.kids[0], name, lets, True)
+        return extends(node.kids[0], name, lets, True, seen)
     if node.op == "tuple":
-        return extends(node.kids[0], name, lets, concatenated)
+        return extends(node.kids[0], name, lets, concatenated, seen)
     branches = node.kids[1:] if node.op in ("if", "let") else ()
-    return any(extends(kid, name, lets, concatenated)
+    return any(extends(kid, name, lets, concatenated, seen)
                for kid in (branches[-1:] if node.op == "let" else branches))
 
 
@@ -971,6 +975,7 @@ class Body:
             self.append(node, v)
         else:
             v = self.cell(node, v)
+            self.depends(v)  # callers trust the reported kind and length
         grows = self.unit.acc is not None or self.unit.prefix
         if self.dry:
             total = self.load("%total")
