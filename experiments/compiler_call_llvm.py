@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from shear import EntityID
 from shear.hosted_bootstrap.descriptors import _plain
 
-from .compiler_entry_llvm import CAPACITY, WIDTH, require
+from .compiler_entry_llvm import CAPACITY, WIDTH, UnsupportedShape, require
 
 
 OPERAND_SLOTS = 4
@@ -12,7 +12,15 @@ SIX_OPERAND_SLOTS = 6
 NONE_MARKER = "N"
 NONE_PAYLOAD = NONE_MARKER.encode("ascii").ljust(WIDTH, b"\0")
 STRUCTURED_MARKER = "T"
+EMPTY_TUPLE_PAYLOAD = b"T".ljust(WIDTH, b"\0")
 STRUCTURED_HEADER = STRUCTURED_MARKER.encode("ascii") + b"\x01S"
+
+
+class ResultCapacity(UnsupportedShape):
+    """The specialized producer output exceeds the bounded result buffer."""
+
+    def __init__(self, required):
+        super().__init__(f"native result capacity {CAPACITY} bytes, required {required}")
 
 
 @dataclass(frozen=True)
@@ -26,7 +34,8 @@ class Length:
     adjustment: int = 0
 
 
-def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS):
+def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS,
+              checked_empty_tuple=False):
     """Specialize on operand types and count while keeping operand values native.
 
     The opcode selects the specialization. Every followed length branch is
@@ -46,6 +55,9 @@ def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS):
     def constant(value):
         data = value.encode("ascii")
         require(0 < len(data) < WIDTH and b"\0" not in data)
+        return field_constant(data)
+
+    def field_constant(data):
         if data not in names:
             name = f"@text{len(constants)}"
             padded = data.ljust(WIDTH, b"\0")
@@ -73,10 +85,17 @@ def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS):
             address = assign(f"getelementptr i8, ptr {pointer}, i64 {index}")
             return assign(f"load i8, ptr {address}")
 
-        for index, expected in enumerate(STRUCTURED_HEADER):
+        if checked_empty_tuple:
+            length = read_byte(3)
+            empty = assign(f"icmp eq i8 {length}, 0")
+        for index, byte in enumerate(STRUCTURED_HEADER):
+            expected = byte
+            if checked_empty_tuple and index:
+                expected = assign(f"select i1 {empty}, i8 0, i8 {byte}")
             guard(assign(f"icmp eq i8 {read_byte(index)}, {expected}"))
-        length = read_byte(3)
-        guard(assign(f"icmp ne i8 {length}, 0"))
+        if not checked_empty_tuple:
+            length = read_byte(3)
+            guard(assign(f"icmp ne i8 {length}, 0"))
         guard(assign(f"icmp ule i8 {length}, {WIDTH - 4}"))
         for index in range(WIDTH - 4):
             byte = read_byte(index + 4)
@@ -240,6 +259,11 @@ def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS):
     emit_byte(len(rows))
     for row in rows:
         require(type(row) is tuple and 1 <= len(row) <= 8)
+        if fault == "empty_tuple" and row[0] == "LIT":
+            opcode, value = row
+            require(type(value) is Field and value.tag == STRUCTURED_MARKER)
+            singleton = STRUCTURED_HEADER + b"\x03END"
+            row = opcode, Field(STRUCTURED_MARKER, field_constant(singleton))
         if fault == "literal" and row[0] == "LIT":
             opcode, value = row
             require(type(value) is Field and value.tag == NONE_MARKER)
@@ -264,7 +288,8 @@ def translate(read, shape, *, fault=None, operand_slots=OPERAND_SLOTS):
             address = assign(f"getelementptr i8, ptr %out, i64 {offset - WIDTH + 3}")
             last = assign(f"getelementptr i8, ptr {address}, i64 {index}")
             code.append(f"  store i8 {ord('X')}, ptr {last}")
-    require(offset <= CAPACITY)
+    if offset > CAPACITY:
+        raise ResultCapacity(offset)
     code.extend((f"  ret i32 {offset}", "fail:", "  ret i32 -1", "}"))
     return "\n".join((
         *constants,
