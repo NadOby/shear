@@ -8,20 +8,23 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-249 advances milestone 3 from
-`f55035399cdb8cf53a40ec49e4dc93669341fb9f`. Plan
-`fc7eee36b07d88f903a09cf228aeb9af4db2a36d` freezes
-[the specification](docs/experimental/GH-249.md) and
-[terminal acceptance](tests/compiler_argument_acceptance.py).
+GH-252 advances milestone 3 from
+`13d3bd78ccf57d037e62dd59f23d2b3d489a1c55`. Plan
+`fa2b52d9e4fe6f68db24bd58c18760ff5b248d4b` freezes
+[the specification](docs/experimental/GH-252.md) and
+[terminal acceptance](tests/compiler_literal_acceptance.py).
 
-[The integrated rebuild witness](docs/experimental/GH-249-results.md)
-stages the exact retained G1 results for `child/0.0`, `child/0.1` and
-`child/0.2`, exercises wrong argument operand and stale binding refusal
-with exact retry, and separately reuses the argument executable at
-`child/0.5`. Replay with
-`python3 -B -m tests.compiler_argument_acceptance --report`.
-The next missing dependency is `child/0.3` (`lit`), with hosted output
-`LIT 0; END`. Independent review and exact-head hosted CI govern publication.
+[The integrated rebuild witness](docs/experimental/GH-252-results.md)
+stages the exact retained G1 literal `LIT 0; END` at `child/0.3` after
+the previous three admissions. It compares all 46 hosted suppliers in order,
+tests wrong integer output and stale supplier binding, and verifies fresh
+recovery after each failure. Replay with
+`python3 -B -m tests.compiler_literal_acceptance --report`.
+
+The traversal stops at `child/0.4` (`call`), whose independent hosted
+result and 108 ordered suppliers identify the next prerequisite. Independent
+review of the implementation and exact-head hosted CI govern publication.
+G2 remains incomplete and unpublished.
 
 ## First five minutes
 

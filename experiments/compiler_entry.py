@@ -45,9 +45,10 @@ class ProducerLanguageFailure(ProducerFailure):
 class SemanticMismatch(ValueError):
     """The test oracle found a semantic difference before admission."""
 
-    def __init__(self, differences, *, descriptor=None):
+    def __init__(self, differences, *, descriptor=None, recovery=None):
         target = "" if descriptor is None else f" for {descriptor}"
-        super().__init__(f"native result differs from hosted oracle{target}: {differences}")
+        action = "" if recovery is None else f"; {recovery}"
+        super().__init__(f"native result differs from hosted oracle{target}: {differences}{action}")
         self.differences = differences
 
 
@@ -101,6 +102,11 @@ def encode_descriptor(descriptor):
     op, *children = operands
     if op == "arg" and len(children) == 1 and type(children[0]) is str:
         fields = operands
+    elif op == "lit" and len(children) == 1 and type(children[0]) is int:
+        value = children[0]
+        if not -10 ** (WIDTH - 2) < value < 10 ** (WIDTH - 1):
+            raise AdmissionRejected("descriptor outside native transport bounds")
+        fields = op, str(value)
     elif (op, len(children)) in (("add", 2), ("if", 3), ("eq", 2)):
         fields = (op, *(item.value for item in children))
     else:
@@ -137,13 +143,23 @@ def decode(payload):
             raw = payload[offset + 1:offset + 1 + WIDTH]
             offset += 1 + WIDTH
             text, terminator, padding = raw.partition(b"\0")
-            if tag not in b"SE" or not text or not terminator or any(padding):
+            if tag not in b"SEI" or not text or not terminator or any(padding):
                 raise a3.TransportError("invalid native field tag or padding")
             try:
                 value = text.decode("ascii")
             except UnicodeDecodeError as error:
                 raise a3.TransportError("invalid native field encoding") from error
-            row.append(EntityID(value) if tag == ord("E") else value)
+            if tag == ord("I"):
+                try:
+                    integer = int(value)
+                except ValueError as error:
+                    raise a3.TransportError("invalid native integer encoding") from error
+                if str(integer) != value:
+                    raise a3.TransportError("invalid native integer encoding")
+                value = integer
+            elif tag == ord("E"):
+                value = EntityID(value)
+            row.append(value)
         rows.append(tuple(row))
     if offset != len(payload):
         raise a3.TransportError("trailing native payload bytes")

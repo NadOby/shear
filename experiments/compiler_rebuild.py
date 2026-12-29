@@ -1,7 +1,7 @@
 """Observe retained LLVM admissions in the ordinary G2 traversal."""
 from collections import Counter
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import gc
 import multiprocessing
 from pathlib import Path
@@ -20,6 +20,9 @@ from tests.test_hosted_pipeline import body_node
 
 from . import a3, compiler_entry as entry
 from .compiler_entry_llvm import UnsupportedShape, translate
+
+
+LITERAL_RECOVERY = "restore the checked LLVM producer, then retry"
 
 
 class RebuildBoundary(Exception):
@@ -66,6 +69,12 @@ class ArgumentEvidence(EqualityEvidence):
     next_operands: tuple
 
 
+@dataclass(frozen=True)
+class LiteralEvidence(ArgumentEvidence):
+    operands: tuple
+    mutant_retry: tuple
+
+
 def hosted_compile(chain, compiler, descriptor):
     records = []
     run = machine.run
@@ -110,7 +119,7 @@ def verify_binding(compiler):
         ) from error
 
 
-def replay(*, report=False, equality=False, argument=False):
+def replay(*, report=False, equality=False, argument=False, literal=False):
     if not __debug__:
         raise RuntimeError("Run acceptance with assertions enabled")
     session, control = a3.fresh(), a3.fresh()
@@ -130,12 +139,17 @@ def replay(*, report=False, equality=False, argument=False):
     traversal = tuple(describe(chain.state, node.entity, node.owner)
                       for node in chain.manifest.code_nodes)
     first = traversal[0]
-    focus_index = 2 if argument else int(equality)
+    argument = argument or literal
+    focus_index = 3 if literal else 2 if argument else int(equality)
     focus = traversal[focus_index]
     required = traversal[:focus_index + 1]
-    reuse = next(item for item in traversal
-                 if item.kind == focus.kind and item.value[0] != focus.value[0]
-                 and (argument or not equality or item.value[1][1] == EntityID("lower_op/0.62")))
+    if literal:
+        # Keep the compiler path and binding fixed while varying its literal input.
+        reuse = replace(focus, value=(("lit", 1), focus.value[1]))
+    else:
+        reuse = next(item for item in traversal
+                     if item.kind == focus.kind and item.value[0] != focus.value[0]
+                     and (argument or not equality or item.value[1][1] == EntityID("lower_op/0.62")))
     counts = Counter(item.kind for item in traversal)
     for name, params in (("compile_node", ("d",)), ("lower_op", ("e", "mode")),
                          ("upper", ("op",))):
@@ -193,11 +207,12 @@ def replay(*, report=False, equality=False, argument=False):
         change = entry.differences(expected, invocation.chunk)
         if change:
             target = None
-            if kind == "arg":
+            if kind in ("arg", "lit"):
                 _, entity, version, owner, _ = descriptor_identity(requested)
                 target = f"{entity}, owner {owner}, version {version}, kind {kind}"
-            raise entry.SemanticMismatch(change, descriptor=target)
-        children = () if kind == "arg" else requested.value[0][1:]
+            recovery = LITERAL_RECOVERY if kind == "lit" else None
+            raise entry.SemanticMismatch(change, descriptor=target, recovery=recovery)
+        children = () if kind in ("arg", "lit") else requested.value[0][1:]
         assert invocation.events == (
             ("compile_node", None, 0), ("lower_op", kind, 1),
             ("op", kind, 0), ("upper", kind, 0),
@@ -247,7 +262,7 @@ def replay(*, report=False, equality=False, argument=False):
             with ExitStack() as stack:
                 a3.retain(stack, (compiler,))
                 ir = translate(read, kind=requested.kind, swap=swap,
-                               equality=equality or argument, argument=argument)
+                               equality=equality or argument, argument=argument, literal_operand=literal)
             return ir, tuple(supplies)
 
         native, oracles = {}, {}
@@ -277,6 +292,7 @@ def replay(*, report=False, equality=False, argument=False):
         compare(reuse, launch(intact, intact_id, reuse), reuse_chunk, reuse_openings, translated)
         assert_clean(before)
         stale_node, replacement_node = (
+            ("lower_op/0.23", "lower_op/0.22") if literal else
             ("lower_op/0.36", "lower_op/0.35") if argument else
             ("lower_op/0.58", "lower_op/0.51") if equality else
             ("lower_op/0.75", "lower_op/0.68")
@@ -355,7 +371,12 @@ def replay(*, report=False, equality=False, argument=False):
                 except outcome as error:
                     if argument and outcome is entry.SemanticMismatch:
                         assert focus.value[1][1].value in str(error)
-                        assert decoded[-1] == (("ARG", "arg"), ("END",))
+                        expected_mutant = (("LIT", 1),) if literal else (("ARG", "arg"),)
+                        assert decoded[-1] == (*expected_mutant, ("END",))
+                        if literal:
+                            assert str(error).endswith(LITERAL_RECOVERY)
+                            if report:
+                                print("literal differential refusal", error)
                     result = (str(error) if outcome is entry.StaleBinding else
                               getattr(error, "differences", None))
                 else:
@@ -386,6 +407,14 @@ def replay(*, report=False, equality=False, argument=False):
         prefix_size = len(first_admissions)
         assert prefix_size >= len(required)
         changes, _ = build_attempt(mutant, mutant_id, entry.SemanticMismatch)
+        attempts = 2
+        mutant_retry = ()
+        if literal:
+            _, mutant_retry_events = build_attempt(intact, intact_id, RebuildBoundary)
+            mutant_retry = tuple(admitted[-prefix_size:])
+            assert first_events == mutant_retry_events
+            assert first_invocations == tuple(invocations[-prefix_size:])
+            attempts += 1
         stale, _ = build_attempt(intact, intact_id, entry.StaleBinding)
         assert_clean(before)
         _, retry_events = build_attempt(intact, intact_id, RebuildBoundary)
@@ -395,9 +424,9 @@ def replay(*, report=False, equality=False, argument=False):
         staged_ids = [native[item.kind][1] for item in traversal[:prefix_size]]
         before_focus = staged_ids[:focus_index]
         assert launches == [intact_id, *staged_ids, *before_focus, mutant_id,
-                            *before_focus, *staged_ids]
+                            *(staged_ids if literal else ()), *before_focus, *staged_ids]
         ordinal, next_descriptor, refusal = next_descriptors[0]
-        assert next_descriptors == [(ordinal, next_descriptor, refusal)] * 2
+        assert next_descriptors == [(ordinal, next_descriptor, refusal)] * attempts
         next_chunk, next_openings = hosted_compile(hosted, oracle_compiler, next_descriptor)
         assert_clean(before)
         _, helper_openings = split(openings)
@@ -423,12 +452,14 @@ def replay(*, report=False, equality=False, argument=False):
     coverage = len(traversal), counts["if"], counts["eq"]
     opening_counts = len(openings), len(translated), len(helper_openings)
     if argument:
-        return ArgumentEvidence(
+        evidence_type = LiteralEvidence if literal else ArgumentEvidence
+        literal_fields = (focus.value[0], mutant_retry) if literal else ()
+        return evidence_type(
             descriptor_identity(focus), oracle, first_admissions, restored, changes, stale,
             (expected.version.value, expected.artifact_id, replacement.artifact_id),
             descriptor_identity(next_descriptor), next_chunk, next_openings, refusal,
             (*coverage, counts["arg"]), opening_counts, openings, descriptor_identity(reuse),
-            reuse_chunk, reuse_openings, ordinal, next_descriptor.value[0],
+            reuse_chunk, reuse_openings, ordinal, next_descriptor.value[0], *literal_fields,
         )
     if equality:
         return EqualityEvidence(

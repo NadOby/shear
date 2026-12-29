@@ -1,4 +1,4 @@
-"""Checked LLVM translation of admitted arithmetic, conditional, equality and argument paths."""
+"""Checked LLVM translation of admitted arithmetic, conditional, equality, argument and integer literal paths."""
 from . import a3
 
 WIDTH = 80
@@ -14,14 +14,16 @@ def require(condition):
         raise UnsupportedShape("unsupported admitted compiler path")
 
 
-def translate(read, *, kind="add", swap=False, equality=False, argument=False):
+def translate(read, *, kind="add", swap=False, equality=False, argument=False, literal_operand=False):
     """Translate only the checked descriptor, linked call and local bindings."""
     if kind not in ("add", "if") and not (
         (equality and kind == "eq") or (argument and kind == "arg")
+        or (literal_operand and kind == "lit")
     ):
         raise UnsupportedShape(f"no admitted LLVM translation for {kind}")
     conditional = kind == "if"
-    unmatched_upper = kind in ("if", "eq", "arg")
+    projected_operand = kind in ("arg", "lit")
+    unmatched_upper = conditional or kind == "eq" or projected_operand
 
     def root(name):
         return f"{name}/0.0"
@@ -113,10 +115,12 @@ def translate(read, *, kind="add", swap=False, equality=False, argument=False):
             case (("EVAL", first), ("TUPLE", "concat"), ("EVAL", last),
                   ("TUPLE", "concat"), ("CONCAT",)):
                 return result(first) + result(last)
-            case (*_, ("ITEM",)) if kind == "arg":
+            case (*_, ("ITEM",)) if projected_operand:
                 index = project(code, "e")
                 require(index == 1)
                 operand_indexes.append(index)
+                if kind == "lit":
+                    return "integer", None if swap else index
                 return "operand", 0 if swap else index
             case (*_, ("CALL", "child", 2)):
                 child, child_mode = linked(code, "child", 2)
@@ -130,11 +134,11 @@ def translate(read, *, kind="add", swap=False, equality=False, argument=False):
         raise UnsupportedShape(f"unsupported return expression at {node}")
 
     rows = result(selected)
-    expected_children = {"if": [1, 2, 3], "eq": [1, 2], "add": [1, 2], "arg": []}
+    expected_children = {"if": [1, 2, 3], "eq": [1, 2], "add": [1, 2], "arg": [], "lit": []}
     require(child_indexes == expected_children[kind])
-    require(operand_indexes == ([1] if kind == "arg" else []))
+    require(operand_indexes == ([1] if projected_operand else []))
     shapes = {"if": (2, 3, 1), "eq": (2, 2, 1, 1), "add": (2, 2, 2, 2, 1, 1),
-              "arg": (2, 1)}
+              "arg": (2, 1), "lit": (2, 1)}
     shape = shapes[kind]
     require(tuple(map(len, rows)) == shape)
 
@@ -169,7 +173,12 @@ def translate(read, *, kind="add", swap=False, equality=False, argument=False):
                 source = literal(value)
             case "local":
                 source = f"%{value}"
-            case "operand":
+            case "integer" if value is None:
+                tag = ord("I")
+                source = literal("1")
+            case "operand" | "integer":
+                if kind == "integer":
+                    tag = ord("I")
                 source = f"%operand{offset}"
                 code.append(f"  {source} = getelementptr %Operands, ptr %e, i32 0, i32 {value}")
             case "child":
