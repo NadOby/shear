@@ -17,30 +17,46 @@ oracle, prior profiles, frozen acceptance and goldens.
 
 Require admission at ordinal 206 for `lower_op/0.250`, owner `lower_op`,
 version `cf29425a61ff261a029e9a044ef3b1894b8d6e547969469790e8c754576cc5ad`.
-Match seven ordered typed EVAL rows, MKTUPLE 7 and END. Compare all
+Match the seven ordered typed EVAL rows, MKTUPLE 7 and END frozen in
+[executable acceptance](../../tests/compiler_checked_input_transport_acceptance.py). Compare all
 265 ordered openings to independent hosted execution, including entity,
 version, owner, artifact identity and chunk representation. Construction
 and admission use the decoded chunk by identity, bound to generation 2
 and producer generation 1.
 
-Exercise insufficient checked capacity on that same ordinary traversal.
-Require refusal at ordinal 206 before preparing or launching its native
-producer. Give the descriptor, version, required eight slots, available
-six slots and a recovery action. Match the first 206 admitted artifacts,
-exact typed chunks, openings and 412 production and admission events
-to the clean prefix. Check released staging resources, unchanged retained
-bindings and unchanged active state. Restore capacity and require a fresh
-candidate and fresh producers to replay the same artifacts, exact
-chunks, openings, events and stopping boundary.
+Run the insufficient-capacity attempt with the actual six-slot profile.
+Require refusal at ordinal 206 before entering preparation, even on a
+cache hit, or launching its native producer. Give the descriptor,
+version, required eight slots, available six slots and a recovery action.
 
-Seed one targeted input transport fault in the eight-slot profile to
-show that the oracle detects lost or misordered fields beyond slot six.
-Require refusal before artifact construction or admission for that
-descriptor, a matching prefix and fresh recovery.
+In the eight-slot profile, swap encoded operand indices 6 and 7 only on
+ordinal 206, with the opcode at index zero. Preserve the descriptor,
+identity suffix, specialization shape and independent hosted oracle.
+Require native execution and decoding to succeed and record both
+reversed EVAL operands and their mismatch paths before construction.
+Compare the complete opening sequence with the hosted oracle using
+`a3.exact` even on the seeded swap.
+
+Exclude preflight from attempt counts. The six-slot refusal must have
+206 preparations, launches, decodes, constructions and admissions,
+with 412 events. The swap must have 207 preparations, launches and
+decodes, 206 constructions and admissions, and 412 events. Compare both
+prefixes against the clean traversal by artifact ID, exact typed chunk,
+ordered openings and events.
+
+After each failure require a separate clean recovery with distinct
+candidate and producer objects. Check released candidate weak references,
+closed transports and no surviving producer children. Require unchanged
+retained artifact and chunk identities, generation sets, reports,
+production bindings and active state. Require fresh artifact and chunk
+objects and exact replay of IDs, chunks, ordered openings, events and
+stopping boundary. Correctly keyed compiled images may be reused.
 
 A positive result admits ordinal 206 and either measures the next
-unsupported descriptor and its immediate prerequisite or completes
-the traversal. A clean checked refusal at ordinal 206 is a negative
+unsupported descriptor and its immediate prerequisite or observes all
+948 admissions and 1,896 staging events. On traversal completion, a
+witness-only stop after the final ADMIT must precede assignment to
+`_sets[2]` and preserve reports and activation state. A clean checked refusal at ordinal 206 is a negative
 result for the candidate. Missing independent observations or native
 tooling leave the result inconclusive. Keep G2 unpublished and inactive.
 C11 expansion and permanent ABI, heap policy, syntax, semantics and
