@@ -12,6 +12,8 @@ distinct and match ``native_[A-Za-z0-9_]+``.
 ``Refused`` is an exception with ``function`` and ``node``: the untranslatable
 instruction, or the instruction whose growth cannot be sized. Import helper modules at
 the top level: every file outside the standard library and committed shear/ is frozen.
+The translator must not read any other file, the environment, or start a process;
+`check` may read only `library`.
 
 ``check(library, functions) -> int`` compares the digest embedded in the compiled
 library (a path) with ``functions`` and returns 0 or 5 (stale) before any call.
@@ -39,6 +41,8 @@ bytes; where an untranslated callee will be reached it may return 3 or those byt
 error, detail in hosted order, function and node as entity ID cells. Status 3 fills
 ``function`` and ``node`` with the exact CALL site. Only status 0 writes the root cell.
 Size arithmetic that overflows is unsupported. ``args`` and all inputs are read-only.
+All nested native frames together must fit a 16 KiB stack. A translate or check
+request may take 120 s, one native case 20 s and a whole run 600 s.
 Each frame is static and at most 4096 bytes. The object has no writable data and no
 .data section; .data.rel.ro is allowed.
 

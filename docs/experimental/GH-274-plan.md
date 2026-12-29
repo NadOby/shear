@@ -29,6 +29,8 @@ that tests whether the translator generalizes.
 - Every branch emits both sides. Native execution makes no callback into
   Python. The object may import only `memcmp`, `bcmp`, `memcpy`, `memmove`
   and `memset`. Compiler flags are pinned and recorded.
+- The translator must not read any other file, the environment, or start a
+  process. `check` may read only `library`.
 - An unsupported instruction refuses translation and names its node.
 - An untranslated callee is a refusing exit that yields no value.
 - The loader compares chunk digests embedded in the image with the admitted
@@ -124,7 +126,7 @@ storage untouched when it refuses.
 8. **Fixed stack.** LLVM must report every frame as static and at most 4096
    bytes. The native call graph must be acyclic, with no `.data` or other
    writable section. The 10,000-operand case must pass on a small
-   guarded stack.
+   guarded stack. All nested native frames together must fit 16 KiB.
 9. **Planted faults.** An extra cell, a hidden stack copy of the accumulator
    and a modified input must each fail.
 10. **Unknown size.** Refuse to translate a function that doubles its
