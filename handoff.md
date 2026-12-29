@@ -8,22 +8,24 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-268 starts at `01174a660532f1cf9e84a73d912aae7228c751d9`, the merge
-of GH-266 through PR #267 after successful required hosted checks.
-[GH-266](docs/experimental/GH-266.md) stages 173 of 948 descriptors.
-Ordinal 173, `lower_op/0.220`, requires 1,061 bytes against the prior
-1,024-byte result buffer.
+GH-268 is based on `01174a660532f1cf9e84a73d912aae7228c751d9`, the merge
+of GH-266 through PR #267. Its independently reviewed [Plan](docs/experimental/GH-268-plan.md)
+was frozen at `94779ab69e0e9a6a62f38b2739b7db6c65a61ce3` together with
+`tests/compiler_checked_result_transport_acceptance.py`.
 
-The [GH-268 Plan](docs/experimental/GH-268-plan.md) owns that document and
-`tests/compiler_checked_result_transport_acceptance.py`. Locate its
-frozen commit with
-`git log -1 --format=%H --diff-filter=A -- docs/experimental/GH-268-plan.md`.
+[Execute evidence](docs/experimental/GH-268.md) shows that the provisional
+2,048-byte profile stages 206 of 948 descriptors, including ordinal 173
+with 213 exact ordered openings. The frozen acceptance verifies the truncated
+result refusal before construction, matching prefix and fresh recovery.
+Ordinal 206 needs eight checked operand slots and has six. See the report
+for the proposed milestone 3 discriminator and the evidence for #213 and
+#214. G2 stays unpublished and inactive.
 
-Next is independent Plan review, then Execute. Replay the baseline with
-`python3 -B -m tests.compiler_checked_empty_tuple_acceptance --report`.
-The new acceptance requires exact hosted parity with 213 ordered openings,
-receiver extent refusal, fresh recovery and the next measured gap. G2
-stays unpublished and inactive. Implementation and terminal checks are pending.
+Run `python3 -B -m tests.compiler_checked_result_transport_acceptance --report`
+and `python3 -B -m tests.compiler_checked_empty_tuple_acceptance --report`
+to compare the new and prior profiles. Next is independent Review of the
+implementation commit, followed by publication with required hosted CI on
+the reviewed head. Hosted CI and closure are pending.
 
 ## First five minutes
 

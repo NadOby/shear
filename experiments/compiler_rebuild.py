@@ -78,6 +78,21 @@ class LiteralEvidence(ArgumentEvidence):
     mutant_retry: tuple
 
 
+RESULT_EXTENT_ORDINAL = 173
+
+
+@dataclass(frozen=True)
+class ExtentFailure:
+    ordinal: int
+    origin: str
+    expected_bytes: int
+    measured_bytes: int
+    diagnostic: str
+    prefix: tuple
+    openings: tuple
+    events: tuple
+
+
 @dataclass(frozen=True)
 class CallEvidence:
     admitted: tuple
@@ -91,6 +106,8 @@ class CallEvidence:
     wrong_arity: tuple
     stale: str
     wrong_literal: tuple = ()
+    result_extent_failure: ExtentFailure | None = None
+    staging_events: tuple = ()
 
 
 def hosted_compile(chain, compiler, descriptor):
@@ -491,7 +508,8 @@ def replay(*, report=False, equality=False, argument=False, literal=False):
 
 
 def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
-                 checked_none=False, checked_structured=False, checked_empty_tuple=False):
+                 checked_none=False, checked_structured=False, checked_empty_tuple=False,
+                 checked_result_transport=False):
     """Stage retained native results through the manifest's first unsupported descriptor."""
     if not __debug__:
         raise RuntimeError("Run acceptance with assertions enabled")
@@ -499,6 +517,8 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
     assert not checked_none or six_slots
     assert not checked_structured or checked_none
     assert not checked_empty_tuple or checked_structured
+    assert not checked_result_transport or checked_empty_tuple
+    result_capacity = calls.EXTENDED_RESULT_CAPACITY if checked_result_transport else calls.CAPACITY
     focus_index = 62 if checked_empty_tuple else 43 if checked_structured else 39 if checked_none else 29
     session, control = a3.fresh(), a3.fresh()
     chain, hosted = session._chain, control._chain
@@ -524,6 +544,11 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
     processes = set(multiprocessing.active_children())
     transports, decoded, attempts = [], [], []
     open_transport, decode = entry.TemporaryFile, entry.decode
+    check_extent = entry.checked_result_extent
+    completed_extents = []
+    producer_processes = set()
+    context = multiprocessing.get_context("fork") if checked_result_transport else None
+    new_process = context.Process if context is not None else None
     construct, admit = chain._artifact, ArtifactSet.admit
 
     def snapshot():
@@ -541,6 +566,17 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
         chunk = decode(payload, **profile)
         decoded.append(chunk)
         return chunk
+
+    def track_process(*args, **kwargs):
+        process = new_process(*args, **kwargs)
+        assert process not in producer_processes
+        producer_processes.add(process)
+        return process
+
+    def observe_extent(packet, capacity):
+        assert transports[-1].closed and set(multiprocessing.active_children()) == processes
+        completed_extents.append(check_extent(packet, capacity))
+        return completed_extents[-1]
 
     def forbid_activation(*args, **kwargs):
         raise AssertionError("activation during compiler rebuild witness")
@@ -577,7 +613,7 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
     def prepare(requested, fault):
         operands, _ = requested.value
         shape = (requested.kind, *(field_tag(requested.kind, item) for item in operands[1:]))
-        key = shape, fault
+        key = (shape, fault, result_capacity) if checked_result_transport else (shape, fault)
         if key not in images:
             with ExitStack() as stack:
                 a3.retain(stack, (compiler,))
@@ -593,6 +629,7 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
                 else:
                     ir, suppliers = calls.translate(
                         read, shape, fault=fault, operand_slots=operand_slots,
+                        result_capacity=result_capacity,
                         checked_empty_tuple=checked_empty_tuple and shape == (
                             "lit", calls.STRUCTURED_MARKER))
             function, image_id = entry.build(root / str(len(images)), ir)
@@ -610,7 +647,8 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
             return entry.subprocess_invocation(
                 function, requested, compiler, suppliers, operand_slots=operand_slots,
                 checked_none=checked_none, checked_structured=checked_structured,
-                checked_empty_tuple=checked_empty_tuple)
+                checked_empty_tuple=checked_empty_tuple,
+                checked_result_transport=checked_result_transport)
 
     def verify_focus(requested, invocation):
         if checked_none:
@@ -738,9 +776,12 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
         staging = None
         before_launch = len(attempts), len(transports), len(decoded)
         boundary = None
+        invalid_extent = None
+        before_extents = len(completed_extents)
+        before_processes = len(producer_processes)
 
         def compile_entry(requested, generation):
-            nonlocal boundary
+            nonlocal boundary, invalid_extent
             assert generation == bound.compiler_generation == 1
             index = len(admitted)
             assert requested == descriptors[index]
@@ -794,11 +835,29 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
                         clean(injected)
                 raise AssertionError("stale evals supplier was used")
 
+            if fault == "result_extent" and index == RESULT_EXTENT_ORDINAL:
+                def truncate(packet, capacity):
+                    size = observe_extent(packet, capacity)
+                    return check_extent(packet[:3 + size - 1], capacity)
+
+                with patch.object(entry, "checked_result_extent", truncate):
+                    try:
+                        launch(requested, function, image_id, suppliers)
+                    except entry.ResultExtent as error:
+                        invalid_extent = error.expected_bytes, error.measured_bytes
+                        raise RebuildBoundary(f"{location}: {error}") from error
+                raise AssertionError("truncated result reached decoding")
+
             invocation = launch(requested, function, image_id, suppliers)
             assert invocation.chunk is decoded[-1]
             chunk, bindings = oracle_result(requested)
             if six_slots and index == focus_index:
                 verify_focus(requested, invocation)
+            if checked_result_transport and index == RESULT_EXTENT_ORDINAL:
+                assert completed_extents[-1] == 1061
+                assert len(invocation.bindings) == len(bindings) == 213
+                assert a3.exact(invocation.bindings, bindings)
+                assert a3.exact(invocation.chunk, chunk)
             change = entry.differences(chunk, invocation.chunk)
             if change:
                 raise entry.SemanticMismatch(change, descriptor=location, recovery=LITERAL_RECOVERY)
@@ -808,8 +867,9 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
 
         def artifact(*args):
             assert args[3] is decoded[-1] is observed[-1][2]
-            constructions.append(args)
-            return construct(*args)
+            artifact = construct(*args)
+            constructions.append(artifact)
+            return artifact
 
         def stash(candidate, artifact):
             nonlocal staging
@@ -818,6 +878,7 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
                 staging = ref(candidate)
                 staging_refs.append(staging)
             assert staging() is candidate
+            assert artifact is constructions[-1]
             requested = descriptors[len(admitted)]
             assert (artifact.entity, artifact.version, artifact.owner) == requested.value[1][1:]
             assert artifact.chunk is observed[-1][2] and artifact.generation == 2
@@ -831,7 +892,7 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
         failure = {"target": entry.SemanticMismatch, "arity": entry.SemanticMismatch,
                    "focus_arity": entry.SemanticMismatch, "literal": entry.SemanticMismatch,
                    "stale": entry.StaleBinding,
-                   None: RebuildBoundary}[fault]
+                   "result_extent": RebuildBoundary, None: RebuildBoundary}[fault]
         with (patch.object(chain, "compile", compile_entry),
               patch.object(chain, "_artifact", artifact), patch.object(ArtifactSet, "admit", stash)):
             try:
@@ -844,9 +905,13 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
         clean(baseline)
         assert len(constructions) == len(observed) == len(admitted)
         launches = len(admitted) + int(failure is entry.SemanticMismatch)
+        rejected_extent = int(fault == "result_extent")
         assert tuple(end - start for start, end in zip(
             before_launch, (len(attempts), len(transports), len(decoded)), strict=True
-        )) == (launches,) * 3
+        )) == (launches + rejected_extent, launches + rejected_extent, launches)
+        if checked_result_transport:
+            assert len(completed_extents) - before_extents == launches + rejected_extent
+            assert len(producer_processes) - before_processes == launches + rejected_extent
         if failure is entry.SemanticMismatch:
             assert descriptors[len(admitted)].value[1][1].value in diagnostic
             assert diagnostic.endswith(LITERAL_RECOVERY)
@@ -861,20 +926,35 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
                 artifact.entity, artifact.version, artifact.artifact_id, 2, 1)
         gc.collect()
         assert all(previous() is None for previous in staging_refs)
+        if invalid_extent is not None:
+            assert len(admitted) == RESULT_EXTENT_ORDINAL
+            expected_bytes, measured_bytes = invalid_extent
+            assert (expected_bytes, measured_bytes) == (1061, 1060)
+            differences = ExtentFailure(
+                RESULT_EXTENT_ORDINAL, "receiver", expected_bytes,
+                measured_bytes, diagnostic, tuple(admitted), tuple(observed[4:]), events)
         return tuple(admitted), tuple(observed), events, boundary, diagnostic, differences
 
     with (TemporaryDirectory(prefix="shear-call-rebuild-") as directory, no_host_lowering(),
           patch.object(entry, "TemporaryFile", transport),
           patch.object(entry, "decode", decode_after_exit),
+          patch.object(entry, "checked_result_extent", observe_extent),
+          ExitStack() as instrumentation,
           patch.object(target.runtime, "activate", forbid_activation),
           patch.object(compiler.runtime, "activate", forbid_activation)):
         root = Path(directory)
+        if context is not None:
+            instrumentation.enter_context(patch.object(context, "Process", track_process))
         if six_slots:
             transport_preflight()
         admitted, observed, events, boundary, refusal, _ = attempt()
+        if report and checked_result_transport:
+            print("clean staging", len(admitted), refusal, flush=True)
         retries = []
         failures = {}
-        if checked_none:
+        if checked_result_transport:
+            faults = ("result_extent",)
+        elif checked_none:
             faults = ("literal",)
         else:
             faults = ("focus_arity",) if six_slots else ("target", "arity", "stale")
@@ -900,6 +980,8 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
                     expected_difference = ("$[4][2]", 4, 5)
                 assert differences == (expected_difference,)
                 assert repr(expected_difference) in diagnostic
+            if fault == "result_extent":
+                assert a3.exact(prefix_openings, observed[:RESULT_EXTENT_ORDINAL])
             failures[fault] = diagnostic, differences
             fresh, opening_retry, trace_retry, boundary_retry, refusal_retry, _ = attempt()
             assert a3.exact(opening_retry, observed) and trace_retry == events
@@ -918,7 +1000,10 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
             print("first refusal", ordinal, requested.value[0], refusal)
             print("admitted kind counts", dict(Counter(item.kind for item in descriptors[:ordinal])))
             print("retained LLVM images", tuple((key, image[1]) for key, image in images.items()))
-            print("fault refusals", failures)
+            print("fault refusals", {
+                kind: (diagnostic, () if kind == "result_extent" else differences)
+                for kind, (diagnostic, differences) in failures.items()
+            })
             print("fresh recoveries", len(retries))
 
     assert not root.exists()
@@ -926,4 +1011,5 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
                         refusal, tuple(retries), failures.get("target", ("", ()))[1],
                         failures.get("focus_arity" if six_slots else "arity", ("", ()))[1],
                         failures.get("stale", ("", ()))[0],
-                        failures.get("literal", ("", ()))[1])
+                        failures.get("literal", ("", ()))[1],
+                        failures.get("result_extent", ("", None))[1], events)
