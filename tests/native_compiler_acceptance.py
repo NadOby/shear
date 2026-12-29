@@ -10,12 +10,14 @@ them. Where an error names a kind, use the name the hosted machine gives it.
 ``image.limited`` maps every function to a third symbol with the signature of
 ``call``. It behaves like ``call`` but never compares the predicted size with
 ``capacity``. Every storage write in both entries first checks the end of
-storage, and both share the code that writes. A write that does not fit returns
+storage, and both share the code that writes. ``limited`` must fail at the write
+that does not fit, never beforehand from the predicted size. That write returns
 status 6 without writing outside storage; storage may then be partly written,
 the root cell is not written and inputs are unchanged.
 
 A prefix recursion, ``concat(prefix, f(..))`` with a proven step, runs as a loop.
-One of more than DEEPEST calls returns 2.
+One of more than DEEPEST calls returns 2. One that can reach another prefix
+recursion is refused at translation, because waiting calls add up.
 
 --unseen FILE uses the format of GH-274, except that ``extent`` may be omitted.
 Then the predicted size must equal the bytes written.
@@ -110,6 +112,14 @@ def operation_cases(rng, rounds):
               ("label", "n", None), b"x", ("lit", b"x"), ("lit", StateID("s"))):
         cases += [("lower_op", (e, 1)), ("compile_node", (e,)), ("compile_node", ((e,),)),
                   ("named_tail", (e, 0)), ("named_tail", (e, 1))]
+    # One well-formed case for each kind and for each disagreement about lengths.
+    n, some = ID("n/0"), (ID("a"), ID("b"))
+    shapes = {"trial": (some, some, 0, None, some, some), "activate": (some, some, some),
+              "closure": (("x",), (), n)}
+    whole = [(op, *shapes.get(op, (n, n, n))) for op in KINDS]
+    whole += [("catch", n), ("catch", n, "k"), ("seq",), ("tuple",), ("activate", some, some, ()),
+              ("trial", some, some, 0, None, some, ())]
+    cases += [("lower_op", (e, mode)) for e in whole for mode in (1, 0)]
     # A string is supported, but reading its length or an item is not (GH-274).
     return [marked(case) for case in cases]
 
@@ -197,12 +207,27 @@ def check(image, name, args, expected, twice=False, limits=False):
         assert extent <= 2 * used, f"size {extent} for a result of {used} bytes"
     if limits:
         for room in range(0, extent, 8):
-            limited(image, name, args, room, room)
+            limited(image, name, args, room, room, room == extent - 8 and name == "compile_node")
         limited(image, name, args, extent, extent)
+        # A retry in the same, partly written storage succeeds.
+        status, _ = image.call(image.limited[ID(name)], cells, store.start, max(extent - 8, 0),
+                               root, error)
+        assert status == (native.LIMIT if extent else native.OK), f"status {status}"
+        status, out = image.call(call, cells, store.start, extent, root, error)
+        assert status == native.OK, f"retry gave status {status}"
+        regions = [*((r.start, r.end) for r in inputs), (store.start, store.end), *image.image]
+        value = image.decode(out[native.ERROR_BYTES:native.ERROR_BYTES + 16], regions)
+        assert native.exact(value) == expected[1], "retry gave a different result"
+    for region in (*inputs, store):
+        region.release()
 
 
-def limited(image, name, args, room, claimed):
-    """Run the limited entry with ``room`` bytes before a protected page."""
+def limited(image, name, args, room, claimed, partly=False):
+    """Run the limited entry with ``room`` bytes before a protected page.
+
+    ``partly`` requires a write before the refusal: every compile_node result has
+    at least two tuples, so an entry that compares sizes first is caught.
+    """
     inputs = native.place(args)
     before = [region.bytes() for region in inputs]
     store = native.Region(room)
@@ -220,6 +245,10 @@ def limited(image, name, args, room, claimed):
     if wanted == native.LIMIT:
         root = out[native.ERROR_BYTES:native.ERROR_BYTES + 16]
         assert root == bytes([native.FILLS[0]]) * 16, "status 6 wrote the root cell"
+        written = store.bytes().count(native.FILLS[0]) < store.length
+        assert written or not partly, "status 6 came before any write"
+    for region in (*inputs, store):
+        region.release()
 
 
 def compare(program, built, cases, **options):
@@ -311,7 +340,7 @@ class Acceptance(base.Acceptance):
             partial(check, name=name, args=(whole, 0, 1), expected=outcome(DEEPEST)),
             partial(check, name=name, args=(over, 1, 1), expected=outcome(DEEPEST)),
             *(partial(check, name=name, args=args, expected=("unsupported",))
-              for args in ((over, 0, 1), (over * 2, 0, 1)))])
+              for args in ((over, 0, 1), (over * 2, 0, 1)))], seconds=120)
         assert not any(messages), messages
         return f"{DEEPEST} calls run, one more is unsupported"
 
@@ -348,21 +377,48 @@ class Acceptance(base.Acceptance):
         return f"{len(edits)} edits"
 
     def refusals(self):
-        """Loops without a proven step, each refused inside the function that loops."""
-        e, i = ("arg", "e"), ("arg", "i")
+        """Loops without a proven step. Each has a control that differs only there."""
+        e, i, k = ("arg", "e"), ("arg", "i"), ("arg", "k")
         item, end = ("item", e, i), ("eq", i, ("sub", ("len", e), ("lit", 1)))
+        first = ("item", e, ("lit", 0))
 
-        def prefix(prefix, step, when=end):
-            return ("if", when, ("tuple", item),
-                    ("concat", ("tuple", prefix), ("call", "f", e, ("add", i, ("lit", step)))))
+        def program(**functions):
+            entities = {}
+            for name, (params, body) in functions.items():
+                entities |= {ID(name): Function(params, body),
+                             ID(f"{name}.links"): links(ID(name), **{n: ID(n) for n in functions})}
+            return entities, tuple(functions)
 
-        def again(value):
-            return ("if", ("eq", i, ("lit", 0)), e, ("call", "f", e, value))
+        def prefix(row, step, base=("tuple", item), name="f"):
+            return ("e", "i"), ("if", end, base, (
+                "concat", ("tuple", row), ("call", name, e, ("add", i, ("lit", step)))))
+
+        def descent(value, other):
+            return ("e", "i"), ("if", ("eq", e, ("lit", None)), i, ("call", "f", value, other))
+
+        # Every call replaces a parameter by its own item, but the state repeats.
+        a, b = ("arg", "a"), ("arg", "b")
+        cycle = ("a", "b", "k"), ("if", ("eq", k, ("lit", 0)),
+            ("call", "f", ("item", a, ("lit", 0)), a, ("lit", 1)),
+            ("call", "f", b, ("item", b, ("lit", 0)), ("lit", 0)))
+        # Waiting calls of both recursions add up in the hosted machine.
+        called = ("call", "g", e, ("lit", 0))
+        relay = ("e",), ("call", "g", e, ("lit", 0))
+        inner = prefix(item, 1, name="g")
+        nest = {f"n{n}": (("x",), ("tuple", ("call", f"n{n + 1}", ("arg", "x")))) for n in range(64)}
+        for label, functions in (("prefix", {"f": prefix(item, 1)}), ("descent", {"f": descent(first, i)})):
+            built = self.build(native.Program(make_state((made := program(**functions))[0]), made[1]))
+            cases = [("f", (tuple(range(n)), 0)) for n in range(1, 9)] if label == "prefix" else [
+                ("f", (value, 7)) for value in (None, (None,), ((None, 1),), (), 3, ((),))]
+            compare(native.Program(make_state(made[0]), made[1]), built, cases)
         notes = []
-        for body in (prefix(item, 0), prefix(item, -1), prefix(i, 1), prefix(("item", e, ("lit", 0)), 1),
-                     again(i), again(("lit", 1)), again(("tuple", i)), again(("item", e, ("lit", 0)))):
-            notes.append(self.refused({ID("f"): Function(("e", "i"), body),
-                                       ID("f.links"): links(ID("f"), f=ID("f"))}, ("f",)))
+        for functions in (
+                {"f": prefix(item, 0)}, {"f": prefix(item, -1)}, {"f": prefix(i, 1)}, {"f": prefix(first, 1)},
+                {"f": descent(e, i)}, {"f": descent(e, first)}, {"f": descent(("tuple", e), i)}, {"f": cycle},
+                {"f": prefix(item, 1, called), "g": inner}, {"f": prefix(called, 1), "g": inner},
+                {"f": prefix(("call", "h", e), 1), "h": relay, "g": inner},
+                {**nest, "n64": (("x",), ("arg", "x"))}):
+            notes.append(self.refused(*program(**functions)))
         return "; ".join(notes)
 
     def unseen(self, path, seed):
@@ -402,7 +458,7 @@ class Acceptance(base.Acceptance):
             return note
 
         def group(cases):
-            nodes, tally = compare(program, built, cases)
+            nodes, tally = compare(program, built, cases, twice=True)
             opened.update(nodes)
             return tally
 

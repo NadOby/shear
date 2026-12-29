@@ -21,7 +21,7 @@ inputs and compares results.
 | A wrong size corrupts memory | Every storage write first checks the end of storage. Failure returns status 6. |
 | `concat` onto a loop result | The size routine also reports the kind and length of the result. Reading its contents stays refused. |
 | `seq_code` recurses inside `concat` | Treat it as a loop, as described below. |
-| `label` calls `lower_op` again | Accept a self tail call that replaces a parameter by an item of itself. Values are finite and acyclic, so it ends. |
+| `label` calls `lower_op` again | Accept structural descent, as described below. |
 | The stack estimate adds exclusive branches | Values of sibling branches do not live together. Count the larger branch. LLVM's own frame report must confirm the bound. |
 | Descriptors hold version and state IDs | Tags 8 and 9, stored as entity IDs are and distinct from them |
 
@@ -41,10 +41,22 @@ The last condition bounds the steps by the length of that parameter. It replaces
 the guard `i < len(e)`, which `seq_code` does not have. The order of errors is
 unchanged, because hosted evaluation completes each prefix before the call.
 
+Every self call of such a function must have this form, advance the same
+parameter and use the same bound.
+
 The hosted machine allows 100,000 waiting calls and then reports a language
 error. A native loop has no waiting calls. A prefix recursion of more than
 99,936 calls therefore returns `unsupported`. Translated functions may not
-nest more than 63 deep.
+nest more than 63 deep. Waiting calls add up, so a prefix recursion that can
+reach another one through its prefix, base or callees is refused.
+
+### Structural descent
+
+`label` needs a loop that grows nothing. Every self call must replace the same
+parameter by an item of itself. One call at a time is not enough: two calls that
+swap parameters can repeat a state forever. Values are finite and acyclic, so the
+descent ends. Hosted items of a string are strings without end, but reading one
+is unsupported in native code.
 
 ## Storage
 
@@ -57,7 +69,8 @@ written. The unused copy is reclaimed with the caller's storage.
 The predicted size is not trusted for safety. `image.limited` names a second
 entry for each function that skips the comparison of prediction and capacity and
 shares every other instruction with the ordinary call. With any smaller
-storage it must return status 6 and write nothing outside.
+storage it must return status 6 at the write that does not fit, having written
+nothing outside.
 
 Status 6 can leave storage partly written. Inputs stay unchanged and
 a retry with enough storage succeeds.
@@ -79,14 +92,17 @@ a retry with enough storage succeeds.
 5. **Storage.** Apply the GH-274 write measurement and protected pages to every
    case, plus the size bound above.
 6. **Checked writes.** For sampled cases call the limited entry at every
-   8-byte capacity below the prediction.
+   8-byte capacity below the prediction. A descriptor refused for its last
+   bytes must show earlier writes, and a retry in that storage must succeed.
 7. **Stack.** Every frame is static and at most 4096 bytes. The sum of
    LLVM's reported frames along the deepest call path must fit 16 KiB.
 8. **Changed compiler.** Change an opcode, an operand order and the prefix step
    in the compiler source. A rebuilt image must follow the hosted run, and the
    loader must refuse the old image.
-9. **Refusals.** A prefix recursion with a zero step, one whose steps never index
-   the bound, and a self tail call without progress must be refused.
+9. **Refusals.** Refuse a prefix recursion with a zero step, one whose steps never
+   index the bound, one that reaches another, a self tail call without progress,
+   two calls that undo each other and nesting beyond 63. Controls that differ
+   only in the step must translate and match.
 10. **No regression.** The GH-274 acceptance and both files of tracked unseen
     functions still pass.
 11. **Unseen functions.** After the translator is frozen, an independent

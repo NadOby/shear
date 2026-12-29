@@ -426,6 +426,7 @@ def place(args):
 LIBC = ctypes.CDLL(None, use_errno=True)
 LIBC.mmap.restype = ctypes.c_void_p
 LIBC.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, *[ctypes.c_int] * 3, ctypes.c_long]
+LIBC.munmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
 LIBC.mprotect.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int]
 READ, WRITE = mmap.PROT_READ, mmap.PROT_READ | mmap.PROT_WRITE
 
@@ -438,7 +439,7 @@ class Region:
         base = LIBC.mmap(None, guard + self.length + PAGE, 0,
                          mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS, -1, 0)
         assert base not in (None, 2**64 - 1), "mmap failed"
-        self.base, self.end = base + guard, base + guard + self.length
+        self.base, self.end, self.guard = base + guard, base + guard + self.length, guard
         self.start = self.end - size
         self.protect(WRITE)
 
@@ -450,6 +451,9 @@ class Region:
 
     def bytes(self):
         return ctypes.string_at(self.base, self.length)
+
+    def release(self):
+        LIBC.munmap(self.base - self.guard, self.guard + self.length + PAGE)
 
 
 # -- one case, inside the child ------------------------------------------------
@@ -536,6 +540,10 @@ class Native:
         error, root, count = (self.out.start + n for n in (0, ERROR_BYTES, ERROR_BYTES + 16))
         blank = bytes([FILLS[0]]) * 16
 
+        def release():
+            for region in (*inputs, store):
+                region.release()
+
         def unchanged():
             assert [region.bytes() for region in inputs] == before, "input changed"
 
@@ -550,14 +558,19 @@ class Native:
                 assert site == expected[1:], f"call site {site}, expected {expected[1:]}"
 
         def attempt(address, capacity, fill):
-            """Run the call; return offsets of changed bytes relative to address."""
+            """Run the call; return a mask of the bytes still filled in the extent, or
+            None if storage is untouched. A byte changed outside fails here."""
             store.fill(fill)
             status, out = self.call(call, args, address, capacity, root, error)
             unchanged()
             data = store.bytes()
             if data.count(fill) == len(data):
-                return status, out, set()
-            return status, out, {i + store.base - address for i, b in enumerate(data) if b != fill}
+                return status, out, None
+            first = address - store.base
+            for outside in (data[:first], data[first + extent:]):
+                assert outside.count(fill) == len(outside), "wrote outside extent"
+            same = bytes(i == fill for i in range(256))
+            return status, out, data[first:first + extent].translate(same)
 
         status, out = self.call(size, args, count, error)
         unchanged()
@@ -568,8 +581,8 @@ class Native:
             for fill in FILLS:
                 status, out, changed = attempt(store.end, 0, fill)
                 refusal(status, out, wanted)
-                assert not changed, "refusal wrote storage"
-            return
+                assert changed is None, "refusal wrote storage"
+            return release()
         if wanted == UNTRANSLATED and status == UNTRANSLATED:
             refusal(status, out, wanted)
         else:
@@ -581,14 +594,13 @@ class Native:
             for fill in FILLS:
                 status, out, changed = attempt(exact_fit, extent, fill)
                 refusal(status, out, wanted)
-                assert all(0 <= i < extent for i in changed), "wrote outside extent"
-            return
+            return release()
         if extent:
             for capacity in sorted({0, extent - 8, extent - 1}):
                 status, out, changed = attempt(exact_fit, capacity, FILLS[0])
                 refusal(status, out, CAPACITY)
-                assert not changed, "capacity refusal wrote storage"
-        union = set()
+                assert changed is None, "capacity refusal wrote storage"
+        masks = []
         for address, capacity, fill in ((exact_fit, extent, FILLS[0]),
                                         (spare, extent + SPARE, FILLS[1])):
             if address == spare:
@@ -596,11 +608,12 @@ class Native:
                     region.protect(READ)
             status, out, changed = attempt(address, capacity, fill)
             assert status == OK, f"status {status}, expected success"
-            assert all(0 <= i < extent for i in changed), "wrote outside extent"
-            union |= changed
+            masks.append(b"\1" * extent if changed is None else changed)
             value = self.decode(out[ERROR_BYTES:ERROR_BYTES + 16], regions)
             assert exact(value) == expected[1], f"different result {value!r:.200}"
-        assert len(union) == extent, f"measured {len(union)} bytes, predicted {extent}"
+        unwritten = (int.from_bytes(masks[0]) & int.from_bytes(masks[1])).to_bytes(extent).count(1)
+        assert not unwritten, f"measured {extent - unwritten} bytes, predicted {extent}"
+        release()
 
 
 def forged_count(native, name, count):
