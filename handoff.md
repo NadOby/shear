@@ -8,22 +8,22 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-[GH-263](docs/experimental/GH-263.md) advances milestone 3 from
-`2f79497785ea6174ddda961b985f21e68ee0bd69`. The frozen Plan is
-`cad6513619c2e6b9c50d54b5f0db8c8fc9fc4528` and owns
-`docs/experimental/GH-263-plan.md` and
-`tests/compiler_checked_structured_literal_acceptance.py`.
+[GH-266](docs/experimental/GH-266.md) advances milestone 3 from
+`b25144633b73ab1b4c97372e55c41f2f80a674bb`. The frozen Plan is
+`36ae98baeefbeb34caee51b7d5d84931254a67de` and owns
+`docs/experimental/GH-266-plan.md` and
+`tests/compiler_checked_empty_tuple_acceptance.py`.
 
-Replay with `python3 -B -m tests.compiler_checked_structured_literal_acceptance --report`.
-Ordinal 43 stages the checked canonical singleton with 46 ordered openings.
-The mutation refuses the wrong string element before artifact construction
-and a fresh traversal reproduces the 62-of-948 prefix. Ordinal 62,
-`lower_op/0.120`, requires checked canonical empty-tuple transport. G2 stays
-unpublished and inactive. The frozen GH-257, GH-260 and GH-261 replays remain
-available.
+Replay with `python3 -B -m tests.compiler_checked_empty_tuple_acceptance --report`.
+Ordinal 62 stages the checked canonical empty tuple with 46 ordered openings.
+A well-formed wrong result refuses before construction and recovery reproduces
+the 173-of-948 prefix. Ordinal 173, `lower_op/0.220`, needs 1,061 bytes in
+the current 1,024-byte result buffer. G2 stays unpublished and inactive.
+The frozen GH-257, GH-260, GH-261 and GH-263 replays remain available.
 
-Verify the independent verdict on the exact GH-263 head and required
-hosted CI and resolve feedback before merging.
+Local focused acceptance, frozen replays, all lanes, constraint probes and
+the golden comparison passed. Independent review and hosted CI are pending.
+Verify both against the exact published head before merging.
 
 ## First five minutes
 

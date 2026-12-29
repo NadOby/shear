@@ -491,14 +491,15 @@ def replay(*, report=False, equality=False, argument=False, literal=False):
 
 
 def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
-                 checked_none=False, checked_structured=False):
+                 checked_none=False, checked_structured=False, checked_empty_tuple=False):
     """Stage retained native results through the manifest's first unsupported descriptor."""
     if not __debug__:
         raise RuntimeError("Run acceptance with assertions enabled")
     six_slots = operand_slots == calls.SIX_OPERAND_SLOTS
     assert not checked_none or six_slots
     assert not checked_structured or checked_none
-    focus_index = 43 if checked_structured else 39 if checked_none else 29
+    assert not checked_empty_tuple or checked_structured
+    focus_index = 62 if checked_empty_tuple else 43 if checked_structured else 39 if checked_none else 29
     session, control = a3.fresh(), a3.fresh()
     chain, hosted = session._chain, control._chain
     compiler, oracle = (a3.inventory(item, compiler=True) for item in (session, control))
@@ -535,9 +536,9 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
         transports.append(stream)
         return stream
 
-    def decode_after_exit(payload):
+    def decode_after_exit(payload, **profile):
         assert transports[-1].closed and set(multiprocessing.active_children()) == processes
-        chunk = decode(payload)
+        chunk = decode(payload, **profile)
         decoded.append(chunk)
         return chunk
 
@@ -566,7 +567,8 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
     type_tags = {EntityID: "E", int: "I", str: "S"}
 
     def field_tag(kind, operand):
-        if checked_structured and kind == "lit" and entry.structured_element(operand) is not None:
+        if checked_structured and kind == "lit" and entry.structured_element(
+                operand, checked_empty_tuple=checked_empty_tuple) is not None:
             return calls.STRUCTURED_MARKER
         if checked_none and kind == "lit" and operand is None:
             return calls.NONE_MARKER
@@ -589,7 +591,10 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
 
                     ir = translate(argument_read, kind="arg", argument=True, ordered_argument=True)
                 else:
-                    ir, suppliers = calls.translate(read, shape, fault=fault, operand_slots=operand_slots)
+                    ir, suppliers = calls.translate(
+                        read, shape, fault=fault, operand_slots=operand_slots,
+                        checked_empty_tuple=checked_empty_tuple and shape == (
+                            "lit", calls.STRUCTURED_MARKER))
             function, image_id = entry.build(root / str(len(images)), ir)
             images[key] = function, image_id, tuple(records[node] for node in suppliers)
         return images[key]
@@ -604,7 +609,8 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
             attempts.append(image_id)
             return entry.subprocess_invocation(
                 function, requested, compiler, suppliers, operand_slots=operand_slots,
-                checked_none=checked_none, checked_structured=checked_structured)
+                checked_none=checked_none, checked_structured=checked_structured,
+                checked_empty_tuple=checked_empty_tuple)
 
     def verify_focus(requested, invocation):
         if checked_none:
@@ -620,13 +626,16 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
 
     def structured_preflight(requested, encoded, function):
         operands, identity = requested.value
-        for invalid in (tuple(operands[1]), CanonicalNode(("__type__", "tuple", ())),
-                        CanonicalNode(("__type__", "tuple", ("é",))),
-                        CanonicalNode(("__type__", "tuple", ("A" * 77,)))):
+        unsupported = (tuple(operands[1]), CanonicalNode(("__type__", "tuple", ("é",))),
+                       CanonicalNode(("__type__", "tuple", ("A" * 77,))))
+        if not checked_empty_tuple:
+            unsupported += (CanonicalNode(("__type__", "tuple", ())),)
+        for invalid in unsupported:
             malformed = replace(requested, value=(("lit", invalid), identity))
             try:
                 entry.encode_ordered_descriptor(
-                    malformed, operand_slots=operand_slots, checked_structured=True)
+                    malformed, operand_slots=operand_slots, checked_none=checked_none,
+                    checked_structured=True, checked_empty_tuple=checked_empty_tuple)
             except AdmissionRejected as error:
                 assert "descriptor field type" in str(error)
             else:
@@ -642,8 +651,16 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
         # Validate the same bad field at the native input and host output boundaries.
         width = entry.WIDTH
         raw = encoded[width:2 * width]
-        for index, value in ((0, 85), (1, 0), (1, 2), (2, 73), (3, 0),
-                             (3, 77), (4, 0), (4, 128), (7, 1), (79, 1)):
+        if checked_empty_tuple:
+            mutations = ((0, 85), (1, 1), (1, 2), (2, 83), (3, 3), (4, 69), (79, 1))
+            source = C.create_string_buffer(b"arg".ljust(width, b"\0") + encoded[width:])
+            output = C.create_string_buffer(entry.CAPACITY)
+            assert function(source, output, service) == -1
+            assert not opened and not any(output.raw)
+        else:
+            mutations = ((0, 85), (1, 0), (1, 2), (2, 73), (3, 0),
+                         (3, 77), (4, 0), (4, 128), (7, 1), (79, 1))
+        for index, value in mutations:
             malformed = raw[:index] + bytes((value,)) + raw[index + 1:]
             source = C.create_string_buffer(encoded[:width] + malformed + encoded[2 * width:])
             output = C.create_string_buffer(entry.CAPACITY)
@@ -655,7 +672,7 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
     def check_structured_output(opcode, raw):
         packet = bytes((1, 2)) + b"S" + opcode.ljust(entry.WIDTH, b"\0") + b"T" + raw
         try:
-            decode(packet)
+            decode(packet, checked_empty_tuple=checked_empty_tuple)
         except a3.TransportError as error:
             assert "structured literal field" in str(error)
         else:
@@ -665,7 +682,8 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
         requested = descriptors[focus_index]
         operands, identity = requested.value
         if checked_structured:
-            literal = CanonicalNode(("__type__", "tuple", ("END",)))
+            payload = () if checked_empty_tuple else ("END",)
+            literal = CanonicalNode(("__type__", "tuple", payload))
             assert a3.exact(operands, ("lit", literal))
         elif checked_none:
             assert operands == ("lit", None)
@@ -673,7 +691,7 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
             assert len(operands) == operand_slots
         encoded = entry.encode_ordered_descriptor(
             requested, operand_slots=operand_slots, checked_none=checked_none,
-            checked_structured=checked_structured)
+            checked_structured=checked_structured, checked_empty_tuple=checked_empty_tuple)
         assert encoded.split(bytes(1))[0] == requested.kind.encode("ascii")
         assert len(encoded) == (operand_slots + len(identity)) * entry.WIDTH
         padding = ("",) * (operand_slots - len(operands))
@@ -681,7 +699,8 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
         for index, field in enumerate(fields):
             value = getattr(field, "value", field)
             if checked_structured and index == 1:
-                expected_field = b"T\x01S\x03END".ljust(entry.WIDTH, b"\0")
+                prefix = b"T" if checked_empty_tuple else b"T\x01S\x03END"
+                expected_field = prefix.ljust(entry.WIDTH, b"\0")
             elif field is None:
                 expected_field = calls.NONE_PAYLOAD
             else:
@@ -749,7 +768,17 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
                 injection = "arity"
             if fault == "literal" and index == focus_index:
                 injection = "structured" if checked_structured else "literal"
-            function, image_id, suppliers = prepare(requested, injection)
+                if checked_empty_tuple:
+                    injection = "empty_tuple"
+            try:
+                function, image_id, suppliers = prepare(requested, injection)
+            except calls.ResultCapacity as error:
+                if not checked_empty_tuple or injection is not None:
+                    raise
+                boundary = index, requested
+                raise RebuildBoundary(
+                    f"{location}: {error}; extend the checked result transport before retry"
+                ) from error
 
             if kind == "call" and fault == "stale":
                 supplier = next(item for item in suppliers if item.owner == EntityID("evals"))
@@ -861,7 +890,9 @@ def replay_calls(*, report=False, operand_slots=calls.OPERAND_SLOTS,
                 _, node, version, owner, kind = descriptor_identity(requested)
                 assert (f"ordinal {focus_index}, {node}, owner {owner}, version {version}, "
                         f"kind {kind}") in diagnostic
-                if checked_structured:
+                if checked_empty_tuple:
+                    expected_difference = ("$[0][1][2]", (), ("END",))
+                elif checked_structured:
                     expected_difference = ("$[0][1][2][0]", "END", "ENX")
                 elif checked_none:
                     expected_difference = ("$[0][1]", None, 0)

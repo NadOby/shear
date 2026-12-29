@@ -58,8 +58,11 @@ map records dependencies and intended outcomes, not approval of mechanisms.
   `lower_op/0.10` with a checked None literal and 46 ordered openings.
   The prefix reaches 43 of 948. [GH-263](experimental/GH-263.md) stages
   the checked canonical singleton at ordinal 43 with 46 ordered openings
-  and reaches 62 of 948. Ordinal 62, `lower_op/0.120`, requires checked
-  empty-tuple transport. G2 remains unpublished and inactive.
+  and reaches 62 of 948. [GH-266](experimental/GH-266.md) stages the checked
+  canonical empty tuple at ordinal 62 with 46 ordered openings and reaches
+  173 of 948. Ordinal 173, `lower_op/0.220`, requires checked result transport
+  for 1,061 bytes against the current 1,024-byte limit. G2 remains unpublished
+  and inactive.
   Custom MLIR remains optional. Do not extend the C11 reference.
 
 ## Integration milestones

@@ -21,7 +21,7 @@ from tests.test_hosted_pipeline import body_node
 
 from . import a3
 from .compiler_call_llvm import (
-    NONE_PAYLOAD, OPERAND_SLOTS, SIX_OPERAND_SLOTS, STRUCTURED_HEADER,
+    EMPTY_TUPLE_PAYLOAD, NONE_PAYLOAD, OPERAND_SLOTS, SIX_OPERAND_SLOTS, STRUCTURED_HEADER,
     STRUCTURED_MARKER,
 )
 from .compiler_entry_llvm import CAPACITY, WIDTH, translate
@@ -136,14 +136,18 @@ def check_operand_capacity(descriptor, operand_slots):
         raise AdmissionRejected("descriptor outside native operand capacity")
 
 
-def structured_element(value):
-    """Return bytes for the supported canonical singleton shape."""
+def structured_element(value, *, checked_empty_tuple=False):
+    """Return element bytes, or empty bytes for an enabled canonical empty tuple."""
     if type(value) is not CanonicalNode or len(value) != 3:
         return None
     marker, kind, payload = value
     if (type(marker) is not str or marker != "__type__"
             or type(kind) is not str or kind != "tuple"
-            or type(payload) is not tuple or len(payload) != 1):
+            or type(payload) is not tuple):
+        return None
+    if checked_empty_tuple and not payload:
+        return b""
+    if len(payload) != 1:
         return None
     element, = payload
     if (type(element) is str and 0 < len(element) <= WIDTH - 4
@@ -152,7 +156,9 @@ def structured_element(value):
     return None
 
 
-def encode_ordered_descriptor(descriptor, *, operand_slots=OPERAND_SLOTS, checked_none=False, checked_structured=False):
+def encode_ordered_descriptor(descriptor, *, operand_slots=OPERAND_SLOTS,
+                              checked_none=False, checked_structured=False,
+                              checked_empty_tuple=False):
     check_operand_capacity(descriptor, operand_slots)
     operands, identity = descriptor.value
     fields = (*operands, *identity)
@@ -165,9 +171,11 @@ def encode_ordered_descriptor(descriptor, *, operand_slots=OPERAND_SLOTS, checke
         if (checked_structured and operand_slots == SIX_OPERAND_SLOTS
                 and descriptor.kind == operands[0] == "lit" and len(operands) == 2
                 and index == 1):
-            element = structured_element(field)
+            element = structured_element(
+                field, checked_empty_tuple=checked_empty_tuple and checked_none)
             if element is not None:
-                raw = STRUCTURED_HEADER + bytes((len(element),)) + element
+                raw = (STRUCTURED_HEADER + bytes((len(element),)) + element
+                       if element else EMPTY_TUPLE_PAYLOAD)
                 encoded.append(raw.ljust(WIDTH, b"\0"))
                 continue
         if hasattr(field, "value"):
@@ -187,7 +195,7 @@ def encode_ordered_descriptor(descriptor, *, operand_slots=OPERAND_SLOTS, checke
     return b"".join(encoded)
 
 
-def decode(payload):
+def decode(payload, *, checked_empty_tuple=False):
     """Decode bounded row arities and field types supplied by the producer."""
     if not payload or len(payload) > CAPACITY or not 1 <= payload[0] <= 16:
         raise a3.TransportError("invalid native chunk size or arity")
@@ -211,9 +219,14 @@ def decode(payload):
                 row.append(None)
                 continue
             if tag == ord(STRUCTURED_MARKER):
+                if count != 2 or row != ["LIT"] or type(row[0]) is not str:
+                    raise a3.TransportError("invalid native structured literal field")
+                if checked_empty_tuple and raw == EMPTY_TUPLE_PAYLOAD:
+                    row.append(CanonicalNode(("__type__", "tuple", ())))
+                    continue
                 size = raw[3]
                 element = raw[4:4 + size]
-                if (count != 2 or row != ["LIT"] or raw[:3] != STRUCTURED_HEADER
+                if (raw[:3] != STRUCTURED_HEADER
                         or not 1 <= size <= WIDTH - 4
                         or any(not 1 <= byte <= 127 for byte in element)
                         or any(raw[4 + size:])):
@@ -249,11 +262,12 @@ def binding_record(artifact):
             artifact.artifact_id, repr(artifact.chunk))
 
 
-def invoke(function, descriptor, compiler, suppliers=(), *, operand_slots=OPERAND_SLOTS, checked_none=False, checked_structured=False):
+def invoke(function, descriptor, compiler, suppliers=(), *, operand_slots=OPERAND_SLOTS,
+           checked_none=False, checked_structured=False, checked_empty_tuple=False):
     """Run inside the producer only. Return copied bytes and observed events."""
     encoded = (encode_ordered_descriptor(
                    descriptor, operand_slots=operand_slots, checked_none=checked_none,
-                   checked_structured=checked_structured)
+                   checked_structured=checked_structured, checked_empty_tuple=checked_empty_tuple)
                if suppliers else encode_descriptor(descriptor))
     source = C.create_string_buffer(encoded)
     output = C.create_string_buffer(CAPACITY)
@@ -318,12 +332,14 @@ def invoke(function, descriptor, compiler, suppliers=(), *, operand_slots=OPERAN
 
 
 def produce_bytes(stream, function, descriptor, compiler, suppliers=(), *,
-                  operand_slots=OPERAND_SLOTS, checked_none=False, checked_structured=False):
+                  operand_slots=OPERAND_SLOTS, checked_none=False,
+                  checked_structured=False, checked_empty_tuple=False):
     """Producer process entry. The receiver decodes only after a successful join."""
     try:
         payload, events, bindings = invoke(
             function, descriptor, compiler, suppliers, operand_slots=operand_slots,
-            checked_none=checked_none, checked_structured=checked_structured)
+            checked_none=checked_none, checked_structured=checked_structured,
+            checked_empty_tuple=checked_empty_tuple)
     except LanguageError:
         stream.write(b"L")
     except AdmissionRejected:
@@ -342,7 +358,8 @@ def produce_bytes(stream, function, descriptor, compiler, suppliers=(), *,
 
 
 def subprocess_invocation(function, descriptor, compiler, suppliers=(), *,
-                          operand_slots=OPERAND_SLOTS, checked_none=False, checked_structured=False):
+                          operand_slots=OPERAND_SLOTS, checked_none=False,
+                          checked_structured=False, checked_empty_tuple=False):
     if suppliers:
         check_operand_capacity(descriptor, operand_slots)
     # This single-threaded experiment forks the prepared compiler and loaded
@@ -352,7 +369,8 @@ def subprocess_invocation(function, descriptor, compiler, suppliers=(), *,
         process = context.Process(target=produce_bytes,
                                   args=(stream, function, descriptor, compiler, suppliers),
                                   kwargs={"operand_slots": operand_slots, "checked_none": checked_none,
-                                          "checked_structured": checked_structured})
+                                          "checked_structured": checked_structured,
+                                          "checked_empty_tuple": checked_empty_tuple})
         process.start()
         try:
             process.join(20)
@@ -379,7 +397,12 @@ def subprocess_invocation(function, descriptor, compiler, suppliers=(), *,
     size = int.from_bytes(packet[1:3], "little")
     if not 0 < size <= CAPACITY or 3 + size >= len(packet):
         raise a3.TransportError("invalid native producer payload size")
-    chunk = decode(packet[3:3 + size])
+    payload = packet[3:3 + size]
+    if (checked_empty_tuple and checked_structured and checked_none
+            and operand_slots == SIX_OPERAND_SLOTS):
+        chunk = decode(payload, checked_empty_tuple=True)
+    else:
+        chunk = decode(payload)
     try:
         trace = json.loads(packet[3 + size:])
     except (UnicodeDecodeError, ValueError) as error:
