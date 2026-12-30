@@ -553,7 +553,7 @@ class _Renderer:
 
         if op == "slice":
             whole, start, end = rest
-            to_end = _tup(whole) and whole[0] == "arg" and end == ("len", whole)
+            to_end = _tup(whole) and whole[:1] == ("arg",) and end == ("len", whole)
             first = "" if _is(start, _ZERO) and not to_end else operand(start)
             return f"{operand(whole, 4)}[{first}:{'' if to_end else operand(end)}]", 4
 

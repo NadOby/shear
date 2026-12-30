@@ -552,7 +552,7 @@ class _Parser:
             start = None if self.is_op(":") else self.expr()
 
             if self.accept_op(":"):
-                node = ("slice", node, start or _ZERO, self.slice_end(node))
+                node = ("slice", node, _ZERO if start is None else start, self.slice_end(node))
             else:
                 node = ("item", node, start)
 
@@ -564,7 +564,7 @@ class _Parser:
         if not self.is_op("]"):
             return self.expr()
 
-        if node[0] != "arg":
+        if not isinstance(node, tuple) or node[:1] != ("arg",):
             raise self.error("a slice without an end needs a parameter or let name before '['")
 
         return ("len", node)

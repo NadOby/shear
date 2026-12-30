@@ -408,6 +408,18 @@ class ShorthandTests(unittest.TestCase):
                 self.assertEqual(
                     render(state, EntityID("f")), f'fn f():\n    ("if", ("lit", 1), {text}, ("lit", false))\n')
 
+    def test_slices_of_and_from_invalid_code_keep_it(self) -> None:
+        for source in ("raw(())[1:2]", "raw(5)[:2]", "x[raw(()):2]", "x[raw(0):2]", "x[raw(false):2]"):
+            text = f"fn f(x):\n    {source}\n"
+            with self.subTest(source=source):
+                self.assertEqual(text_of(text), text)
+
+        self.assertEqual(body("x[:]"), body("x[0:]"))
+        data = ("lit", ("slice", (), 0, 1))
+        self.assertEqual(
+            render(load(program({EntityID("f"): Function((), data)})), EntityID("f")),
+            'fn f():\n    ("slice", (), 0, 1)\n')
+
     def test_a_connective_ends_an_elif_chain(self) -> None:
         self.assertEqual(
             text_of("fn f(x):\n    if x:\n        1\n    elif x == 2:\n        false\n    else:\n        true\n"),
@@ -498,6 +510,8 @@ class ShorthandTests(unittest.TestCase):
             ("fn f(x):\n    ++ x\n", 2),
             ("fn f(x):\n    len(x)[1:]\n", 2),
             ("fn f(x):\n    x[1:2:3]\n", 2),
+            ("fn f(x):\n    raw(())[1:]\n", 2),
+            ("fn f(x):\n    raw(5)[1:]\n", 2),
             ("fn f(x):\n    x += 1\n", 2),
             ("fn f(x):\n    x and\n", 2),
             ("fn f(x):\n    x and or x\n", 2),

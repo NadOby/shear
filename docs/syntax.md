@@ -142,11 +142,12 @@ the right, and `render` prints the shorter one.
   They group to the right.
 - `<=` and `>` rely on comparisons being of integers. A `b` of another kind is
   reported by `add`, not `lt`. `b + 1` is computed.
-- `t[a:]` reads `t` twice, so `t` must be a parameter or `let` name.
+- `t[a:]` reads `t` twice, so `t` must be a parameter or `let` name. `t[:]`
+  is `t[0:]`.
 - `c = c + a + b` is not `c += a + b`, which adds `a + b` first.
 - An `if` prints as `and` or `or` only when its last operand may be a truth
-  value. For a block that must show: a comparison, `true`, `false` or another
-  connective. A block that calls a function there stays a block.
+  value. For a block that must show: a comparison or another connective. A
+  block that calls a function there stays a block.
 
 **Catch and raise.** `catch(EXPR)` is the source form of
 
