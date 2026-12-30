@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-282. [Try contracts as constraints with roles](docs/experimental/GH-282.md) on the node compiler, prove 86 of 92 clauses, and find that the rest need cases by the first item of a tuple.
 - GH-277. [Compile all 948 compiler descriptors with one native image of the node compiler](docs/experimental/GH-277.md), check every storage write, and compare random programs with the hosted machine.
 - GH-278. Run [CI tests](docs/contributor_reference.md#testing) once for every pull request update, include the development tool tests, and keep manual diagnostics in their own workflow. A native job runs every native check with the pinned LLVM release and a new seed.
 - GH-274. [Translate three compiler functions once into heap-free LLVM](docs/experimental/GH-274.md), size results before the call, and expose stack and size faults with functions unseen by the implementer.

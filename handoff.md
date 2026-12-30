@@ -8,17 +8,14 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-GH-277 is active on `task/277-native-node-compiler`. Its
-[Plan](docs/experimental/GH-277-plan.md) and acceptance were frozen at
-`e57b143ada1107cebe42d80ad4fd034bf7d45ac8`. The
-[result](docs/experimental/GH-277.md) is positive. Independent review rejected
-`0fef60e` for a wrong result shape. The fix and its regression cases follow.
-Next publish and verify closure.
+No ticket is active. The last one, GH-282, tried contracts on the node compiler.
+Its [result](docs/experimental/GH-282.md) shows that contracts need cases by the
+first item of a tuple. The owner decides the next step from it. Do not start another
+large ticket before that decision.
 
-[GH-278](https://github.com/NadOby/shear/issues/278) then adds the native
-checks to CI. `main` accepts a merge only after `tests` passes. The owner
-approved a small trial of contracts as constraints with roles after that, and
-will decide the next step from its results.
+[GH-277](docs/experimental/GH-277.md) compiles all 948 descriptors with one native
+image. CI requires `tests` before a merge and also runs the native checks. Make the
+`native` job required once it has been stable for several pull requests.
 [GH-275](https://github.com/NadOby/shear/issues/275) proposes
 application-shaped canaries.
 
