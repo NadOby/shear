@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-298. Write [types, fields and `match`](docs/syntax.md) in program text: records, variants and unions become constraint entities with their names stored beside them. The code in the graph stays the same, cells are held to their types, and types of parameters and results are not checked yet.
 - GH-293. Let a constraint [name another constraint](docs/constraint_model.md#20-current-implementation-status), so that a type can contain itself. Each state gives the name its meaning, and activation checks live content against the new meaning. Results are remembered within one evaluation, so shared recursive shapes stay cheap.
 - GH-292. Add the constraints [`Part` and `Rest`](docs/constraint_model.md#20-current-implementation-status) for the parts of a tuple, in the reference model and in both evaluators written in SHEAR. Programs can build and inspect them.
 - GH-290. [Describe the compiler's expressions as shapes stored as data](docs/experimental/GH-290.md), settle 65 of 67 undecided operations and all 6 undecided clauses without changing the program, and find every removed branch.

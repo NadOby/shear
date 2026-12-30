@@ -13,8 +13,11 @@ GH-290 described the compiler's expressions as types stored as data. Its
 [GH-282](docs/experimental/GH-282.md) left open. The owner chose types as data with the
 code unchanged and approved the constraints they need. GH-292 added the constraints on
 the parts of a tuple and GH-293 lets a constraint name another one, so a type can
-contain itself. A text form for types is next. Stop after it, so that the owner can
-judge real code before contracts are checked at activation.
+contain itself. GH-298 added the text form: `type`, `record`, fields, `match` and
+types on the function line. Types in text are read and printed but not checked yet.
+[lower_op.shear](experiments/lower_op.shear) shows a compiler function in this style.
+Stop here until the owner has judged that code. Contracts that are checked at
+activation come after that.
 
 Program text has [shorter spellings](docs/syntax.md) since GH-284 and GH-287.
 

@@ -5,12 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from ..canonical import CanonicalNode
-from ..constraints import IsKind
 from ..lang import NODE_KINDS
-
-
-# Cell type names other than ``int``, and the ``IsKind`` kind each stands for.
-_TYPE_KINDS = {"bool": "bool", "str": "str", "tuple": "tuple", "entity": "entity_id"}
 
 
 # Literals that the shorter spellings stand for.

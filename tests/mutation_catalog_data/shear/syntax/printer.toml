@@ -1,4 +1,4 @@
-source_blob = "bdc2dfadaf8592b9b8b0e9c74bb77fbb246e80dc"
+source_blob = "9cc142bb3a76c730838517f0afcc16bb71067e0c"
 
 [[survivor]]
 kind = "constant"
@@ -45,18 +45,6 @@ This raises the required precedence of equality's right operand from 2 to 3,
 adding parentheses around an additive operand. Addition already binds more
 tightly than equality, so parsing and behaviour are unchanged; exact
 parenthesization is provisional.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "elif code < 0x20 or code == 0x7F or 0xD800 <= code <= 0xDFFF:"
-occurrence = 0
-classification = "unspecified"
-reason = """
-Changing the lower control-character boundary from 0x20 to 0x21 makes U+0020
-render as a unicode escape instead of literally inside backquotes. Both forms
-parse to the same name; exact escaping is rendering layout, which is
-provisional.
 """
 
 [[survivor]]
@@ -129,18 +117,6 @@ reason = """
 Syntax rendering gives special behaviour only to modes 0 and 1. Changing
 this internal mode from 2 to 3 therefore follows the same rendering and
 rejection paths for every expression.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "condition = self.operand(other[1], locs, 0, False, 0)"
-occurrence = 2
-classification = "unspecified"
-reason = """
-This is the minimum precedence requested for a block-if condition. Raising
-it from 0 to 1 only adds parentheses when the condition itself has
-precedence 0. Parentheses preserve the parsed expression; exact rendering
-layout is provisional.
 """
 
 [[survivor]]
@@ -375,19 +351,6 @@ equivalent.
 
 [[survivor]]
 kind = "constant"
-source = "return self.operand(node, locs, 0, False, 0)"
-occurrence = 2
-classification = "unspecified"
-reason = """
-This is the minimum precedence requested for an ordinary let value. Changing
-it from 0 to 1 can only add redundant parentheses around a precedence-0
-expression, such as an inline if. The resulting expression parses identically
-and preserves behaviour; exact parenthesization is provisional rendering
-layout.
-"""
-
-[[survivor]]
-kind = "constant"
 source = "return f\"{operand(rest[0], 4)}[{operand(rest[1])}]\", 4"
 occurrence = 0
 classification = "equivalent"
@@ -404,4 +367,15 @@ classification = "equivalent"
 reason = """
 A slice is an atom for the renderer. Its precedence is only compared with
 requirements of at most 4, so changing 4 to 5 cannot change the text.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return f\"{operand(rest[0], 4)}.{_name(found.name, True)}\", 4"
+occurrence = 0
+classification = "equivalent"
+reason = """
+This raises the reported precedence of a field from 4 to 5. No caller requires
+more than 4, so the comparison never adds or removes parentheses and the text
+is the same.
 """
