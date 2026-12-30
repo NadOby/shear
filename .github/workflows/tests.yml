@@ -57,3 +57,47 @@ jobs:
           else
             python -m tests.golden --against origin/main
           fi
+
+  # Not a required check yet. LLVM must be the version that
+  # tests/native_functions_harness.py pins; change both together.
+  native:
+    name: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    env:
+      LLVM: 23.1.7
+      LLVM_SHA256: bfee2ae6c504a25959214f4af7bfaa7e29b4aaef54f98f59daa3385449c5baf0
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Restore the LLVM tools
+        id: llvm
+        uses: actions/cache@v6
+        with:
+          path: ~/llvm
+          key: llvm-${{ env.LLVM }}-${{ env.LLVM_SHA256 }}
+
+      - name: Download the LLVM tools
+        if: steps.llvm.outputs.cache-hit != 'true'
+        run: |
+          name="LLVM-$LLVM-Linux-X64"
+          curl -fsSL --retry 3 -o llvm.tar.zst \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM/$name.tar.zst"
+          echo "$LLVM_SHA256  llvm.tar.zst" | sha256sum -c -
+          mkdir -p ~/llvm
+          tar --zstd -xf llvm.tar.zst -C ~/llvm --strip-components 1 --wildcards \
+            "$name/bin/clang" "$name/bin/clang-[0-9]*" "$name/bin/opt" "$name/bin/llc" \
+            "$name/bin/llvm-as" "$name/bin/llvm-dis" "$name/bin/llvm-link" "$name/bin/llvm-nm" \
+            "$name/bin/llvm-readelf" "$name/bin/llvm-readobj" "$name/lib/clang/*/include/*"
+          rm llvm.tar.zst
+
+      - name: Run the native checks
+        run: |
+          export PATH="$HOME/llvm/bin:$PATH"
+          python -B -m tests.native_checks

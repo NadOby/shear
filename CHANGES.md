@@ -5,7 +5,7 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 - GH-277. [Compile all 948 compiler descriptors with one native image of the node compiler](docs/experimental/GH-277.md), check every storage write, and compare random programs with the hosted machine.
-- GH-278. Run [CI tests](docs/contributor_reference.md#testing) once for every pull request update, include the development tool tests, and keep manual diagnostics in their own workflow.
+- GH-278. Run [CI tests](docs/contributor_reference.md#testing) once for every pull request update, include the development tool tests, and keep manual diagnostics in their own workflow. A native job runs every native check with the pinned LLVM release and a new seed.
 - GH-274. [Translate three compiler functions once into heap-free LLVM](docs/experimental/GH-274.md), size results before the call, and expose stack and size faults with functions unseen by the implementer.
 - GH-272. Show [Claude Code sessions and subagents](tools/loop/README.md#claude-code-sessions) with model, effort, tokens and context in the observe console.
 - GH-269. [Stage all 948 descriptors with eight checked operand slots](docs/experimental/GH-269.md), verify pre-launch capacity refusal, detect a late-slot swap and reproduce both fresh recoveries before G2 publication.
