@@ -13,6 +13,10 @@ from ..lang import NODE_KINDS
 _TYPE_KINDS = {"bool": "bool", "str": "str", "tuple": "tuple", "entity": "entity_id"}
 
 
+# Literals that the shorter spellings stand for.
+_TRUE, _FALSE, _ZERO, _ONE = (("lit", value) for value in (True, False, 0, 1))
+
+
 def _tup(value: Any) -> bool:
     """A plain tuple, not a canonical tagged node (which subclasses tuple)."""
 

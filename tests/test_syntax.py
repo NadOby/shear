@@ -216,7 +216,7 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(render(state, EntityID("quad")), "fn quad(x):\n    double(double(x))\n")
         self.assertEqual(
             render(state, EntityID("increment")),
-            "fn increment():\n    counter = counter + 1\n",
+            "fn increment():\n    counter += 1\n",
         )
 
     def test_render_shows_renames(self) -> None:

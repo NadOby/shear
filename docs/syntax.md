@@ -73,6 +73,7 @@ both local and global is a `SourceError`. Uses:
 
     counter                 read of a global cell
     counter = e             write of a global cell (a statement)
+    counter += e            the same with counter + e, and -= with counter - e
     f(a, b)                 call of a global function
     g(a, b)                 apply, when g is a parameter or let name
     ref(f)                  a reference to global function f
@@ -82,7 +83,7 @@ Assigning to a parameter or let name, reading a function as a value
 without `ref`, and calling a cell are `SourceError`s. These names are
 reserved and cannot be declared bare: `fn cell let if elif else true false none
 quote unquote literal function activate trial label raw ref code linksof
-apply len item slice concat closure captures catch raise`. In backquotes
+apply len item slice concat closure captures catch raise and or not`. In backquotes
 (`` `catch` ``) they are ordinary names, which a declaration, parameter,
 `let`, closure parameter or closure capture may use where it does not clash
 with a global.
@@ -94,11 +95,14 @@ with a global.
     1  -1  true  false  none  "text"   literals (strings as JSON strings)
     (a, b)  (a,)  ()                   tuple of values
     a + b  a - b  a * b                add, sub, mul
-    a < b  a == b                      lt, eq (no other comparisons)
+    a < b  a == b                      lt, eq
+    a <= b  a > b  a >= b  a != b      spellings of the two above (below)
+    a and b  a or b  not a             spellings of an if (below)
     x if c else y                      inline if
     t[i]  a ++ b                       item, concat
-    len(t) slice(t, a, b)
-    item(t, i) concat(a, b)            older spellings of t[i] and a ++ b
+    t[a:b]  t[:b]  t[a:]               slice
+    len(t)
+    item(t, i) concat(a, b) slice(t, a, b)    older spellings
     apply(f, args)                     applyv: call f with a tuple of args
     function(params, body)             a function value from computed parts
     fn(x, y): EXPR                     a function value with a literal body
@@ -112,12 +116,37 @@ with a global.
     raise(KIND, DETAIL)                fail with a program error
     raw(DATA)                          an input-form expression, verbatim
 
-Precedence, lowest first: inline if; `fn` and `closure`; `<` and `==`
-(not chained); `+`, `-` and `++`; `*`; `t[i]`; calls and atoms. Parentheses
+Precedence, lowest first: inline if; `fn` and `closure`; `or`; `and`; `not`;
+comparisons (not chained); `+`, `-` and `++`; `*`; `t[i]`; calls and atoms. Parentheses
 group.
 
 `t[i]` may follow any atom, so `f(x)[0][1]` reads an item of an item. It
 cannot be assigned: values are immutable.
+
+**Shorter spellings.** These add no operations. Each stands for the form on
+the right, and `render` prints the shorter one.
+
+    a and b      b if a else false
+    a or b       true if a else b
+    not a        false if a else true
+    a != b       false if a == b else true
+    a <= b       a < b + 1
+    a >= b       false if a < b else true
+    a > b        false if a < b + 1 else true
+    t[:b]        slice(t, 0, b)
+    t[a:]        slice(t, a, len(t))
+    c += e       c = c + e
+    c -= e       c = c - e
+
+- `a` always runs before `b`. `and` and `or` skip `b` when `a` decides.
+  They group to the right.
+- `<=` and `>` rely on comparisons being of integers. A `b` of another kind is
+  reported by `add`, not `lt`. `b + 1` is computed.
+- `t[a:]` reads `t` twice, so `t` must be a parameter or `let` name.
+- `c = c + a + b` is not `c += a + b`, which adds `a + b` first.
+- An `if` prints as `and` or `or` only when its last operand may be a truth
+  value. For a block that must show: a comparison, `true`, `false` or another
+  connective. A block that calls a function there stays a block.
 
 **Catch and raise.** `catch(EXPR)` is the source form of
 
@@ -258,7 +287,7 @@ Rendering never fails: anything the syntax cannot express, such as an
 is printed as `raw(...)`. Rendering chooses one form where several parse to
 the same behaviour: a block `if` for a statement and the last statement of a
 block, the inline form elsewhere; `elif` for an `if` alone in an `else`;
-`t[i]` and `a ++ b` for `item` and `concat`; `quote(...)` for a literal whose value is
+the shorter spellings of section 3; `quote(...)` for a literal whose value is
 well-formed code; and the general `apply(value, tuple)` form where a
 variadic `apply` cannot be printed as a local call.
 

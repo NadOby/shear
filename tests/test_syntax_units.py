@@ -51,6 +51,12 @@ def links_of(state, name):
     return {role: target.value for role, target in relation.roles.items()}
 
 
+def plain_tuple(value):
+    """The items of a tuple result."""
+
+    return tuple(value[2]) if value[:2] == ("__type__", "tuple") else value
+
+
 def text_of(source):
     return render_program(load(parse(source)))
 
@@ -298,7 +304,78 @@ class ShorthandTests(unittest.TestCase):
         ("quote(a[0] ++ unquote(x[1]))", "quote(concat(item(a, 0), unquote(item(x, 1))))"),
         ("closure(a) captures(x): x[a] ++ a", "closure(a) captures(x): concat(item(x, a), a)"),
         ("(fn(a): a[0])[1]", "item(fn(a): item(a, 0), 1)"),
+        ("x[y:3]", "slice(x, y, 3)"),
+        ("x[:y + 1]", "slice(x, 0, y + 1)"),
+        ("x[1:]", "slice(x, 1, len(x))"),
+        ("x[0:]", "slice(x, 0, len(x))"),
+        ("x[y:len(y)]", "slice(x, y, len(y))"),
+        ("(x ++ y)[1:2][0]", "item(slice(concat(x, y), 1, 2), 0)"),
+        ("(x ++ y)[1:len(x ++ y)]", "slice(concat(x, y), 1, len(concat(x, y)))"),
+        ("x[false:y]", "slice(x, false, y)"),
+        ("not x", "false if x else true"),
+        ("not not x", "false if (false if x else true) else true"),
+        ("not (x and y)", "false if (y if x else false) else true"),
+        ("x != y", "false if x == y else true"),
+        ("x <= y", "x < y + 1"),
+        ("x >= y", "false if x < y else true"),
+        ("x > y", "false if x < y + 1 else true"),
+        ("x <= y + 1", "x < y + 1 + 1"),
+        ("x < y + true", "x < y + true"),
+        ("x + 1 > y - 2", "false if x + 1 < y - 2 + 1 else true"),
+        ("(x != y) == (x and y)", "(false if x == y else true) == (y if x else false)"),
+        ("x == 1 and y == 2 and x < y", "((x < y if y == 2 else false) if x == 1 else false)"),
+        ("(x == 1 and y == 2) and x < y", "x < y if (y == 2 if x == 1 else false) else false"),
+        ("x or y == 1 and not y", "true if x else ((false if y else true) if y == 1 else false)"),
+        ("(x or y) and x == y", "x == y if (true if x else y) else false"),
+        ("(x or y,)", "(true if x else y,)"),
+        ("(1 if x and y else x or y,)", "(1 if (y if x else false) else (true if x else y),)"),
+        ("(1 if x else false,)", "(1 if x else false,)"),
+        ("quote(a and unquote(x))", "quote(unquote(x) if a else false)"),
     )
+
+    def test_assignments_that_start_from_their_own_cell(self) -> None:
+        extra = "cell c: int = 0\ncell d: int = 0\n\n"
+
+        for new, old in (
+            ("c += x", "c = c + x"),
+            ("c -= x + 1", "c = c - (x + 1)"),
+            ("c = c + x + 1", "c = c + x + 1"),
+            ("c = d + x", "c = d + x"),
+            ("c = x + c", "c = x + c"),
+            ("let y = c += 1\n    y", "let y = c = c + 1\n    y"),
+        ):
+            with self.subTest(new=new):
+                self.assertEqual(body(new, "x", extra), body(old, "x", extra))
+                self.assertEqual(text_of(f"{extra}fn f(x):\n    {old}\n"), f"{extra}fn f(x):\n    {new}\n")
+
+    def test_only_a_visible_truth_value_makes_a_block_a_connective(self) -> None:
+        for source in (
+            "    if x:\n        g(x)\n    else:\n        false\n",
+            "    if x:\n        true\n    else:\n        g(x)\n",
+            "    if x:\n        1\n    else:\n        false\n",
+            "    if x:\n        true\n    else:\n        let y = x\n        y == 1\n",
+            "    if x:\n        1\n    elif g(x):\n        2\n    else:\n        not x\n",
+            "    g(x) and x == 1\n",
+        ):
+            source = f"fn f(x):\n{source}\nfn g(x):\n    x\n"
+            with self.subTest(source=source):
+                self.assertEqual(text_of(source), source)
+
+    def test_a_connective_ends_an_elif_chain(self) -> None:
+        self.assertEqual(
+            text_of("fn f(x):\n    if x:\n        1\n    elif x == 2:\n        false\n    else:\n        true\n"),
+            "fn f(x):\n    if x:\n        1\n    else:\n        x != 2\n")
+
+    def test_comparisons_of_integers(self) -> None:
+        source = "fn f(x, y):\n    (x <= y, x > y, x >= y, x != y, x <= y and y <= x, not x < y or x == y)\n"
+        runtime = Runtime(load(parse(source)))
+        values = (-1, 0, 1, 2, 2**70)
+
+        for x in values:
+            for y in values:
+                self.assertEqual(
+                    plain_tuple(run(runtime, EntityID("f"), x, y)),
+                    (x <= y, x > y, x >= y, x != y, x == y, x >= y))
 
     def test_new_and_old_spelling_give_one_program(self) -> None:
         for new, old in self.CASES:
@@ -372,33 +449,82 @@ class ShorthandTests(unittest.TestCase):
             ("fn f(x):\n    x[0, 1]\n", 2),
             ("fn f(x):\n    x[0] = 1\n", 2),
             ("fn f(x):\n    ++ x\n", 2),
+            ("fn f(x):\n    len(x)[1:]\n", 2),
+            ("fn f(x):\n    x[1:2:3]\n", 2),
+            ("fn f(x):\n    x += 1\n", 2),
+            ("fn f(x):\n    x and\n", 2),
+            ("fn f(x):\n    x and or x\n", 2),
+            ("fn f(x):\n    x == not x\n", 2),
+            ("fn f(x):\n    1 < x <= 3\n", 2),
+            ("fn f(x):\n    1 != x > 3\n", 2),
+            ("fn and(x):\n    x\n", 1),
         ):
             with self.subTest(text=text):
                 self.assertEqual(error(text).line, line)
 
     def test_generated_programs_survive_text(self) -> None:
-        rng = random.Random(284)
+        rng = random.Random(287)
+        true, false = ("lit", True), ("lit", False)
+        leaves = (X, Y, ONE, ("lit", 0), ("lit", -1), ("lit", "a"), true, false, ("read", "c"), ("call", "g"))
+        forms = (
+            lambda a, b: ("if", a, b, false),
+            lambda a, b: ("if", a, true, b),
+            lambda a, b: ("if", a, false, true),
+            lambda a, b: ("lt", a, ("add", b, ONE)),
+            lambda a, b: ("slice", a, ("lit", 0), b),
+            lambda a, b: ("slice", X, a, ("len", X)),
+            lambda a, b: ("slice", a, b, ("len", a)),
+        )
 
         def expression(depth):
             if depth == 0 or rng.random() < .15:
-                return rng.choice((X, Y, ONE, ("lit", -1), ("lit", "a")))
+                return rng.choice(leaves)
 
-            op = rng.choice(("item", "item", "concat", "concat", "add", "sub", "mul", "eq", "lt", "if", "len", "tuple"))
-            count = {"if": 3, "len": 1, "tuple": rng.randrange(4)}.get(op, 2)
+            if rng.random() < .4:
+                return rng.choice(forms)(expression(depth - 1), expression(depth - 1))
+
+            op = rng.choice(("item", "concat", "add", "sub", "mul", "eq", "lt", "if", "len", "tuple", "slice"))
+            count = {"if": 3, "slice": 3, "len": 1, "tuple": rng.randrange(4)}.get(op, 2)
             return (op, *(expression(depth - 1) for _ in range(count)))
 
         def statement(depth):
-            if depth == 0 or rng.random() < .3:
+            pick = rng.random()
+
+            if depth == 0 or pick < .3:
                 return expression(3)
+
+            if pick < .4:
+                return "write", "c", rng.choice((expression(2), ("add", ("read", "c"), expression(2)),
+                                                 ("sub", ("read", "c"), expression(2))))
+
+            if pick < .5:  # reads as its only item
+                return "seq", statement(depth - 1)
 
             return "if", expression(2), statement(depth - 1), statement(depth - 1)
 
-        for number in range(100):
+        def opened(node):
+            """``node`` with every sequence of one item replaced by the item."""
+
+            if not isinstance(node, tuple) or node[0] == "lit":
+                return node
+
+            return opened(node[1]) if node[0] == "seq" else (node[0], *map(opened, node[1:]))
+
+        f = EntityID("f")
+
+        for number in range(150):
             tree = statement(4)
-            text = render(load(program({EntityID("f"): Function(("x", "y"), tree)})), EntityID("f"))
+            text = render_program(load(program({
+                EntityID("c"): CellDeclaration(IsKind("int"), 0),
+                EntityID("g"): Function((), ONE),
+                f: Function(("x", "y"), tree),
+                EntityID("f.links"): links(f, c=EntityID("c"), g=EntityID("g")),
+            })))
 
             with self.subTest(number=number, text=text):
-                self.assertEqual(function(text).body, tree)
+                # Repr tells 1 from true.
+                self.assertEqual(repr(function(text).body), repr(opened(tree)))
+                self.assertEqual(text_of(text), text)
 
 
 class QuoteTests(unittest.TestCase):
@@ -841,7 +967,7 @@ class RenderTests(unittest.TestCase):
             "        a + b\n"
             "\n"
             "fn install(k):\n"
-            "    counter = counter + 1\n"
+            "    counter += 1\n"
             "    activate(fib = fn(n): n * literal(k), install.step = quote(unquote(k)))\n"
             "    label(step, trial(fib(1), fib = fn(n): n))\n"
             "    (apply(ref(fib), (1,)), code(fib), linksof(fib), len(names), quote(z(1)))\n"

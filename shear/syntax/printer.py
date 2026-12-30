@@ -17,7 +17,7 @@ from ..lang import (
 )
 from ..state import State
 from .lexer import RESERVED
-from .forms import _TYPE_KINDS, _map_links, _tup
+from .forms import _FALSE, _ONE, _TRUE, _TYPE_KINDS, _ZERO, _map_links, _tup
 
 
 _IDENTIFIER = re.compile(r"[^\W\d]\w*")
@@ -113,7 +113,81 @@ _INFIX = {
 }
 
 
-_PLAIN = {"inspect", "record", "len", "slice", "raise"}
+_PLAIN = {"inspect", "record", "len", "raise"}
+
+
+_ASSIGNING = {"add": "+=", "sub": "-="}
+
+
+# Precedence between an inline if (0) and a comparison (1).
+_OR, _AND, _NOT = 0.25, 0.5, 0.75
+
+
+# Operations that may give a boolean, although their form does not show it.
+_MAYBE_BOOLEAN = {"arg", "read", "call", "apply", "applyv", "item", "unquote"}
+
+
+def _is(node: Any, literal: tuple) -> bool:
+    """Whether ``node`` is exactly ``literal``; ``1`` and ``true`` differ."""
+
+    return _tup(node) and node == literal and type(node[1]) is type(literal[1])
+
+
+def _successor(node: Any) -> bool:
+    """Whether ``node`` adds 1, as the right side of ``<=`` does."""
+
+    return _tup(node) and len(node) == 3 and node[0] == "add" and _is(node[2], _ONE)
+
+
+def _connective(node: Any, statement: bool) -> tuple | None:
+    """``("not", a)``, ``("and", a, b)`` or ``("or", a, b)`` for such an ``if``.
+
+    An ``if`` counts only when its last operand is a truth value. For a
+    statement that must show in its form, so that a block that calls a
+    function in one branch stays a block.
+    """
+
+    if not _tup(node) or len(node) != 4 or node[0] != "if":
+        return None
+
+    _, condition, then, other = node
+
+    if statement:
+        then, other = _single(then), _single(other)
+
+    if _is(then, _FALSE) and _is(other, _TRUE):
+        return "not", condition
+
+    if _is(other, _FALSE) and _truth(then, statement):
+        return "and", condition, then
+
+    if _is(then, _TRUE) and _truth(other, statement):
+        return "or", condition, other
+
+    return None
+
+
+def _truth(node: Any, statement: bool) -> bool:
+    if not _tup(node) or not node or not isinstance(node[0], str):
+        return False
+
+    if node[0] in ("eq", "lt"):
+        return len(node) == 3
+
+    return (
+        _connective(node, statement) is not None
+        or not statement and node[0] in _MAYBE_BOOLEAN
+    )
+
+
+def _expression(node: Any) -> Any:
+    """A statement ``if`` that is a connective, with one-item blocks opened."""
+
+    if _connective(node, True) is None:
+        return node
+
+    _, condition, then, other = node
+    return "if", condition, _expression(_single(then)), _expression(_single(other))
 
 
 def _single(node: Any) -> Any:
@@ -213,6 +287,9 @@ class _Renderer:
                         ),
                     ]
 
+                if op == "if" and _connective(node, True) is not None:
+                    return [pad + self.expr(_expression(node), locs)[0]]
+
                 if op == "if" and len(rest) == 3:
                     lines = []
                     word = "if"
@@ -226,6 +303,9 @@ class _Renderer:
                         ]
                         word, other = "elif", _single(other[3])
 
+                        if _connective(other, True) is not None:
+                            break
+
                     return [
                         *lines,
                         f"{pad}else:",
@@ -233,19 +313,7 @@ class _Renderer:
                     ]
 
                 if op == "write" and len(rest) == 2:
-                    target = self.link(rest[0], 0)
-
-                    if target in locs:
-                        raise _NoSyntax
-
-                    value = self.operand(
-                        rest[1],
-                        locs,
-                        0,
-                        False,
-                        0,
-                    )
-                    return [f"{pad}{_name(target)} = {value}"]
+                    return [pad + self.assignment(node, locs)]
 
             return [pad + self.expr(node, locs)[0]]
         except _NoSyntax:
@@ -260,17 +328,33 @@ class _Renderer:
 
         if _tup(node) and len(node) == 3 and node[0] == "write":
             try:
-                target = self.link(node[1], 0)
-
-                if target not in locs:
-                    return (
-                        f"{_name(target)} = "
-                        f"{self.operand(node[2], locs, 0, False, 0)}"
-                    )
+                return self.assignment(node, locs)
             except _NoSyntax:
                 pass
 
         return self.operand(node, locs, 0, False, 0)
+
+    def assignment(self, node: Any, locs: frozenset[str]) -> str:
+        """A cell write, with ``+=`` or ``-=`` when it starts from its own cell."""
+
+        target, value, symbol = self.link(node[1], 0), node[2], "="
+
+        if target in locs:
+            raise _NoSyntax
+
+        if (
+            _tup(value)
+            and len(value) == 3
+            and value[0] in ("add", "sub")
+            and _tup(value[1])
+            and len(value[1]) == 2
+            and value[1][0] == "read"
+            and isinstance(value[1][1], str)
+            and self.names.get(value[1][1]) == target
+        ):
+            symbol, value = _ASSIGNING[value[0]], value[2]
+
+        return f"{_name(target)} {symbol} {self.operand(value, locs, 0, False, 0)}"
 
     # -- expressions -------------------------------------------------------
 
@@ -366,6 +450,9 @@ class _Renderer:
 
             return _name(name), 4
 
+        if op == "lt" and _successor(rest[1]):
+            return f"{operand(rest[0], 2)} <= {operand(rest[1][1], 2)}", 1
+
         if op in _INFIX:
             symbol, prec, left, right = _INFIX[op]
             return (
@@ -375,10 +462,30 @@ class _Renderer:
                 prec,
             )
 
+        form = _connective(node, False)
+
+        if form is not None:
+            word, left, *right = form
+
+            if word == "and":
+                return f"{operand(left, _NOT)} and {operand(right[0], _AND)}", _AND
+
+            if word == "or":
+                return f"{operand(left, _AND)} or {operand(right[0], _OR)}", _OR
+
+            if _tup(left) and len(left) == 3 and left[0] == "eq":
+                return f"{operand(left[1], 2)} != {operand(left[2], 2)}", 1
+
+            if _tup(left) and len(left) == 3 and left[0] == "lt":
+                symbol, end = (">", left[2][1]) if _successor(left[2]) else (">=", left[2])
+                return f"{operand(left[1], 2)} {symbol} {operand(end, 2)}", 1
+
+            return f"not {operand(left, _NOT)}", _NOT
+
         if op == "if":
             return (
-                f"{operand(rest[1], 1)} "
-                f"if {operand(rest[0], 1)} "
+                f"{operand(rest[1], _OR)} "
+                f"if {operand(rest[0], _OR)} "
                 f"else {operand(rest[2])}",
                 0,
             )
@@ -454,6 +561,12 @@ class _Renderer:
 
         if op == "item":
             return f"{operand(rest[0], 4)}[{operand(rest[1])}]", 4
+
+        if op == "slice":
+            whole, start, end = rest
+            to_end = _tup(whole) and whole[0] == "arg" and end == ("len", whole)
+            first = "" if _is(start, _ZERO) and not to_end else operand(start)
+            return f"{operand(whole, 4)}[{first}:{'' if to_end else operand(end)}]", 4
 
         if op in _PLAIN:
             return (
