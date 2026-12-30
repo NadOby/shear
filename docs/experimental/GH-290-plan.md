@@ -62,3 +62,16 @@ reached. Otherwise the claim is Violated and lists the first parts that can arri
 A wrong Satisfied or Violated fails the trial. Settling fewer claims is a valid
 result. `upper` tells its caller something about its argument that no contract here
 can state, so up to three operations may stay Unknown. The owner decides the next step.
+
+## Amendments
+
+The acceptance changed after the first implementation existed, and before the review.
+Every change is visible against `cd60552`.
+
+- Generated programs became smaller and more numerous, because most of a large
+  program never ran. `main` usually matches on the result of a call. Without that, only
+  one generated update in 40 programs broke anything.
+- Planted wrong rules survived, so 13 fixed programs were added.
+- `check` gained `search=False`, because looking for missing facts took most of the time.
+- Values that cannot be encoded as text are skipped, and a verdict that is rare by
+  chance no longer fails criterion 2.

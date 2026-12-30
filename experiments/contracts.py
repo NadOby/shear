@@ -8,25 +8,34 @@ ordinary SHEAR functions over facts; the built-in operations are decided here.
 
 Claims have the roles "requires", "guarantees" and "operation", and "call" for a
 call that cannot bind: the callee takes another number of arguments, or an
-update removed it. A "call" claim is only made when it is violated.
+update removed it. A "call" claim is only made when it is violated. The role
+"covers" (GH-290) belongs to ``raise("no such shape", x)`` and is satisfied if
+that cannot be reached.
+
+The facts of a tuple can hold cases (GH-290): one for each shape it may have.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import cache, lru_cache
 from itertools import count, product
 
+from experiments import shapes
 from shear import (AllOf, AnyOf, ConstraintResult, EntityID, IntRange, IsKind, Length, Not, OneOf, Runtime, State,
                    Value)
 from shear.canonical import canonical_serialize, canonicalize
 from shear.constraints import KINDS, Constraint, External, Role, kind_of
-from shear.lang import Function, load, run
+from shear.lang import Function, links, load, run
 from shear.runtime import Frame
 
 SAT, VIO, UNK = ConstraintResult.SATISFIED, ConstraintResult.VIOLATED, ConstraintResult.UNKNOWN
 LEVELS = "kinds", "branches", "ranges"
-CHECKER_VERSION = "gh282-1"
+CHECKER_VERSION = "gh290-1"
 FEW = 8  # exact values kept in one fact
+CASES = 48  # cases kept in one fact
+PARTS = 16  # parts of a tuple described apart; the others share one fact
+DEPTH = 4  # nested tuples described inside a tuple that is built
+NO_SHAPE = "no such shape"
 OTHER = "other"  # any kind without a name in KINDS
 SIZED = frozenset({"str", "bytes", "tuple", "list", "map"})  # what Length measures
 INDEXABLE = SIZED | {"cell", "constraint", "relation"}  # what the machine's len and item accept
@@ -62,11 +71,22 @@ def tighter(pick, *bounds):
 
 @dataclass(frozen=True)
 class Part:
-    """The values of one kind: ``values`` are (key, value) pairs if exact."""
+    """The values of one kind: ``values`` are (key, value) pairs if exact.
+
+    For tuples ``cases`` holds a Case for each possible shape, and ``names`` the
+    bound names that every value is known to satisfy. Names alone are opened into
+    cases when the parts matter.
+    """
 
     values: tuple | None = None
     lo: int | None = None
     hi: int | None = None
+    cases: tuple | None = None
+    names: frozenset = frozenset()
+
+    @property
+    def structured(self):
+        return self.cases is not None or bool(self.names)
 
 
 @lru_cache(maxsize=1 << 14, typed=True)  # typed: True is not 1
@@ -107,6 +127,20 @@ class Fact:
             return self.parts[0][0], *values[0]
         return None
 
+
+@dataclass(frozen=True)
+class Case:
+    """Tuples of ``lo`` to ``hi`` parts: a fact for each of the first, one for all others."""
+
+    items: tuple
+    rest: Fact
+    lo: int = 0
+    hi: int | None = None
+
+    def at(self, position):
+        return self.items[position] if position < len(self.items) else self.rest
+
+
 def kind_name(value):
     kind = kind_of(value)
     return kind if kind in KINDS else OTHER
@@ -133,10 +167,11 @@ def fact(parts, under=(), over=()):
             elif kind in ("str", "tuple") and hi == 0:
                 part = exact_part((canonicalize("" if kind == "str" else ()),))
             else:
-                part = Part(None, lo, hi)
+                part = replace(part, lo=lo, hi=hi)
         made[kind] = part
     if sum(len(p.values or ()) for k, p in made.items() if k not in ("none", "bool")) > FEW:
-        made = {k: p if k in ("none", "bool") else Part(None, p.lo, p.hi) for k, p in made.items()}
+        made = {k: p if k in ("none", "bool") or p.values is None else tuples(cases_of(p)) if k == "tuple"
+                else Part(None, p.lo, p.hi) for k, p in made.items()}
     if "int" not in made:
         under, over = (), ()
     return Fact(tuple(sorted(made.items())), frozenset(under), frozenset(over))
@@ -160,6 +195,176 @@ INT = of_kinds("int")
 BOOL = of_kinds("bool")
 
 
+# -- cases of a tuple ----------------------------------------------------------
+
+def case(items, rest, lo=0, hi=None):
+    """A normal Case, or None if no tuple fits."""
+    items = tuple(Fact(item.parts) for item in items)  # relations to variables do not outlive a scope
+    for extra in items[PARTS:]:
+        rest = join(rest, extra)
+    items, rest = items[:PARTS], Fact(rest.parts)
+    for at, item in enumerate(items):
+        if not item.parts:
+            items, rest = items[:at], EMPTY
+            break
+    items = items[:hi]
+    if hi is not None and hi <= len(items):
+        rest = EMPTY
+    if not rest.parts:
+        hi = tighter(min, hi, len(items))
+    while items and rest.parts and items[-1] == rest:
+        items = items[:-1]
+    return None if hi is not None and lo > hi else Case(items, rest, lo, hi)
+
+
+def cases_of(part):
+    """The cases of a part that is not only named."""
+    if part.cases is not None:
+        return part.cases
+    if part.values is not None:
+        return tuple(case([exact(v) for v in value[2]], EMPTY, len(value[2]), len(value[2])) for _, value in part.values)
+    return (Case((), TOP, part.lo or 0, part.hi),)
+
+
+def tuples(cases, names=frozenset()):
+    """The part with these cases, or None. Too many cases become one."""
+    cases = tuple(dict.fromkeys(c for c in cases if c is not None))
+    if not cases:
+        return None
+    lo, hi = min(c.lo for c in cases), highest(*(c.hi for c in cases))
+    if len(cases) > CASES:
+        items = [combined(c.at(at) for c in cases) for at in range(max(len(c.items) for c in cases))]
+        cases = (case(items, combined(c.rest for c in cases), lo, hi),)
+    if any(not c.items and c.rest.parts == TOP.parts for c in cases):
+        cases = None  # one of them says nothing about the parts
+    return Part(None, lo, hi, cases, names)
+
+
+def combined(facts_):
+    result = EMPTY
+    for value in facts_:
+        result = join(result, value)
+    return result
+
+
+@lru_cache(maxsize=1 << 14)
+def opened(part):
+    """The part with the cases that its names promise, or None if there are none."""
+    if part is None or part.cases is not None or not part.names:
+        return part
+    result = Part(None, part.lo, part.hi)
+    for name in sorted(part.names, key=label):
+        result = meet_tuples(result, opened(allowed_by(name.definition).part("tuple")))
+        if result is None:
+            return None
+    return replace(result, names=result.names | part.names) if result.values is None else result
+
+
+def open_fact(value):
+    part = value.part("tuple")
+    if part is None or part.cases is not None or not part.names:
+        return value
+    return fact({**dict(value.parts), "tuple": opened(part)}, value.under, value.over)
+
+
+def join_tuples(a, b):
+    names = a.names & b.names
+    if a.names == b.names and a.cases is b.cases is a.values is b.values is None:
+        return Part(None, lowest(a.lo, b.lo), highest(a.hi, b.hi), None, names)
+    a, b = opened(a), opened(b)
+    if a is None or b is None:
+        return a or b
+    return tuples((*cases_of(a), *cases_of(b)), names)
+
+
+def meet_cases(a, b):
+    items = []
+    lo, hi = max(a.lo, b.lo), tighter(min, a.hi, b.hi)
+    for at in range(max(len(a.items), len(b.items))):
+        items.append(meet(a.at(at), b.at(at)))
+        if not items[-1].parts:
+            if at < lo:
+                return None
+            break
+    return case(items, meet(a.rest, b.rest), lo, hi)
+
+
+def meet_tuples(a, b):
+    """What two parts of the kind tuple share, or None.
+
+    Names stay closed here, because this also runs while a type that contains itself
+    is described. A walk opens what it reads.
+    """
+    if a.values is b.values is a.cases is b.cases is None:
+        return Part(None, tighter(max, a.lo, b.lo), tighter(min, a.hi, b.hi), None, a.names | b.names)
+    if b.values is not None:
+        a, b = b, a
+    if a.values is not None:
+        keys = None if b.values is None else {key for key, _ in b.values}
+        return exact_part([v for pair, mine in zip(a.values, cases_of(a)) for v in pair[1:]
+                           if (keys is None or pair[0] in keys) and any(meet_cases(mine, c) for c in cases_of(b))])
+    return tuples([meet_cases(x, y) for x in cases_of(a) for y in cases_of(b)], a.names | b.names)
+
+
+@lru_cache(maxsize=1 << 12)
+def part_at(value, position):
+    """What is known about ``value[position]``, if there is one."""
+    result = EMPTY
+    for kind, part in value.parts:
+        if kind == "tuple" and (part := opened(part)) is not None:
+            found = combined(c.at(position) for c in cases_of(part) if c.hi is None or c.hi > position)
+        elif kind == "str":
+            found = of_kinds("str", lo=1, hi=1)
+        else:
+            found = TOP if kind in INDEXABLE and kind != "tuple" else EMPTY
+        result = join(result, found)
+    return Fact(result.parts)
+
+
+def any_part(value):
+    """``value`` where position 0 can be any of its parts."""
+    part = opened(value.part("tuple"))
+    if part is None:
+        return value
+    cases = [case([], combined((*c.items, c.rest)), min(c.lo, 1), None) for c in cases_of(part)]
+    return fact({**dict(value.parts), "tuple": tuples(cases)})
+
+
+def joined(a, b):
+    """The case of a tuple of ``a`` followed by one of ``b``."""
+    lo, hi = a.lo + b.lo, None if a.hi is None or b.hi is None else a.hi + b.hi
+    if a.lo == a.hi and a.lo <= PARTS:
+        return case([*map(a.at, range(a.lo)), *b.items], b.rest, lo, hi)
+    known = [a.at(at) for at in range(min(a.lo, PARTS))]
+    return case(known, combined((*a.items[len(known):], a.rest, *b.items, b.rest)), lo, hi)
+
+
+def with_part(value, position, lesson):
+    """``value`` where its part at ``position`` exists and has learned ``lesson``."""
+    part = opened(value.part("tuple"))
+    if part is None or position >= PARTS:
+        return value
+    learned = []
+    for old in cases_of(part):
+        items = [old.at(at) for at in range(max(len(old.items), position + 1))]
+        items[position] = lesson(items[position])
+        if items[position].parts:
+            learned.append(case(items, old.rest, max(old.lo, position + 1), old.hi))
+    return fact({**dict(value.parts), "tuple": tuples(learned, part.names)}, value.under, value.over)
+
+
+def clipped(value, depth=DEPTH):
+    """``value`` without what is known below ``depth`` nested tuples."""
+    part = value.part("tuple")
+    if part is None or part.cases is None:
+        return value
+    cases = None if not depth else tuple(case([clipped(item, depth - 1) for item in c.items], clipped(c.rest, depth - 1),
+                                              c.lo, c.hi) for c in part.cases)
+    return fact({**dict(value.parts), "tuple": replace(part, cases=cases)})
+
+
+# -- operations on facts -------------------------------------------------------
+
 def relations(mine, yours, pick):
     """One bound per symbol, chosen by ``pick``."""
     best = {}
@@ -176,6 +381,8 @@ def join(a, b):
             parts[kind] = new
         elif old.values is not None and new.values is not None:
             parts[kind] = exact_part([v for _, v in (*old.values, *new.values)])
+        elif kind == "tuple":
+            parts[kind] = join_tuples(old, new)
         else:
             parts[kind] = Part(None, lowest(old.lo, new.lo), highest(old.hi, new.hi))
     ints = [f for f in (a, b) if "int" in f.kinds]
@@ -191,6 +398,9 @@ def meet(a, b):
     parts = {}
     for kind, mine in a.parts:
         if (yours := b.part(kind)) is None:
+            continue
+        if mine.structured or yours.structured:
+            parts[kind] = meet_tuples(mine, yours)
             continue
         lo, hi = tighter(max, mine.lo, yours.lo), tighter(min, mine.hi, yours.hi)
         if mine.values is None and yours.values is None:
@@ -233,23 +443,24 @@ def interned(constraint):
     return kept(("number", id(constraint)), lambda: KNOWN.setdefault(constraint, len(KNOWN)), constraint)
 
 
-def allowed_by(constraint, negated=False):
-    """An over-approximation of the values that satisfy (or violate) a constraint."""
+def allowed_by(constraint, negated=False, shallow=False):
+    """An over-approximation of the values that satisfy (or violate) a constraint.
+    ``shallow`` says nothing about parts, so it ends for a type that contains itself."""
     key = None if constraint is None else interned(constraint)
-    return kept(("allowed", key, negated), lambda: abstraction(constraint, negated))
+    return kept(("allowed", key, negated, shallow), lambda: abstraction(constraint, negated, shallow))
 
 
-def abstraction(constraint, negated):
+def abstraction(constraint, negated, shallow):
     if constraint is None:
         return TOP
     match constraint:
         case Not(part):
-            return allowed_by(part, not negated)
+            return allowed_by(part, not negated, shallow)
         case AllOf() | AnyOf():
             conjunction = isinstance(constraint, AllOf) != negated
             result = TOP if conjunction else EMPTY
             for part in constraint.parts:
-                result = (meet if conjunction else join)(result, allowed_by(part, negated))
+                result = (meet if conjunction else join)(result, allowed_by(part, negated, shallow))
             return result
         case IsKind(kind):
             return of_kinds(*(TOP.kinds - {kind})) if negated else of_kinds(kind)
@@ -274,20 +485,92 @@ def abstraction(constraint, negated):
             return fact(parts)
         case Role() if not negated:
             return of_kinds("map")
+        case shapes.Named(_, version) if version is not None:
+            known = allowed_by(constraint.definition, negated, True)
+            if negated or shallow or (part := known.part("tuple")) is None or part.values is not None:
+                return known
+            return fact({**dict(known.parts), "tuple": replace(part, names=frozenset({constraint}))})
+        case shapes.Part(at) if not negated:
+            if shallow or at >= PARTS:
+                return of_kinds("tuple", lo=at + 1)
+            items = [TOP] * at + [allowed_by(constraint.part)]
+            return fact({"tuple": tuples([case(items, TOP, at + 1)])})
+        case shapes.Rest(start) if not negated:
+            if shallow or start >= PARTS:
+                return of_kinds("tuple")
+            return fact({"tuple": tuples([case([TOP] * start, allowed_by(constraint.part))])})
     return TOP
 
 
 # -- checkers ------------------------------------------------------------------
 
-def encode(value):
-    """A Fact as SHEAR data: atoms (kind, key or none, low, high)."""
-    atoms = []
-    for kind, part in value.parts:
-        if part.values is None:
-            atoms.append((kind, None, part.lo, part.hi))
-        else:
-            atoms.extend((kind, key, measure(v), measure(v)) for key, v in part.values)
-    return tuple(atoms)
+def label(name):
+    return f"{name.name}@{name.version}"
+
+
+def encode(value, implied=lambda name: ()):
+    """A Fact as SHEAR data: atoms (kind, key or none, low, high, parts, rest, names).
+
+    ``parts`` and ``rest`` are encoded facts about a tuple, or none where nothing is known.
+    ``implied`` gives more names that a name implies.
+    """
+    def inner(item):
+        return None if item.parts == TOP.parts else atoms(item)
+
+    def atoms(value):
+        found = []
+        for kind, part in value.parts:
+            names = tuple(sorted({label(n) for name in part.names for n in (name, *implied(name))}))
+            if kind == "tuple" and (part.cases is not None or part.values is not None):
+                keys = [None] * len(part.cases) if part.cases is not None else [key for key, _ in part.values]
+                found += [(kind, key, c.lo, c.hi, tuple(map(inner, c.items)), inner(c.rest), names)
+                          for key, c in zip(keys, cases_of(part))]
+            elif part.values is None:
+                found.append((kind, None, part.lo, part.hi, (), None, names))
+            else:
+                found += [(kind, key, measure(v), measure(v), (), None, names) for key, v in part.values]
+        return tuple(found)
+    return atoms(open_fact(value))
+
+
+def mentioned(constraint):
+    """The bound names that a constraint can ask about."""
+    def search():
+        seen, todo = {}, [constraint]
+        while todo:
+            part = todo.pop()
+            if isinstance(part, shapes.Named) and part.version is not None and label(part) not in seen:
+                seen[label(part)] = part
+                todo.append(part.definition)
+            todo += shapes.inner(part)[0]
+        return tuple(seen.values())
+    return kept(("mentioned", interned(constraint)), search)
+
+
+def includes(old, new):
+    """Whether every value of the type ``old`` satisfies ``new``.
+
+    Starts by assuming it for all pairs of versions of one name below them, and drops
+    pairs until each follows from the others one part further down.
+    """
+    def search():
+        pairs = {(a, b) for a in mentioned(old) for b in mentioned(new) if a.name == b.name}
+        while True:
+            def implied(name):
+                return [b for a, b in pairs if a == name]  # noqa: B023
+            wrong = {(a, b) for a, b in pairs if a != b
+                     and checked(b.definition, encode(allowed_by(a), implied)) is not SAT}
+            if not wrong:
+                return (old, new) in pairs
+            pairs -= wrong
+    return kept(("includes", interned(old), interned(new)), search)
+
+
+def atoms_for(constraint, known):
+    """The fact ``known`` as atoms with the names that ``constraint`` asks about."""
+    wanted = mentioned(constraint)
+    return encode(known, lambda name: [new for new in wanted if new.name == name.name and new != name
+                                       and includes(name, new)])
 
 
 def facts(*values):
@@ -333,9 +616,10 @@ def decide_by(holds, fails):
     return "if", holds, YES, ("if", fails, NO, MAYBE)
 
 
-def atom_check(constraint, atom, names):
-    """An expression deciding ``constraint`` for the atom named ``atom``."""
-    kind, key, low, high = (("item", var(atom), lit(at)) for at in range(4))
+def atom_check(constraint, atom, names, calls):
+    """An expression deciding ``constraint`` for the atom named ``atom``. ``calls``
+    collects the constraints whose own checkers it calls, by link name."""
+    kind, key, low, high, items, rest, held = (("item", var(atom), lit(at)) for at in range(7))
 
     def is_kind(*kinds):
         return some(*(("eq", kind, lit(k)) for k in kinds))
@@ -352,9 +636,46 @@ def atom_check(constraint, atom, names):
 
     def bind(part):
         name = f"p{next(names)}"
-        return name, atom_check(part, atom, names)
+        return name, atom_check(part, atom, names, calls)
+
+    def ask(part, known):
+        """What the checker of ``part`` says about facts, which may be none."""
+        link = f"check{interned(part)}"
+        calls[link] = part
+        name = f"f{next(names)}"
+        return "let", name, known, ("if", ("eq", var(name), NONE), MAYBE, ("call", link, var(name)))
+
+    def exists(position):
+        return "lt", position, low
 
     match constraint:
+        case shapes.Named():
+            if constraint.version is None:
+                return MAYBE
+            return ("if", ("call", "holds", held, lit(0), lit(label(constraint))), YES,
+                    ask(constraint.definition, ("tuple", var(atom))))
+        case shapes.Part(at, part):
+            place, name = lit(at), f"p{next(names)}"
+            known = "if", ("lt", place, ("len", items)), ("item", items, place), rest
+            decided = ("let", name, ask(part, known), ("if", ("eq", var(name), YES), (
+                "if", exists(place), YES, MAYBE), var(name)))
+            return "if", is_kind("tuple"), ("if", every(present(high), absent(("lt", place, high))), NO, decided), NO
+        case shapes.Rest(start, part):
+            at, me, seen, said = (var(f"{letter}{next(names)}") for letter in "imsr")
+
+            def then(position, more):
+                """Weigh the answer about the part at ``position``, which may be absent."""
+                return ("if", ("eq", said, YES), more(seen), (
+                    "if", ("if", ("eq", said, NO), exists(position), FALSE), NO, more(MAYBE)))
+
+            def step(result):
+                return "applyv", me, ("tuple", me, ("add", at, lit(1)), result)
+            last = ("if", every(present(high), absent(("lt", at, high))), seen,
+                    ("let", said[1], ask(part, rest), then(at, lambda result: result)))
+            body = ("if", ("lt", at, ("len", items)),
+                    ("let", said[1], ask(part, ("item", items, at)), then(at, step)), last)
+            loop = "closure", (me[1], at[1], seen[1]), (atom,), body
+            return ("if", is_kind("tuple"), ("let", me[1], loop, ("applyv", me, ("tuple", me, lit(start), YES))), NO)
         case IsKind(wanted):
             return "if", is_kind(wanted), YES, NO
         case IntRange(minimum, maximum):
@@ -362,15 +683,15 @@ def atom_check(constraint, atom, names):
         case Length(minimum, maximum):
             return "if", is_kind(*sorted(SIZED)), within(minimum, maximum), NO
         case OneOf():
-            keys, shapes = [], []
+            keys, looks = [], []
             for value in constraint.values:
                 keys.append(("eq", key, lit(canonical_serialize(value))))
                 fits = [is_kind(kind_name(value))]
                 if (size := measure(value)) is not None:
                     fits += [absent(every(present(low), ("lt", lit(size), low))),
                              absent(every(present(high), ("lt", high, lit(size))))]
-                shapes.append(every(*fits))
-            return "if", present(key), ("if", some(*keys), YES, NO), ("if", some(*shapes), MAYBE, NO)
+                looks.append(every(*fits))
+            return "if", present(key), ("if", some(*keys), YES, NO), ("if", some(*looks), MAYBE, NO)
         case Not():
             name, body = bind(constraint.part)
             return ("let", name, body, ("if", ("eq", var(name), YES), NO,
@@ -391,13 +712,14 @@ def atom_check(constraint, atom, names):
 
 
 @cache
-def checker(constraint: Constraint) -> Function:
-    """The declaration as a SHEAR function of one argument, the atoms of a fact.
+def generated(constraint: Constraint) -> tuple:
+    """The declaration as a SHEAR function of one argument, the atoms of a fact, and
+    the constraints whose checkers it calls.
 
     Each atom is decided alone, so atoms that agree decide the whole fact.
     """
-    empty, seen, at, atoms = lit(""), var("seen"), var("at"), var("facts")
-    check = "closure", ("a",), (), atom_check(constraint, "a", count())
+    empty, seen, at, atoms, calls = lit(""), var("seen"), var("at"), var("facts"), {}
+    check = "closure", ("a",), (), atom_check(constraint, "a", count(), calls)
     here = "applyv", var("check"), ("tuple", ("item", atoms, at))
     joined = "let", "c", here, ("if", ("eq", seen, empty), var("c"), ("if", ("eq", seen, var("c")), seen, MAYBE))
     step = "applyv", var("self"), ("tuple", var("self"), ("add", at, lit(1)), joined)
@@ -405,13 +727,42 @@ def checker(constraint: Constraint) -> Function:
     body = ("let", "check", check, ("let", "loop", loop, (
         "let", "all", ("applyv", var("loop"), ("tuple", var("loop"), lit(0), empty)),
         ("if", ("eq", var("all"), empty), YES, var("all")))))
-    return Function(("facts",), body)
+    return Function(("facts",), body), calls
 
 
-@cache
+def checker(constraint):
+    return generated(constraint)[0]
+
+
+HOLDS = Function(("names", "at", "name"), (
+    "if", ("lt", var("at"), ("len", var("names"))),
+    ("if", ("eq", ("item", var("names"), var("at")), var("name")), TRUE,
+     ("call", "holds", var("names"), ("add", var("at"), lit(1)), var("name"))), FALSE))
+
+
+LOADED = {}  # number of a constraint -> (runtime, entity)
+
+
 def loaded(constraint):
-    entity = EntityID("checker")
-    return Runtime(load(State.create({entity: Value.create(entity, checker(constraint))}))), entity
+    """A runtime with the checker of ``constraint`` and every checker it needs."""
+    def entity(part):
+        return EntityID(f"check{interned(part)}")
+    if interned(constraint) in LOADED:
+        return LOADED[interned(constraint)]
+    holds = EntityID("holds")
+    entities, todo = {holds: HOLDS, EntityID("holds.links"): links(holds, holds=holds)}, [constraint]
+    found = []
+    while todo:
+        if (me := entity(part := todo.pop())) in entities:
+            continue
+        entities[me], calls = generated(part)
+        found.append(part)
+        entities[EntityID(f"{me.value}.links")] = links(
+            me, holds=holds, **{link: entity(called) for link, called in calls.items()})
+        todo += calls.values()
+    runtime = Runtime(load(State.create({name: Value.create(name, made) for name, made in entities.items()})))
+    LOADED.update((interned(part), (runtime, entity(part))) for part in found)
+    return runtime, entity(constraint)
 
 
 def checked(constraint, atoms):
@@ -446,7 +797,9 @@ class Solved:
 
 def covers(wide, narrow):
     def holds(a, b):
-        kind, key, low, high = b
+        kind, key, low, high = b[:4]
+        if a[4:] not in (b[4:], ((), None, ())):
+            return False
         return a[0] == kind and (a[1] == key if a[1] is not None else (
             (a[2] is None or low is not None and low >= a[2]) and (a[3] is None or high is not None and high <= a[3])))
     return all(any(holds(a, b) for a in wide) for b in narrow)
@@ -464,6 +817,13 @@ class Contract:
 class Program:
     functions: dict
     contracts: dict
+    types: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        bind = shapes.binder(self.types)
+        object.__setattr__(self, "contracts", {
+            name: Contract({p: bind(c) for p, c in contract.requires.items()}, bind(contract.guarantees))
+            for name, contract in self.contracts.items()})
 
 
 DEFAULT = Contract({}, None)
@@ -522,6 +882,7 @@ class Walk:
         self.name, self.level, self.callee = name, LEVELS.index(level), callee
         self.budget, self.solved = budget, solved
         self.found, self.origin, self.tails = [], {}, []
+        self.part_of = {}  # symbol -> (symbol, position) of the tuple it was read from
 
     def shape(self, value):
         return value if self.level == 2 else coarse(value)
@@ -530,7 +891,7 @@ class Walk:
 
     def clause(self, constraint, known):
         """(result, budget ran out)."""
-        atoms = encode(known)
+        atoms = atoms_for(constraint, known)
         if self.solved is not None and (stored := self.solved.lookup(constraint, atoms)) is not None:
             return stored, False
         if self.budget is not None and size(constraint) * max(len(atoms), 1) > self.budget:
@@ -543,7 +904,7 @@ class Walk:
     def failing(self, constraint, known):
         if isinstance(constraint, AllOf):
             for part in constraint.parts:
-                if checked(part, encode(known)) is VIO:
+                if checked(part, atoms_for(part, known)) is VIO:
                     return self.failing(part, known)
         return constraint
 
@@ -577,6 +938,11 @@ class Walk:
 
     def lookup(self, symbol, store):
         value = store[symbol]
+        if symbol in self.part_of and self.part_of[symbol][0] in store:
+            container, at = self.part_of[symbol]
+            value = meet(value, part_at(self.lookup(container, store), at))
+        if self.level == 2:
+            value = open_fact(value)
         part = value.part("int")
         if part is None or not (value.under or value.over):
             return value
@@ -601,7 +967,7 @@ class Walk:
             found = EMPTY
         if tail and node[0] not in ("if", "let"):
             self.tails.append((path, found, self.origin.get(symbol, path), store is not None))
-        return self.shape(found), symbol
+        return self.shape(open_fact(found) if self.level == 2 else found), symbol
 
     def evaluate(self, node, path, scope, store, tail):
         op, reached = node[0], store is not None
@@ -617,6 +983,8 @@ class Walk:
             if symbol is None or reached and symbol not in store:  # none, or bound further in
                 symbol = "let", path
                 self.origin[symbol] = (*path, 2)
+                if self.level == 2 and (read := self.referent(node[2], scope)) and read[0] == "part":
+                    self.part_of[symbol] = read[1]
                 store = {**store, symbol: bound} if reached else None
             return self.value(node[3], (*path, 3), {**scope, node[1]: symbol}, store, tail)
         if op == "if":
@@ -636,7 +1004,12 @@ class Walk:
         values = [v for v, _ in operands]
         paths = [(*path, at) for at in range(1, len(node))]
         if op == "tuple":
-            return of_kinds("tuple", lo=len(values), hi=len(values)), None
+            made = case([clipped(v) for v in values], EMPTY, len(values), len(values)) if all(v.parts for v in values) else None
+            return fact({"tuple": tuples([made])}), None
+        if op == "raise":
+            if node[1] == lit(NO_SHAPE):
+                self.covers(path, paths[1], values[1], reached and all(v.parts for v in values))
+            return EMPTY, None
         if op == "eq":
             return self.equal(*values), None
         if op in ("lt", "add", "sub", "mul"):
@@ -649,8 +1022,7 @@ class Walk:
             a, b = (v.part("tuple") for v in values)
             if a is None or b is None:
                 return EMPTY, None
-            high = None if a.hi is None or b.hi is None else a.hi + b.hi
-            return of_kinds("tuple", lo=a.lo + b.lo, hi=high), None
+            return clipped(fact({"tuple": tuples([joined(x, y) for x in cases_of(a) for y in cases_of(b)])})), None
         if op == "len":
             [(value, symbol)] = operands
             kinds = value.kinds
@@ -666,8 +1038,27 @@ class Walk:
             result = self.item(container, symbol, index)
             culprit = paths[0] if not container.kinds <= {"str", "tuple"} else paths[1]
             self.operation(path, op, result, culprit, values, reached)
-            return TOP, None
+            return self.read(container, index), None
         return TOP, None
+
+    def read(self, container, index):
+        """What an item can be."""
+        number = index.part("int")
+        if self.level < 2 or index.kinds != {"int"} or number.lo is None or number.hi is None or (
+                number.hi - number.lo >= FEW):
+            return TOP if self.level < 2 or not index.kinds <= {"int"} else part_at(any_part(container), 0)
+        return combined(part_at(container, at) for at in range(max(number.lo, 0), number.hi + 1))
+
+    def covers(self, path, culprit, value, reached):
+        """The claim that no value arrives where the shapes of ``value`` were used up."""
+        tags, part = None, value.part("tuple")
+        if self.level == 2 and value.kinds == {"tuple"}:
+            firsts = [c.at(0).parts if c.lo else () for c in cases_of(part)]
+            if all(len(first) == 1 and first[0][1].values is not None for first in firsts):
+                tags = tuple(v for _, v in sorted({pair for first in firsts for pair in first[0][1].values}))
+        result = SAT if not reached else VIO if self.level == 2 else UNK
+        claim = Claim(self.name, path, "covers", self.name, None, None, result, part=tags if result is VIO else None)
+        self.found.append(Found(claim, culprit, reached))
 
     def typed(self, values, kind):
         """Whether an operation needing ``kind`` operands can raise, and the operand to blame."""
@@ -763,15 +1154,19 @@ class Walk:
     def peek(self, node, path, scope, store):
         """The fact of an expression at ``path``, which names the symbols bound inside it."""
         quiet = Walk(self.name, LEVELS[self.level], self.callee, None, None)
+        quiet.part_of = self.part_of
         return quiet.value(node, path, scope, store)[0]
 
     @staticmethod
     def referent(node, scope):
-        """What a condition can teach about: a variable, or the length of one."""
+        """What a condition can teach about: a variable, the length of one or a part of one."""
         if node[0] == "arg" and node[1] in scope:
             return "var", scope[node[1]]
         if node[0] == "len" and node[1][0] == "arg" and node[1][1] in scope:
             return "len", scope[node[1][1]]
+        if node[0] == "item" and node[1][0] == "arg" and node[1][1] in scope and node[2][0] == "lit" and (
+                type(node[2][1]) is int and node[2][1] >= 0):
+            return "part", (scope[node[1][1]], node[2][1])
         return None
 
     def learn(self, node, truth, scope, store, path):
@@ -811,12 +1206,19 @@ class Walk:
 
     def narrow(self, store, form, symbol, lesson):
         """Apply ``lesson`` to a referent; False if nothing is left of it."""
+        if form == "part":
+            container, at = symbol
+            if self.level < 2 or container not in store:
+                return True
+            return self.narrow(store, "var", container, lambda old: with_part(old, at, lesson))
         if form == "var":
             old = self.lookup(symbol, store)
             new = self.shape(lesson(old))
             store[symbol] = new
             if not new.parts:
                 return not old.parts
+            if symbol in self.part_of and not self.narrow(store, "part", self.part_of[symbol], lesson):
+                return False
             if new.kinds != {"int"}:
                 return True
             part = new.part("int")
@@ -859,7 +1261,7 @@ class Walk:
                     parts[kind] = Part(None, part.lo + 1 if part.lo == value else part.lo,
                                        part.hi - 1 if part.hi == value else part.hi)
                 elif kind in ("str", "tuple") and measure(value) == 0 and part.lo == 0:
-                    parts[kind] = Part(None, 1, part.hi)
+                    parts[kind] = meet(fact({kind: part}), of_kinds(kind, lo=1)).part(kind)
         if other.kinds == {"int"}:
             for symbol, k in other.under & other.over:
                 if (symbol, k) in under:
@@ -879,7 +1281,7 @@ class Walk:
         if guarantee is not None:
             # Blame the first returned expression that does not meet the clause by itself.
             culprit = next((origin for _, value, origin, live in self.tails
-                            if live and checked(guarantee, encode(self.shape(value))) is not SAT), ())
+                            if live and checked(guarantee, atoms_for(guarantee, self.shape(value))) is not SAT), ())
             self.judge((), "guarantees", self.name, None, guarantee, result, culprit,
                        store is not None and bool(result.parts))
         return self.found
@@ -1037,15 +1439,22 @@ def explain_unknowns(program, name, items, level):
             if item.claim.verdict is UNK and item.claim.missing is None else item.claim for item in items]
 
 
-def check(program, level="ranges", only=None, solved=None, budget=None, gone=frozenset()):
-    """``gone`` is for ``review``: names whose function an update removed."""
+def blamed(item):
+    unsure = item.claim.verdict is UNK and item.claim.missing is None
+    return replace(item.claim, missing=("expression", item.culprit)) if unsure else item.claim
+
+
+def check(program, level="ranges", only=None, solved=None, budget=None, gone=frozenset(), search=True):
+    """``gone`` is for ``review``: names whose function an update removed. Without
+    ``search`` an Unknown claim only names an expression. Looking for a constraint that
+    would settle it takes most of the time."""
     callee = cache(lambda name: callee_of(program, name, gone))
     claims = []
     for name, (params, body) in program.functions.items():
         if only is None or name in only:
             contract = contract_of(program, name)
             items = decide(name, params, body, contract.requires, contract.guarantees, level, callee, budget, solved)
-            claims += explain_unknowns(program, name, items, level)
+            claims += explain_unknowns(program, name, items, level) if search else map(blamed, items)
     return tuple(claims)
 
 
@@ -1180,6 +1589,8 @@ def review(old, new, live=()):
         contract, parameter = contract_of(program, claim.contract), claim.parameter
         if claim.role == "guarantees":
             return contract.guarantees, None
+        if claim.role == "covers":
+            return None, None
         params = program.functions[claim.contract][0] if claim.contract in program.functions else ()
         return contract.requires.get(parameter), params.index(parameter) if parameter in params else None
 
@@ -1189,10 +1600,11 @@ def review(old, new, live=()):
     moved = {name for name in {*old.functions, *new.functions} if interface(old, name) != interface(new, name)}
     changed = frozenset(name for name, (_, body) in new.functions.items()
                         if rewritten(name) or name in moved or moved & set(data(body, "call")))
-    before = {key(c): c for c in check(old, only=changed)}
-    refused = [c for c in check(new, only=changed, gone=gone) if c.role != "operation" and c.verdict is not SAT and (
+    before = {key(c): c for c in check(old, only=changed, search=False)}
+    refused = [c for c in check(new, only=changed, gone=gone, search=False) if c.role != "operation" and c.verdict is not SAT and (
         rewritten(c.function) or clause(old, c) != clause(new, c)
         or (key(c) not in before if c.role == "call" else key(c) in before and before[key(c)].verdict is SAT))]
+
 
     # A running old function calls the new code, and may still hold old results.
     def during(name):
@@ -1207,7 +1619,7 @@ def review(old, new, live=()):
     for name in sorted(set(live) & set(old.functions)):
         params, body = old.functions[name]
         own = contract_of(old, name)
-        had = {key(c): c for c in check(old, only={name})}
+        had = {key(c): c for c in check(old, only={name}, search=False)}
         for item in decide(name, params, body, own.requires, own.guarantees, "ranges", during):
             claim, past = item.claim, had.get(key(item.claim))
             if claim.role == "call":
@@ -1216,8 +1628,7 @@ def review(old, new, live=()):
                 altered = claim.role == "requires" and (past is None or clause(old, claim) != clause(new, claim))
                 lost = claim.verdict is not SAT and (altered or past is not None and past.verdict is SAT)
             if lost:
-                missing = ("expression", item.culprit) if claim.verdict is UNK else None
-                refused.append(replace(claim, missing=missing))
+                refused.append(blamed(item))
     return Review(tuple(refused), changed)
 
 
