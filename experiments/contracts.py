@@ -5,6 +5,10 @@ expression can have: one part per possible kind, holding exact values when few
 and otherwise an integer range (int) or a length range (sized kinds), plus
 bounds relative to the length of a variable. Declarations are turned into
 ordinary SHEAR functions over facts; the built-in operations are decided here.
+
+Claims have the roles "requires", "guarantees" and "operation", and "call" for a
+call that cannot bind: the callee takes another number of arguments, or an
+update removed it. A "call" claim is only made when it is violated.
 """
 from __future__ import annotations
 
@@ -25,8 +29,7 @@ CHECKER_VERSION = "gh282-1"
 FEW = 8  # exact values kept in one fact
 OTHER = "other"  # any kind without a name in KINDS
 SIZED = frozenset({"str", "bytes", "tuple", "list", "map"})  # what Length measures
-RECORDS = frozenset({"cell", "constraint", "relation"})  # also take a field name
-INDEXABLE = SIZED | RECORDS  # what the machine's len and item accept
+INDEXABLE = SIZED | {"cell", "constraint", "relation"}  # what the machine's len and item accept
 
 
 # -- facts ---------------------------------------------------------------------
@@ -103,13 +106,6 @@ class Fact:
         if len(self.parts) == 1 and (values := self.parts[0][1].values) and len(values) == 1:
             return self.parts[0][0], *values[0]
         return None
-
-    def keys(self):
-        """The keys of every possible value, or None if they are not all known."""
-        if all(part.values is not None for _, part in self.parts):
-            return {key for _, part in self.parts for key, _ in part.values}
-        return None
-
 
 def kind_name(value):
     kind = kind_of(value)
@@ -208,14 +204,19 @@ def meet(a, b):
     return fact(parts, relations(a.under, b.under, min), relations(a.over, b.over, max))
 
 
-LITERALS = {}
+KEPT = {}
+
+
+def kept(key, make, held=None):
+    """``make()``, made once for ``key``. ``held`` keeps an object whose id is in the key alive."""
+    if key not in KEPT:
+        KEPT[key] = held, make()
+    return KEPT[key][1]
 
 
 def literal(node):
-    """The fact of a ``lit`` node, made once; the node is kept so its id stays its own."""
-    if id(node) not in LITERALS:
-        LITERALS[id(node)] = node, exact(node[1])
-    return LITERALS[id(node)][1]
+    """The fact of a ``lit`` node."""
+    return kept(("literal", id(node)), lambda: exact(node[1]), node)
 
 
 @lru_cache(maxsize=1 << 14)
@@ -224,25 +225,18 @@ def coarse(value):
     return fact({kind: part if part.values is not None else Part() for kind, part in value.parts})
 
 
-INTERNED, KNOWN = {}, {}
+KNOWN = {}
 
 
 def interned(constraint):
     """A number for a constraint; hashing one serializes it, so do that once per object."""
-    if id(constraint) not in INTERNED:
-        INTERNED[id(constraint)] = constraint, KNOWN.setdefault(constraint, len(KNOWN))
-    return INTERNED[id(constraint)][1]
-
-
-ALLOWED = {}
+    return kept(("number", id(constraint)), lambda: KNOWN.setdefault(constraint, len(KNOWN)), constraint)
 
 
 def allowed_by(constraint, negated=False):
     """An over-approximation of the values that satisfy (or violate) a constraint."""
-    key = None if constraint is None else interned(constraint), negated
-    if key not in ALLOWED:
-        ALLOWED[key] = abstraction(constraint, negated)
-    return ALLOWED[key]
+    key = None if constraint is None else interned(constraint)
+    return kept(("allowed", key, negated), lambda: abstraction(constraint, negated))
 
 
 def abstraction(constraint, negated):
@@ -422,13 +416,8 @@ def loaded(constraint):
 
 def checked(constraint, atoms):
     """What the generated checker says, run once for each constraint and facts."""
-    key = interned(constraint), atoms
-    if key not in RESULTS_OF:
-        RESULTS_OF[key] = ConstraintResult(run(*loaded(constraint), atoms))
-    return RESULTS_OF[key]
-
-
-RESULTS_OF = {}
+    return kept(("result", interned(constraint), atoms),
+                lambda: ConstraintResult(run(*loaded(constraint), atoms)))
 
 
 def size(constraint):
@@ -496,25 +485,31 @@ class Claim:
 
 @dataclass(frozen=True)
 class Found:
-    """A claim, the expression to blame if it stays Unknown, and reachability."""
+    """A claim, the expression to blame if it stays Unknown, and whether its node
+    and operands can be reached."""
 
     claim: Claim
     culprit: tuple
-    reached: bool
+    live: bool
 
 
 @dataclass(frozen=True)
 class Callee:
-    params: tuple
+    params: tuple | None  # None: there is no function, and nothing to say about the arguments
     requires: dict
     result: Fact
+    gone: bool = False
 
 
-def callee_of(program, name):
-    if name not in program.functions:
-        return Callee((), {}, TOP)
-    contract = program.contracts.get(name, DEFAULT)
-    return Callee(program.functions[name][0], contract.requires, allowed_by(contract.guarantees))
+def contract_of(program, name):
+    return program.contracts.get(name, DEFAULT) if name in program.functions else DEFAULT
+
+
+def callee_of(program, name, gone=frozenset()):
+    """What a call of ``name`` meets. ``gone`` names functions an update removed."""
+    contract = contract_of(program, name)
+    params = program.functions[name][0] if name in program.functions else None
+    return Callee(params, contract.requires, allowed_by(contract.guarantees), name in gone)
 
 
 # -- one function, one level ---------------------------------------------------
@@ -552,26 +547,31 @@ class Walk:
                     return self.failing(part, known)
         return constraint
 
-    def judge(self, path, role, contract, parameter, constraint, known, culprit, reached):
+    def judge(self, path, role, contract, parameter, constraint, known, culprit, live):
         result, starved = self.clause(constraint, known)
         claim = Claim(self.name, path, role, contract, parameter, constraint, result,
                       ("budget",) if starved else None, "caller" if role == "requires" else "function",
                       self.failing(constraint, known) if result is VIO else None)
-        self.found.append(Found(claim, culprit, reached))
+        self.found.append(Found(claim, culprit, live))
 
-    def operation(self, path, op, result, culprit, reached):
+    def broken_call(self, path, name, why):
+        """A call that cannot bind: the callee is gone or takes another number of arguments."""
+        claim = Claim(self.name, path, "call", name, None, None, VIO, fixer="caller", part=why)
+        self.found.append(Found(claim, path, True))
+
+    def operation(self, path, op, result, culprit, operands, reached):
         starved = self.budget is not None and self.budget < 1
         result = UNK if starved else result if reached else SAT
         claim = Claim(self.name, path, "operation", self.name, None, None, result,
                       ("budget",) if starved else None, part=op if result is VIO else None)
-        self.found.append(Found(claim, culprit, reached))
+        self.found.append(Found(claim, culprit, reached and all(v.parts for v in operands)))
 
     # -- reading facts
 
     def lengths(self, value):
         """Bounds of ``len`` over the values that have one."""
         parts = [(k, p) for k, p in value.parts if k in INDEXABLE]
-        if not parts or any(k in RECORDS for k, _ in parts):
+        if not parts:
             return 0, None
         return min(p.lo or 0 for _, p in parts), highest(*(p.hi for _, p in parts))
 
@@ -623,11 +623,13 @@ class Walk:
             return self.branch(node, path, scope, store, tail), None
         if op == "call":
             args = [self.value(kid, (*path, at), scope, store)[0] for at, kid in enumerate(node[2:], 2)]
-            callee = self.callee(node[1])
+            callee, live = self.callee(node[1]), reached and all(v.parts for v in args)
+            if reached and (callee.gone or callee.params is not None and len(args) != len(callee.params)):
+                self.broken_call(path, node[1], "removed" if callee.gone else "arity")
             for parameter, constraint in callee.requires.items():
                 at = callee.params.index(parameter)
-                passed = args[at] if at < len(args) else TOP  # a wrong number of arguments is not judged
-                self.judge(path, "requires", node[1], parameter, constraint, passed, (*path, at + 2), reached)
+                passed = args[at] if at < len(args) else TOP  # no argument, nothing known
+                self.judge(path, "requires", node[1], parameter, constraint, passed, (*path, at + 2), live)
             return callee.result, None
         operands = [self.value(kid, (*path, at), scope, store) if type(kid) is tuple else (TOP, None)
                     for at, kid in enumerate(node[1:], 1)]
@@ -639,11 +641,11 @@ class Walk:
             return self.equal(*values), None
         if op in ("lt", "add", "sub", "mul"):
             result, at = self.typed(values, "int")
-            self.operation(path, op, result, paths[at], reached)
+            self.operation(path, op, result, paths[at], values, reached)
             return self.arithmetic(op, *(meet(v, replace(INT, under=v.under, over=v.over)) for v in values)), None
         if op == "concat":
             result, at = self.typed(values, "tuple")
-            self.operation(path, op, result, paths[at], reached)
+            self.operation(path, op, result, paths[at], values, reached)
             a, b = (v.part("tuple") for v in values)
             if a is None or b is None:
                 return EMPTY, None
@@ -653,7 +655,7 @@ class Walk:
             [(value, symbol)] = operands
             kinds = value.kinds
             self.operation(path, op, SAT if kinds <= {"str", "tuple"} else
-                           VIO if not kinds & INDEXABLE else UNK, paths[0], reached)
+                           VIO if not kinds & INDEXABLE else UNK, paths[0], values, reached)
             if not kinds & INDEXABLE:
                 return EMPTY, None
             lo, hi = self.lengths(value)
@@ -663,7 +665,7 @@ class Walk:
             (container, symbol), (index, _) = operands
             result = self.item(container, symbol, index)
             culprit = paths[0] if not container.kinds <= {"str", "tuple"} else paths[1]
-            self.operation(path, op, result, culprit, reached)
+            self.operation(path, op, result, culprit, values, reached)
             return TOP, None
         return TOP, None
 
@@ -691,7 +693,8 @@ class Walk:
                 or any(s == symbol and k < 0 for s, k in index.under))
         if inside and index.kinds <= {"int"} and container.kinds <= {"str", "tuple"}:
             return SAT
-        possible = number is not None and not outside or "str" in index.kinds and indexable & RECORDS
+        # A kind that is not sized is a record, which also takes a field name.
+        possible = number is not None and not outside or "str" in index.kinds and indexable - SIZED
         return UNK if indexable and possible else VIO
 
     def equal(self, a, b):
@@ -748,18 +751,19 @@ class Walk:
     def branch(self, node, path, scope, store, tail):
         condition = self.value(node[1], (*path, 1), scope, store)[0]
         reached = store is not None
-        self.operation(path, "if", self.typed([condition], "bool")[0], (*path, 1), reached)
+        self.operation(path, "if", self.typed([condition], "bool")[0], (*path, 1), [condition], reached)
         result = EMPTY
         for at, truth in ((2, True), (3, False)):
             taken = None
             if reached and meet(condition, exact(truth)).parts:
-                taken = self.learn(node[1], truth, scope, store) if self.level else store
+                taken = self.learn(node[1], truth, scope, store, (*path, 1)) if self.level else store
             result = join(result, self.value(node[at], (*path, at), scope, taken, tail)[0])
         return result
 
-    def peek(self, node, scope, store):
+    def peek(self, node, path, scope, store):
+        """The fact of an expression at ``path``, which names the symbols bound inside it."""
         quiet = Walk(self.name, LEVELS[self.level], self.callee, None, None)
-        return quiet.value(node, (), scope, store)[0]
+        return quiet.value(node, path, scope, store)[0]
 
     @staticmethod
     def referent(node, scope):
@@ -770,14 +774,14 @@ class Walk:
             return "len", scope[node[1][1]]
         return None
 
-    def learn(self, node, truth, scope, store):
+    def learn(self, node, truth, scope, store, path):
         """The store where ``node`` has been ``truth``, or None if it cannot."""
         store = dict(store)
         if node[0] == "arg":
             lessons = [(node, lambda old: meet(old, exact(truth)))]
         elif node[0] in ("eq", "lt"):
             left, right = node[1], node[2]
-            a, b = self.peek(left, scope, store), self.peek(right, scope, store)
+            a, b = (self.peek(side, (*path, at), scope, store) for at, side in ((1, left), (2, right)))
             if node[0] == "lt":
                 a, b = meet(a, replace(INT, under=a.under, over=a.over)), meet(b, replace(INT, under=b.under,
                                                                                          over=b.over))
@@ -876,7 +880,8 @@ class Walk:
             # Blame the first returned expression that does not meet the clause by itself.
             culprit = next((origin for _, value, origin, live in self.tails
                             if live and checked(guarantee, encode(self.shape(value))) is not SAT), ())
-            self.judge((), "guarantees", self.name, None, guarantee, result, culprit, store is not None)
+            self.judge((), "guarantees", self.name, None, guarantee, result, culprit,
+                       store is not None and bool(result.parts))
         return self.found
 
 
@@ -884,28 +889,38 @@ def key(claim):
     return claim.function, claim.node, claim.role, claim.parameter
 
 
-WALKS, CALLED = {}, {}
+def leaves(body):
+    """(op, datum) of every literal, variable and call in an expression."""
+    if body[0] in ("lit", "arg"):
+        yield body[0], body[1]
+        return
+    if body[0] == "call":
+        yield "call", body[1]
+    for kid in body[1:]:
+        if type(kid) is tuple:
+            yield from leaves(kid)
+
+
+def data(body, op):
+    return (datum for found, datum in leaves(body) if found == op)
 
 
 def walked(name, params, body, requires, guarantee, level, callee, budget=None, solved=None):
     """One walk. Without a budget or a map it depends on the arguments alone, and is kept."""
-    if budget is not None or solved is not None:
+    def walk():
         return Walk(name, level, callee, budget, solved).function(params, body, requires, guarantee)
-    if id(body) not in CALLED:
-        CALLED[id(body)] = body, tuple(sorted(set(calls(body))))
 
-    def number(clause):
-        return None if clause is None else interned(clause)
+    if budget is not None or solved is not None:
+        return walk()
 
     def clauses(by_name):
         return tuple((p, interned(c)) for p, c in sorted(by_name.items()))
 
-    others = tuple((other, c.params, clauses(c.requires), c.result)
-                   for other in CALLED[id(body)][1] for c in (callee(other),))
-    memo = name, id(body), params, clauses(requires), number(guarantee), level, others
-    if memo not in WALKS:
-        WALKS[memo] = body, Walk(name, level, callee, None, None).function(params, body, requires, guarantee)
-    return WALKS[memo][1]
+    called = kept(("calls", id(body)), lambda: tuple(sorted(set(data(body, "call")))), body)
+    others = tuple((other, c.params, clauses(c.requires), c.result, c.gone)
+                   for other in called for c in (callee(other),))
+    number = None if guarantee is None else interned(guarantee)
+    return kept(("walk", name, id(body), params, clauses(requires), number, level, others), walk, body)
 
 
 def decide(name, params, body, requires, guarantee, level, callee, budget=None, solved=None):
@@ -914,44 +929,23 @@ def decide(name, params, body, requires, guarantee, level, callee, budget=None, 
     for each in LEVELS[:LEVELS.index(level) + 1]:
         for item in walked(name, params, body, requires, guarantee, each, callee, budget, solved):
             old = best.get(key(item.claim))
-            if old is None or old.claim.verdict is UNK:
-                best[key(item.claim)] = item
+            if old is not None:  # reached only if the finest level reaching it says so
+                live = old.live and item.live
+                item = replace(item if old.claim.verdict is UNK else old, live=live)
+            best[key(item.claim)] = item
     return tuple(best.values())
 
 
 # -- missing facts -------------------------------------------------------------
 
-def literals(body):
-    if body[0] == "lit":
-        yield body[1]
-    elif body[0] != "arg":
-        for kid in body[1:]:
-            if type(kid) is tuple:
-                yield from literals(kid)
-
-
-CANDIDATES = {}
-
-
-def variables(body):
-    if body[0] == "arg":
-        yield body[1]
-    elif body[0] != "lit":
-        for kid in body[1:]:
-            if type(kid) is tuple:
-                yield from variables(kid)
-
-
 def candidates(goal, body):
     """Constraints on a parameter, roughly from weakest to strongest; made once."""
-    key = None if goal is None else interned(goal), id(body)
-    if key not in CANDIDATES:
-        CANDIDATES[key] = body, tuple(proposals(goal, body))
-    return CANDIDATES[key][1]
+    number = None if goal is None else interned(goal)
+    return kept(("candidates", number, id(body)), lambda: tuple(proposals(goal, body)), body)
 
 
 def proposals(goal, body):
-    numbers = sorted({v for v in literals(body) if type(v) is int and -64 <= v <= 64} | {0, 1})
+    numbers = sorted({v for v in data(body, "lit") if type(v) is int and -64 <= v <= 64} | {0, 1})
     yield from map(IsKind, ("int", "tuple", "str", "bool"))
     if goal is not None:
         yield goal
@@ -964,15 +958,9 @@ def proposals(goal, body):
     yield from (IntRange(0, n) for n in numbers if n >= 0)
 
 
-WITNESSED = {}
-
-
 def witnessed(constraint):
     """Whether some simple value meets the constraint."""
-    key = interned(constraint)
-    if key not in WITNESSED:
-        WITNESSED[key] = search_witness(constraint)
-    return WITNESSED[key]
+    return kept(("witness", interned(constraint)), lambda: search_witness(constraint))
 
 
 def search_witness(constraint):
@@ -991,15 +979,35 @@ def search_witness(constraint):
     return any(constraint.evaluate(v) is SAT for v in values)
 
 
+def violated_anew(after, before):
+    return any(item.claim.verdict is VIO and (at not in before or before[at].claim.verdict is not VIO)
+               for at, item in after.items())
+
+
 def explain_unknowns(program, name, items, level):
     """Give every Unknown claim its missing fact, verified by checking again."""
     params, body = program.functions[name]
-    contract = program.contracts.get(name, DEFAULT)
+    contract = contract_of(program, name)
     callee, tried = cache(lambda other: callee_of(program, other)), {}
-    used = [p for p in params if p in variables(body)]  # no other requirement can settle anything
+    used = [p for p in params if p in set(data(body, "arg"))]  # no other requirement can settle anything
+    callers = [other for other, (_, code) in program.functions.items()
+               if other != name and name in data(code, "call")]
+
+    def decided(function, requires, own):
+        """The claims of ``function`` while ``name`` requires ``requires``, as ``check`` decides them."""
+        clause = contract_of(program, function)
+        changed = Callee(params, requires, allowed_by(contract.guarantees))
+        found = decide(function, *program.functions[function], own, clause.guarantees, level,
+                       lambda other: changed if other == name else callee(other))
+        return {key(item.claim): item for item in found}
+
+    @cache
+    def as_written(function):
+        return decided(function, contract.requires, contract_of(program, function).requires)
 
     def retry(parameter, extra):
-        """The claims if ``extra`` were also required: one walk for each different start."""
+        """The claims if ``extra`` were also required, or nothing if asking for it
+        makes some claim here or some call of ``name`` fail."""
         old = contract.requires.get(parameter)
         start = meet(allowed_by(old), allowed_by(extra))
         if start == allowed_by(old) or not start.parts:
@@ -1009,10 +1017,11 @@ def explain_unknowns(program, name, items, level):
             if not witnessed(more):
                 return {}
             requires = {**contract.requires, parameter: more}
-            own = Callee(params, requires, allowed_by(contract.guarantees))  # binds recursive calls too
-            found = walked(name, params, body, requires, contract.guarantees, level,
-                           lambda other: own if other == name else callee(other))
-            tried[parameter, start] = {key(f.claim): f for f in found}
+            after = decided(name, requires, requires)  # binds recursive calls too
+            harmful = violated_anew(after, as_written(name)) or any(
+                violated_anew(decided(other, requires, contract_of(program, other).requires), as_written(other))
+                for other in callers)
+            tried[parameter, start] = {} if harmful else after
         return tried[parameter, start]
 
     def fact_for(item):
@@ -1020,7 +1029,7 @@ def explain_unknowns(program, name, items, level):
         for extra in candidates(claim.constraint, body):
             for parameter in used:
                 after = retry(parameter, extra).get(key(claim))
-                if after and after.reached and after.claim.verdict is SAT:
+                if after and after.live and after.claim.verdict is SAT:
                     return "parameter", parameter, extra
         return "expression", item.culprit
 
@@ -1028,12 +1037,13 @@ def explain_unknowns(program, name, items, level):
             if item.claim.verdict is UNK and item.claim.missing is None else item.claim for item in items]
 
 
-def check(program, level="ranges", only=None, solved=None, budget=None):
-    callee = cache(lambda name: callee_of(program, name))
+def check(program, level="ranges", only=None, solved=None, budget=None, gone=frozenset()):
+    """``gone`` is for ``review``: names whose function an update removed."""
+    callee = cache(lambda name: callee_of(program, name, gone))
     claims = []
     for name, (params, body) in program.functions.items():
         if only is None or name in only:
-            contract = program.contracts.get(name, DEFAULT)
+            contract = contract_of(program, name)
             items = decide(name, params, body, contract.requires, contract.guarantees, level, callee, budget, solved)
             claims += explain_unknowns(program, name, items, level)
     return tuple(claims)
@@ -1088,6 +1098,7 @@ def execute(program, name, args, fuel):
         if op == "call":
             require(node[1] in program.functions)
             params = program.functions[node[1]][0]
+            require(len(values) == len(params), name, path, "call", None)
             for parameter, constraint in program.contracts.get(node[1], DEFAULT).requires.items():
                 require(constraint.evaluate(values[params.index(parameter)]) is SAT, name, path, "requires", parameter)
             return call(node[1], values)
@@ -1121,7 +1132,7 @@ def example(program, claim):
     requires = program.contracts.get(claim.function, DEFAULT).requires
     values = [0, 1, -1, "", (), None, True, False, 2, "a", (1,), (1, 2), -1000, 1000, ("a", (1,), 2)]
     for _, other in program.functions.values():
-        values += [v for v in literals(other) if type(v) in (str, int)]
+        values += [v for v in data(other, "lit") if type(v) in (str, int)]
     pools = [[v for v in values if p not in requires or requires[p].evaluate(v) is SAT] for p in params]
     for tried, args in enumerate(product(*pools)):
         if tried == 4000:
@@ -1155,51 +1166,52 @@ def same(a, b):
     return canonical_serialize(canonicalize(a)) == canonical_serialize(canonicalize(b))
 
 
-def calls(body):
-    if body[0] == "call":
-        yield body[1]
-    if body[0] not in ("lit", "arg"):
-        for kid in body[1:]:
-            if type(kid) is tuple:
-                yield from calls(kid)
-
-
-def clause_of(program, claim):
-    contract = program.contracts.get(claim.contract, DEFAULT)
-    return contract.guarantees if claim.role == "guarantees" else contract.requires.get(claim.parameter)
-
-
 def review(old, new, live=()):
-    def contract(program, name):
-        return program.contracts.get(name, DEFAULT) if name in program.functions else DEFAULT
+    """What refuses replacing ``old`` by ``new`` while ``live`` functions run."""
+    gone = frozenset(old.functions) - frozenset(new.functions)
+
+    def interface(program, name):
+        """What a caller relies on: whether there is a function, its parameters in order, its contract."""
+        params = program.functions[name][0] if name in program.functions else None
+        return params, contract_of(program, name)
+
+    def clause(program, claim):
+        contract = contract_of(program, claim.contract)
+        return contract.guarantees if claim.role == "guarantees" else contract.requires.get(claim.parameter)
 
     def rewritten(name):
         return name not in old.functions or not same(old.functions[name], new.functions[name])
 
-    moved = {name for name in {*old.functions, *new.functions} if contract(old, name) != contract(new, name)}
+    moved = {name for name in {*old.functions, *new.functions} if interface(old, name) != interface(new, name)}
     changed = frozenset(name for name, (_, body) in new.functions.items()
-                        if rewritten(name) or name in moved or moved & set(calls(body)))
+                        if rewritten(name) or name in moved or moved & set(data(body, "call")))
     before = {key(c): c for c in check(old, only=changed)}
-    refused = [c for c in check(new, only=changed) if c.role != "operation" and c.verdict is not SAT and (
-        rewritten(c.function) or clause_of(old, c) != clause_of(new, c)
-        or key(c) in before and before[key(c)].verdict is SAT)]
+    refused = [c for c in check(new, only=changed, gone=gone) if c.role != "operation" and c.verdict is not SAT and (
+        rewritten(c.function) or clause(old, c) != clause(new, c)
+        or (key(c) not in before if c.role == "call" else key(c) in before and before[key(c)].verdict is SAT))]
 
     # A running old function calls the new code, and may still hold old results.
     def during(name):
-        was, now = callee_of(old, name), callee_of(new, name)
+        if name in gone:
+            return Callee(None, {}, TOP, True)
+        was = callee_of(old, name)
         if name not in new.functions:
             return was
+        now = callee_of(new, name)
         return Callee(now.params, now.requires, join(was.result, now.result))
 
     for name in sorted(set(live) & set(old.functions)):
         params, body = old.functions[name]
-        own = old.contracts.get(name, DEFAULT)
+        own = contract_of(old, name)
         had = {key(c): c for c in check(old, only={name})}
         for item in decide(name, params, body, own.requires, own.guarantees, "ranges", during):
             claim, past = item.claim, had.get(key(item.claim))
-            altered = claim.role == "requires" and (
-                past is None or claim.constraint != past.constraint)
-            if claim.verdict is not SAT and (altered or past is not None and past.verdict is SAT):
+            if claim.role == "call":
+                lost = past is None
+            else:
+                altered = claim.role == "requires" and (past is None or claim.constraint != past.constraint)
+                lost = claim.verdict is not SAT and (altered or past is not None and past.verdict is SAT)
+            if lost:
                 missing = ("expression", item.culprit) if claim.verdict is UNK else None
                 refused.append(replace(claim, missing=missing))
     return Review(tuple(refused), changed)
