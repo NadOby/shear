@@ -161,7 +161,7 @@ semantic and security gates.
   incremental lowering counts, continuity-corpus identity claims and fold
   provenance (`docs/graph_ledger.md`).
 - `syntax/`: text syntax version 0 over `lang.py`, split into `lexer`,
-  `parser`, `printer` and shared `forms`: `parse` (text to the
+  `parser`, `printer` and shared `types` and `forms`: `parse` (text to the
   input format, over an optional base), `render` and `render_program` (graph
   form to text, `raw(...)` for what the syntax cannot write). Import-only.
 - `reconcile.py`: edited complete source to a graph transformation

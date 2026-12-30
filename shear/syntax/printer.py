@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Callable
 
 from ..cells import CellDeclaration, cell_declaration
-from ..constraints import IntRange, IsKind
 from ..identity import EntityID
 from ..lang import (
     _ARITY,
@@ -17,10 +16,14 @@ from ..lang import (
 )
 from ..state import State
 from .lexer import RESERVED
-from .forms import _FALSE, _ONE, _TRUE, _TYPE_KINDS, _ZERO, _map_links, _tup
+from .forms import _FALSE, _ONE, _TRUE, _ZERO, _map_links, _tup
+from .types import Described, Known, Type, constraint_entities, read, tag_test, type_name, type_text
 
 
 _IDENTIFIER = re.compile(r"[^\W\d]\w*")
+
+
+_NOTE = "# not checked yet: types of parameters and results"
 
 
 class _NoSyntax(Exception):
@@ -30,7 +33,7 @@ class _NoSyntax(Exception):
 def _name(name: str) -> str:
     """A name as text: bare if it is an identifier, backquoted otherwise."""
 
-    if _IDENTIFIER.fullmatch(name) and name not in RESERVED:
+    if _IDENTIFIER.fullmatch(name) and name not in RESERVED and name != "record":
         return name
 
     out: list[str] = []
@@ -210,9 +213,21 @@ class _Renderer:
         self,
         names: dict[str, str],
         known: frozenset[str],
+        env: Known,
+        constructors: frozenset[str],
     ) -> None:
         self.names = names
         self.known = known
+        self.env = env  # what is known about local names here
+        self.constructors = constructors
+
+    def knowing(self, env: Known, print_: Callable[[], Any]) -> Any:
+        outer, self.env = self.env, env
+
+        try:
+            return print_()
+        finally:
+            self.env = outer
 
     def raw(self, node: Any) -> str:
         mapped = _map_links(
@@ -275,16 +290,17 @@ class _Renderer:
                     value = self.let_value(rest[1], locs)
                     return [
                         f"{pad}let {_name(name)} = {value}",
-                        *self.block(
-                            rest[2],
-                            locs | {name},
-                            depth,
-                            True,
+                        *self.knowing(
+                            self.env.bind(name, rest[1]),
+                            lambda: self.block(rest[2], locs | {name}, depth, True),
                         ),
                     ]
 
                 if op == "if" and _connective(node, True) is not None:
                     return [pad + self.expr(_expression(node), locs)[0]]
+
+                if op == "if" and len(rest) == 3 and (lines := self.match_form(node, locs, depth)):
+                    return lines
 
                 if op == "if" and len(rest) == 3:
                     lines = []
@@ -295,7 +311,10 @@ class _Renderer:
                         condition = self.operand(other[1], locs, 0, False, 0)
                         lines += [
                             f"{pad}{word} {condition}:",
-                            *self.block(other[2], locs, depth + 1, True),
+                            *self.knowing(
+                                self.env.narrow(other[1]),
+                                lambda: self.block(other[2], locs, depth + 1, True),
+                            ),
                         ]
                         word, other = "elif", _single(other[3])
 
@@ -314,6 +333,47 @@ class _Renderer:
             return [pad + self.expr(node, locs)[0]]
         except _NoSyntax:
             return [pad + self.raw(node)]
+
+    def match_form(self, node: Any, locs: frozenset[str], depth: int) -> list[str]:
+        """``match e:`` for an ``if`` chain over the shapes of ``e``, or nothing."""
+
+        head = tag_test(node[1])
+        declared = None if head is None else self.env.variant(head[0])
+
+        if declared is None:
+            return []
+
+        subject = head[0]
+        shapes = {shape.tag: shape for shape in declared.shapes}
+        cases = []
+
+        # A tag that is repeated or foreign ends the chain; the rest is ``else``.
+        while _tup(node) and len(node) == 4 and node[0] == "if":
+            test = tag_test(node[1])
+
+            if test is None or test[0] != subject or test[1] not in shapes:
+                break
+
+            cases.append((shapes.pop(test[1]), node[2]))
+            node = _single(node[3])
+
+        if not cases:
+            return []
+
+        pad = "    " * depth
+        lines = [f"{pad}match {_name(subject)}:"]
+
+        for shape, body in cases:
+            lines.append(f"{pad}    {_name(shape.name)}:")
+            lines += self.knowing(
+                self.env.narrowed(subject, shape),
+                lambda: self.block(body, locs, depth + 2, True),
+            )
+
+        if shapes or node != ("raise", ("lit", "no_shape"), ("arg", subject)):
+            lines += [f"{pad}    else:", *self.block(node, locs, depth + 2, True)]
+
+        return lines
 
     def let_value(
         self,
@@ -442,6 +502,9 @@ class _Renderer:
         if op == "lt" and _successor(rest[1]):
             return f"{operand(rest[0], 2)} <= {operand(rest[1][1], 2)}", 1
 
+        if op in ("item", "slice") and mode == 0 and (found := self.env.field(node)):
+            return f"{operand(rest[0], 4)}.{_name(found.name)}", 4
+
         if op in _INFIX:
             symbol, prec, left, right = _INFIX[op]
             return (
@@ -511,6 +574,10 @@ class _Renderer:
                 and isinstance(head[1], str)
             ):
                 name = head[1]
+
+                # In a template this call would read as building a tuple.
+                if mode != 0 and name in self.constructors:
+                    raise _NoSyntax
 
                 if (
                     name
@@ -863,12 +930,10 @@ class _Renderer:
             raise _NoSyntax
 
         closure_locs = frozenset((*captures, *params))
-        body_text = self.expr(
-            body,
-            closure_locs,
-            0,
-            True,
-        )[0]
+        body_text = self.knowing(
+            self.env.restrict(captures),
+            lambda: self.expr(body, closure_locs, 0, True)[0],
+        )
 
         return (
             "closure("
@@ -893,6 +958,7 @@ def _render(
     state: State,
     function: EntityID,
     known: frozenset[str],
+    described: Described,
 ) -> str:
     value = state.values.get(function)
     definition = (
@@ -912,16 +978,41 @@ def _render(
         for link, target in definition.links.items()
         if isinstance(target, EntityID)
     }
+    known = known | frozenset(names.values())
+
+    def result(link: str) -> Any:
+        signature = described.signatures.get(EntityID(names[link])) if link in names else None
+        return None if signature is None else signature.result
+
+    env = Known(described.types, result)
+    signature = described.signatures.get(function)
+    types = {} if signature is None else dict(signature.params)
+
+    for param in code.params:
+        env = env.declare(param, types.get(param))
+
+    shapes = (
+        shape.name or name
+        for name, declared in described.types.items()
+        for shape in declared.shapes
+    )
     renderer = _Renderer(
         names,
-        known | frozenset(names.values()),
+        known,
+        env,
+        frozenset(shapes) - known,
     )
+
+    def annotation(mark: str, constraint: Any) -> str:
+        return "" if constraint is None else mark + type_text(constraint, described.types, _name)
+
     params = ", ".join(
-        _name(param)
+        _name(param) + annotation(": ", types.get(param))
         for param in code.params
     )
+    returns = "" if signature is None else annotation(" -> ", signature.result)
     lines = [
-        f"fn {_name(function.value)}({params}):",
+        f"fn {_name(function.value)}({params}){returns}:",
         *renderer.block(
             code.body,
             frozenset(code.params),
@@ -942,48 +1033,51 @@ def render(
     ``raw(...)``.
     """
 
-    return _render(
+    described = read(state)
+    text = _render(
         state,
         function,
         _global_names(state),
+        described,
     )
+    return f"{_NOTE}\n{text}" if function in described.signatures else text
+
+
+def _type_text(name: str, declared: Type | None, types: Any) -> str:
+    """A type declaration, or a comment where the syntax cannot write it."""
+
+    if declared is None:
+        return f"# type {type_name(name, _name)}: not expressible in the syntax\n"
+
+    if declared.form == "union":
+        return f"type {type_name(name, _name)} = {type_text(declared.constraint, types, _name)}\n"
+
+    def fields(shape: Any) -> str:
+        return ", ".join(
+            _name(one.name)
+            + ("?" if one.mark == "?" else "")
+            + ("" if one.constraint is None else ": " + type_text(one.constraint, types, _name))
+            + ("..." if one.mark == "..." else "")
+            for one in shape.fields
+        )
+
+    if declared.form == "record":
+        return f"record {type_name(name, _name)}({fields(declared.shapes[0])})\n"
+
+    shapes = "".join(f"    {_name(shape.name)}({fields(shape)})\n" for shape in declared.shapes)
+    return f"type {type_name(name, _name)} =\n{shapes}"
 
 
 def _cell_text(
     entity: EntityID,
     declaration: CellDeclaration,
+    types: Any,
 ) -> str:
     name = _name(entity.value)
-    constraint = declaration.constraint
+    kind = type_text(declaration.constraint, types, _name)
 
     try:
-        if isinstance(constraint, IntRange):
-            low = (
-                ""
-                if constraint.min is None
-                else str(constraint.min)
-            )
-            high = (
-                ""
-                if constraint.max is None
-                else str(constraint.max)
-            )
-            kind = f"int in {low}..{high}"
-        elif (
-            isinstance(constraint, IsKind)
-            and constraint.kind == "int"
-        ):
-            kind = "int"
-        elif (
-            isinstance(constraint, IsKind)
-            and constraint.kind in _TYPE_KINDS.values()
-        ):
-            kind = next(
-                text
-                for text, k in _TYPE_KINDS.items()
-                if k == constraint.kind
-            )
-        else:
+        if kind is None:
             raise _NoSyntax
 
         return (
@@ -995,13 +1089,19 @@ def _cell_text(
 
 
 def render_program(state: State) -> str:
-    """Print every cell, then every function, of a graph-form state.
+    """Print every type, cell and function of a graph-form state.
 
-    Cells come first, then functions in ``EntityID`` order, separated by
+    Types come first, then cells, then functions in ``EntityID`` order, separated by
     one blank line.
     """
 
     known = _global_names(state)
+    described = read(state)
+    types = [
+        _type_text(name, described.types.get(name), described.types)
+        for name in sorted(constraint_entities(state.values), key=EntityID)
+    ]
+    noted = False
     cells: list[str] = []
     parts: list[str] = []
 
@@ -1011,12 +1111,15 @@ def render_program(state: State) -> str:
 
         if declaration is not None:
             cells.append(
-                _cell_text(entity, declaration)
+                _cell_text(entity, declaration, described.types)
             )
         elif _definition_of(value) is not None:
-            parts.append(
-                _render(state, entity, known)
-            )
+            text = _render(state, entity, known, described)
+
+            if entity in described.signatures and not noted:
+                text, noted = f"{_NOTE}\n{text}", True
+
+            parts.append(text)
 
     if cells:
         parts.insert(
@@ -1024,4 +1127,4 @@ def render_program(state: State) -> str:
             "\n".join(cells) + "\n",
         )
 
-    return "\n".join(parts)
+    return "\n".join(types + parts)

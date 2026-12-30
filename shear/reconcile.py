@@ -8,7 +8,8 @@ inference across the complete edit.
 Task 15 deliberately keeps this layer small. Version 0 has one program
 namespace and supports function creation, removal, body edits and link-table
 edits. Cell declaration edits are rejected until cell migration semantics
-are specified (docs/name_resolution.md).
+are specified, and so are type and signature edits until they are checked
+(docs/name_resolution.md).
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from .lang import (
 from .relations import Endpoint, Relation, relation_of
 from .state import State
 from .syntax import parse
+from .syntax.types import read
 from .transforms import TransformResult
 
 
@@ -179,6 +181,31 @@ def _check_cells(current: State, edited: State) -> None:
     )
 
 
+def _check_types(current: State, edited: State) -> None:
+    """Reject adding, removing or changing types and signatures."""
+
+    before, after = read(current), read(edited)
+    parts: list[str] = []
+
+    for what, old, new, kept in (
+        ("type", before.types, after.types, before.stored),
+        ("signature of", before.signatures, after.signatures, before.signatures),
+    ):
+        for word, names in (
+            ("added", set(new) - set(old)),
+            # A constraint without stored names is left alone when the text omits it.
+            ("removed", set(kept) & set(old) - set(new)),
+            ("changed", {name for name in set(old) & set(new) if old[name] != new[name]}),
+        ):
+            for name in sorted(names):
+                parts.append(f"{word} {what} {getattr(name, 'value', name)}")
+
+    if parts:
+        raise ReconcileError(
+            "type and signature edits are not supported yet: " + "; ".join(parts)
+        )
+
+
 def _function_edits(
     state: State,
     before: dict[EntityID, Function],
@@ -267,12 +294,13 @@ def reconcile(state: State, text: str) -> TransformResult:
     body nodes may nevertheless retain identity when task 13's matcher finds
     unambiguous continuity across the complete edit.
 
-    Cell declarations must currently be identical to the graph's
-    declarations.
+    Cell declarations, types and signatures must currently be identical to
+    the graph's.
     """
 
     edited = parse(text)
     _check_cells(state, edited)
+    _check_types(state, edited)
 
     before = _graph_functions(state)
     after = _input_functions(edited)

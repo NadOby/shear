@@ -2,8 +2,9 @@
 
 **Status: implemented** (roadmap.md task 11; extended by tasks 17 and 20) in
 the `shear/syntax` package. The acceptance tests are `tests/test_syntax.py`;
-`tests/test_syntax_units.py` pins each construct, and
-`tests/test_error_handling.py` covers the error-handling forms. Section 8
+`tests/test_syntax_units.py` pins each construct,
+`tests/test_error_handling.py` covers the error-handling forms, and
+`tests/test_types_in_text.py` covers types, fields and `match`. Section 8
 lists what the implementation had to decide.
 
 Programs have been written as nested tuples. This step adds a human source
@@ -16,7 +17,7 @@ does not infer continuity with an existing graph. Editing an existing program
 uses `reconcile(state, text)`, specified in `name_resolution.md`: it resolves
 the edited text and expresses the change through `lang.define`, so task 13's
 continuity inference applies. Cell declaration edits remain outside the
-current reconciler.
+current reconciler. Neither do edits of types and signatures.
 
 ## 1. Programs
 
@@ -24,14 +25,17 @@ current reconciler.
 
 A program text is a sequence of declarations:
 
+    type NAME = TYPE
+    type NAME =
+        SHAPE(FIELD, ...)
+    record NAME(FIELD, ...)
     cell NAME: TYPE = LITERAL
-    cell NAME: int in LO..HI = LITERAL
-    fn NAME(PARAM, ...):
+    fn NAME(PARAM[: TYPE], ...) [-> TYPE]:
         BLOCK
 
-`TYPE` is `int`, `bool`, `str`, `tuple`, `entity` (constraint `IsKind`) or
-`int in LO..HI` (`IntRange`). `LITERAL` is a data literal (section 3).
-Each declared name is an entity with that `EntityID`. A function's links
+`LITERAL` is a data literal (section 3).
+Each declared name is an entity with that `EntityID`. A declaration may be
+used before it appears. A function's links
 relation is created from the global names its body uses; programs never
 write links.
 
@@ -43,6 +47,40 @@ Either bound of `int in LO..HI` may be left out for a `None` bound
 code (a call such as `emit(n)`, or the inside of `unquote(...)` and
 `literal(...)`) are links of the enclosing function only. A target that only
 `base` declares keeps its links.
+
+**Types.** `TYPE` is one or more of these with `|` between them:
+
+    int  bool  str  tuple  entity      a kind (`IsKind`)
+    int in LO..HI                      an integer range (`IntRange`)
+    none  true  false  5  "text"       exactly this value (`OneOf`)
+    NAME                               a declared type (`Named`)
+
+A field, parameter or result without a type may be anything. One part stands
+for itself; several make an `AnyOf`. Declaring a type called `int`, `bool`,
+`str`, `tuple` or `entity` needs backquotes. A type cannot contain itself
+outside a field.
+
+A **shape** is a plain tuple. In a variant (`type NAME =` with an indented
+block) its first part is the shape's name with a small first letter. A
+`record` has one shape without such a part, so its first field is part 0.
+
+    name          a field of any value
+    name: TYPE    a typed field
+    name?: TYPE   an optional field: the part may be missing
+    name: TYPE... a rest field: any number of parts
+
+Optional fields come after the others. A rest field is the last one and
+excludes optional fields. Shape names and field names are unique.
+
+The entity `NAME` holds the constraint. It checks the kind, the length, the
+first part and every typed field. The entity `NAME.names` holds a `type`
+relation with the names of its shapes and fields. A function with types has
+the entity `f.signature`, a `signature` relation with the types of its
+parameters and result. Both are ordinary data that `load` keeps. The parser
+and the printer ignore names that do not fit the constraint or the parameters.
+
+**Not checked yet:** types of parameters and results. The runtime checks the
+types of cells.
 
 Indentation is by spaces, consistent within a block; tabs are rejected.
 `#` starts a comment to the end of the line.
@@ -83,7 +121,11 @@ Assigning to a parameter or let name, reading a function as a value
 without `ref`, and calling a cell are `SourceError`s. These names are
 reserved and cannot be declared bare: `fn cell let if elif else true false none
 quote unquote literal function activate trial label raw ref code linksof
-apply len item slice concat closure captures catch raise and or not`. In backquotes
+apply len item slice concat closure captures catch raise and or not`. `record`
+cannot name a declaration, but may name a parameter or `let`; `record(a, b)`
+is always the operation. `type`, `record` and `match` are not reserved: `type
+NAME` and `record NAME` start a declaration only at the top level, and `match
+NAME:` only at the start of a statement. In backquotes
 (`` `catch` ``) they are ordinary names, which a declaration, parameter,
 `let`, closure parameter or closure capture may use where it does not clash
 with a global.
@@ -115,13 +157,33 @@ with a global.
     catch(EXPR, "kind", ...)           catch only the named failure kinds
     raise(KIND, DETAIL)                fail with a program error
     raw(DATA)                          an input-form expression, verbatim
+    e.FIELD                            a field of a typed value
+    Shape(a, b)   Record(a, b)         a tuple of that shape
 
 Precedence, lowest first: inline if; `fn` and `closure`; `or`; `and`; `not`;
-comparisons (not chained); `+`, `-` and `++`; `*`; `t[i]`; calls and atoms. Parentheses
-group.
+comparisons (not chained); `+`, `-` and `++`; `*`; `t[i]` and `e.FIELD`; calls and
+atoms. Parentheses group.
 
 `t[i]` may follow any atom, so `f(x)[0][1]` reads an item of an item. It
 cannot be assigned: values are immutable.
+
+**Fields and shapes.** `e.FIELD` is `e[i]`, where `i` is the position of the
+field. A rest field is `e[i:]` and needs a parameter or `let` name before the
+dot. `If(a, b, c)` is `("if", a, b, c)` and checks the number of parts; a
+record adds no first part. A local, cell or function of the same name takes
+precedence over a shape.
+
+The parser and the printer use the same rules for what is known about a name:
+
+- A parameter has its declared type. A `let` has the type of its value if that
+  is a typed name, a typed field or a call of a function with a declared
+  result. A copy of a name also has its shape, if that is known.
+- A record has its fields everywhere. A variant has the fields of one shape
+  inside its `match` case, and inside the block of `if e[0] == "lit":`. The
+  same holds for `op == "lit"` after `let op = e[0]`.
+- A new `let` with the same name replaces everything known about the old one.
+- A closure knows the types of what it captures. Quotes and `fn` values know
+  nothing.
 
 **Shorter spellings.** These add no operations. Each stands for the form on
 the right, and `render` prints the shorter one.
@@ -241,7 +303,8 @@ ints, `true`, `false`, `none`, strings and tuples of data literals.
 **Decided:**
 
 A block is one or more statements, one per line; its value is the value of
-the last. Statements are expressions, cell writes, `let` and block `if`:
+the last. Statements are expressions, cell writes, `let`, block `if` and
+`match`:
 
     let y = e               binds y for the rest of the block
     let y = counter = e     the value may be a cell write, a statement too
@@ -252,6 +315,20 @@ the last. Statements are expressions, cell writes, `let` and block `if`:
 
 `elif d:` replaces an `else:` whose block is only an `if d:`. The chain ends
 with one `else:`. It is another way to write nested `if`, not a new operation.
+
+`match` takes a parameter or `let` name with a variant type:
+
+    match e:
+        Lit:
+            BLOCK
+        Neg:
+            BLOCK
+        else:
+            BLOCK
+
+It is `if e[0] == "lit":`, `elif e[0] == "neg":` and so on, in the order of the
+text. A shape appears once. Without `else:` the cases must name every shape,
+and the chain ends with `raise("no_shape", e)`.
 
 A `let` must be followed by at least one statement. Several statements
 make a `seq`; a `let` wraps the rest of its block.
@@ -275,9 +352,13 @@ Layout.
 
 `render(state, function)` prints one function of a graph-form state as an
 `fn` declaration ending with a newline, and `render_program(state)` prints
-every cell as a `cell` declaration, one per line, then every function, both
-in `EntityID` order, separated by one blank line (a cell whose constraint or
-initial value the syntax cannot write is a comment). Bodies are indented by
+every type as a `type` or `record` declaration, then every cell as a `cell`
+declaration, one per line, then every function, each in `EntityID` order,
+separated by one blank line. A cell or type that the syntax cannot write is a
+comment; so is a type whose stored names do not fit its constraint. The parts
+of a union print in a fixed order, with type names last. The comment
+`# not checked yet: types of parameters and results` stands above the first
+function that has such types. Bodies are indented by
 four spaces. Names are printed as the current target entity names, so
 renaming a function shows in the text of its callers. A name that is not an
 identifier, or is reserved, is printed in backquotes, `` `name.x` ``, which
@@ -291,6 +372,14 @@ block, the inline form elsewhere; `elif` for an `if` alone in an `else`;
 the shorter spellings of section 3; `quote(...)` for a literal whose value is
 well-formed code; and the general `apply(value, tuple)` form where a
 variadic `apply` cannot be printed as a local call.
+
+`e.FIELD` and `match` appear only where parsing them gives the same code
+again. `match` stands for an `if` chain in statement position on
+`e[0] == "tag"`, where `e` has a variant type and the tags are different shapes
+of it. A repeated or foreign tag ends the `match`, and the rest goes to
+`else:`. If the cases cover all shapes and the last part is exactly
+`raise("no_shape", e)`, there is no `else:`. An `if` that prints as `and` or
+`or` stays so. Fields do not print inside quotes and `fn` values.
 
 A well-formed catch renders as either
 
@@ -323,6 +412,7 @@ tuples that behave the same):
 - every corpus example, with its functions rendered and parsed back, passes
   its scenarios;
 - rendering a parsed program gives back the same text;
+- a typed program has the same code as the same program written with numbers;
 - corpus examples not tagged `self-modification` render without `raw`;
 - the closure corpus examples `make_adder` and `compose` render and parse
   without losing their explicit captures;
@@ -343,8 +433,9 @@ tuples that behave the same):
     SourceError(ValueError)
         with .line and .column (1-based)
 
-Package `shear/syntax` (`lexer`, `parser`, `printer`, and `forms` for
-input-form helpers both sides use), built on `shear.lang`.
+Package `shear/syntax` (`lexer`, `parser`, `printer`, `types` for type
+descriptions and what is known about names, and `forms` for input-form helpers;
+both sides use the last two), built on `shear.lang`.
 
 ## 8. Implementation notes
 

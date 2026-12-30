@@ -135,6 +135,13 @@ The reconciler rejects such edits instead of silently rebuilding cells.
 
 Function edits may freely change which existing cells they reference.
 
+**Types and signatures.** Type names resolve against the program and the
+`base` state, as other names do, and share the namespace of cells and
+functions. Parameters and `let` names may reuse them. The reconciler keeps
+unchanged types and signatures and rejects adding, removing or changing them:
+such an edit needs checks that do not exist yet ([syntax.md](syntax.md)
+section 1).
+
 ## 7. Errors
 
 **Decided:**

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from ..cells import CellDeclaration, cell_declaration
-from ..constraints import IntRange, IsKind
+from ..constraints import AnyOf, Constraint, IntRange, IsKind, Named, OneOf
 from ..identity import EntityID
 from ..operations import ARITY
 from ..lang import (
@@ -19,7 +19,27 @@ from ..relations import Relation, relation_of
 from ..state import State
 from ..values import Value
 from .lexer import RESERVED, SourceError, Token, tokenize
-from .forms import _FALSE, _ONE, _TRUE, _TYPE_KINDS, _ZERO, _map_links
+from .forms import _FALSE, _ONE, _TRUE, _ZERO, _map_links
+from .types import (
+    BUILTIN,
+    SIGNATURE_KIND,
+    SIGNATURE_ROLE,
+    TYPE_KIND,
+    TYPE_ROLE,
+    Field,
+    Known,
+    Shape,
+    Signature,
+    Type,
+    constraint_entities,
+    cyclic,
+    field_error,
+    named_type,
+    read,
+    shape_of,
+    signature_relation,
+    type_relation,
+)
 
 
 _ORDINARY, _HOLES = 0, 1
@@ -58,7 +78,16 @@ class _Parser:
         self.used: dict[str, None] = {}
         self.collectors: list[dict[str, None]] = []
         self.extra: dict[str, dict[str, None]] = {}
-        self._prescan()
+        self.type_names: set[str] = set()
+        self.types: dict[str, Type] = {}  # what is known about types
+        self.results: dict[str, Constraint | None] = {}
+        self.signatures: dict[str, Signature] = {}
+        self.spans: dict[int, int] = {}  # where each type declaration ends
+        self.declared_types: dict[str, Type] = {}
+        self.records: dict[str, Shape] = {}
+        self.variant_shapes: dict[str, list[Shape]] = {}
+        self._declarations(base, self._prescan())
+        self.env = Known(self.types, self.results.get)
 
     # -- token access ------------------------------------------------------
 
@@ -114,8 +143,13 @@ class _Parser:
 
         self.next()
 
-    def _prescan(self) -> None:
-        """Register every declared name first, so uses may come before it."""
+    def _prescan(self) -> list[tuple[str, int]]:
+        """Register every declared name first, so uses may come before it.
+
+        Returns the word and position of every declaration.
+        """
+
+        found: list[tuple[str, int]] = []
 
         depth = 0
         at_start = True
@@ -134,12 +168,210 @@ class _Parser:
                     and depth == 0
                     and token.kind == "name"
                     and not token.quoted
-                    and token.value in ("cell", "fn")
+                    and token.value in ("cell", "fn", "type", "record")
                     and tokens[index + 1].kind == "name"
                 ):
-                    self.kinds[tokens[index + 1].value] = token.value
+                    found.append((token.value, index))
+
+                    if token.value in ("cell", "fn"):
+                        self.kinds[tokens[index + 1].value] = token.value
+                    else:
+                        self.type_names.add(tokens[index + 1].value)
 
                 at_start = False
+
+        return found
+
+    def _declarations(self, base: State | None, found: list[tuple[str, int]]) -> None:
+        """Read types and result types, which function bodies may use before they appear."""
+
+        if base is not None:
+            described = read(base)
+            self.type_names.update(constraint_entities(base.values))
+            self.types.update(described.types)
+            self.results.update(
+                (function.value, signature.result) for function, signature in described.signatures.items()
+            )
+
+            for word, index in found:  # the text replaces these
+                name = self.tokens[index + 1].value
+                self.types.pop(name, None)
+                self.results.pop(name, None)
+
+                if word in ("cell", "fn"):
+                    self.type_names.discard(name)
+
+        first: dict[str, Token] = {}
+
+        for word, index in found:
+            if word in ("type", "record"):
+                self.pos = index + 1
+                name = self.next()
+                declared = self.record_type() if word == "record" else self.type_declaration(name.value)
+                self.spans[index] = self.pos
+                self.declared_types.setdefault(name.value, declared)
+                first.setdefault(name.value, name)
+
+        self.types.update(self.declared_types)
+        loops = cyclic({
+            **({} if base is None else constraint_entities(base.values)),
+            **{name: declared.constraint for name, declared in self.declared_types.items()},
+        })
+
+        for name, token in first.items():
+            if name in loops:
+                raise self.error(f"{name!r} contains itself outside a field", token)
+
+        for name, declared in self.types.items():
+            if declared.form == "record":
+                self.records[name] = declared.shapes[0]
+            else:
+                for shape in declared.shapes:
+                    self.variant_shapes.setdefault(shape.name, []).append(shape)
+
+        for word, index in found:
+            if word == "fn":
+                self.pos = index + 2
+                depth = 0
+
+                while self.peek().kind not in ("newline", "eof"):
+                    token = self.next()
+
+                    if token.kind == "op" and token.value in ("(", ")"):
+                        depth += 1 if token.value == "(" else -1
+
+                        if not depth:
+                            break
+
+                if self.accept_op("->"):
+                    self.results[self.tokens[index + 1].value] = self.type_expr()
+
+        self.pos = 0
+
+    # -- types -------------------------------------------------------------
+
+    def type_expr(self) -> Constraint:
+        parts = [self.type_part()]
+
+        while self.accept_op("|"):
+            parts.append(self.type_part())
+
+        whole = AnyOf(*parts)
+        return whole if len(whole.parts) > 1 else parts[0]
+
+    def type_part(self) -> Constraint:
+        token = self.next()
+
+        if token.kind in ("int", "string"):
+            return OneOf(token.value)
+
+        if token.kind == "op" and token.value == "-":
+            return OneOf(-self.expect_int())
+
+        if token.kind != "name":
+            raise self.error("expected a type", token)
+
+        if not token.quoted:
+            if token.value in ("true", "false", "none"):
+                return OneOf({"true": True, "false": False, "none": None}[token.value])
+
+            if token.value == "int" and self.is_word("in"):
+                self.next()
+                low = self.optional_int()
+                self.expect_op("..")
+                high = self.optional_int()
+
+                try:
+                    return IntRange(low, high)
+                except ValueError as exc:
+                    raise self.error(str(exc), token) from None
+
+            if token.value in BUILTIN:
+                return IsKind(BUILTIN[token.value])
+
+        if token.value not in self.type_names:
+            raise self.error(f"unknown type {token.value!r}", token)
+
+        return Named(EntityID(token.value))
+
+    def fields(self) -> tuple[Field, ...]:
+        """Read ``(NAME[?][: TYPE][...], ...)``."""
+
+        self.expect_op("(")
+        found: tuple[Field, ...] = ()
+
+        if self.accept_op(")"):
+            return found
+
+        while True:
+            token = self.next()
+
+            if token.kind != "name":
+                raise self.error("expected a field name", token)
+
+            mark = "?" if self.accept_op("?") else ""
+            constraint = self.type_expr() if self.accept_op(":") else None
+
+            # ``...`` is the tokens ``..`` and ``.``, so that ``int in 0.....`` reads.
+            if self.is_op("..") and self.is_op(".", 1) and self.peek(1).column == self.peek().column + 2:
+                if mark:
+                    raise self.error("a field is optional or rest, not both: a rest field must come last")
+
+                self.pos += 2
+                mark = "..."
+
+            new = Field(token.value, constraint, mark)
+
+            if message := field_error(found, new):
+                raise self.error(message, token)
+
+            found += (new,)
+
+            if self.accept_op(","):
+                continue
+
+            self.expect_op(")")
+            return found
+
+    def record_type(self) -> Type:
+        fields = self.fields()
+        self.end_of_statement()
+        return named_type("record", (Shape("", fields),))
+
+    def type_declaration(self, type_name: str) -> Type:
+        self.expect_op("=")
+
+        if self.peek().kind != "newline":
+            constraint = self.type_expr()
+            self.end_of_statement()
+            return Type("union", (), constraint)
+
+        self.next()
+
+        if self.peek().kind != "indent":
+            raise self.error("expected an indented block")
+
+        self.next()
+        shapes: list[Shape] = []
+
+        while self.peek().kind not in ("dedent", "eof"):
+            token = self.next()
+
+            if token.kind != "name":
+                raise self.error("expected a shape name", token)
+
+            shape = shape_of(token.value, self.fields(), "variant")
+
+            if any(other.tag == shape.tag for other in shapes):
+                raise self.error(f"{token.value!r} is already a shape of {type_name!r}", token)
+
+            shapes.append(shape)
+            self.end_of_statement()
+
+        if self.peek().kind == "dedent":
+            self.next()
+
+        return named_type("variant", tuple(shapes))
 
     # -- declarations ------------------------------------------------------
 
@@ -156,7 +388,17 @@ class _Parser:
             if token.kind == "indent":
                 raise self.error("unexpected indent")
 
-            if self.is_word("cell"):
+            if self.is_word("type") or self.is_word("record"):
+                end = self.spans.get(self.pos)
+
+                if end is None:
+                    raise self.error("expected a name", self.peek(1))
+
+                self.next()
+                name = self.declaration_name("type").value
+                self.pos = end
+                entities[EntityID(name)] = self.declared_types[name].constraint
+            elif self.is_word("cell"):
                 name, content = self.cell()
                 entities[EntityID(name)] = content
             elif self.is_word("fn"):
@@ -165,13 +407,17 @@ class _Parser:
                 used_by[name] = used
             else:
                 raise self.error(
-                    "expected a 'cell' or 'fn' declaration, found " + _describe(token)
+                    "expected a 'type', 'record', 'cell' or 'fn' declaration, found " + _describe(token)
                 )
 
         for name, used in used_by.items():
             used.update(self.extra.get(name, {}))
 
-        return _merge(base, entities, used_by, self.declared)
+        described: dict[str, list[tuple[str, Relation]]] = {
+            "names": [(name, type_relation(EntityID(name), one)) for name, one in self.declared_types.items()],
+            "signature": [(name, signature_relation(EntityID(name), one)) for name, one in self.signatures.items()],
+        }
+        return _merge(base, entities, used_by, self.declared, described)
 
     def declaration_name(self, kind: str) -> Token:
         token = self.next()
@@ -179,12 +425,16 @@ class _Parser:
         if token.kind != "name":
             raise self.error("expected a name", token)
 
-        if not token.quoted and token.value in RESERVED:
+        # ``record`` may be a local name, but no declaration takes it.
+        if not token.quoted and (token.value in RESERVED or token.value == "record"):
             raise self.error(
                 f"{token.value!r} is reserved and cannot be declared "
                 f"(write it in backquotes to use it as a name)",
                 token,
             )
+
+        if kind == "type" and not token.quoted and token.value in BUILTIN:
+            raise self.error(f"{token.value!r} is a built-in type", token)
 
         if token.value in self.declared:
             raise self.error(f"{token.value!r} is already declared", token)
@@ -196,30 +446,7 @@ class _Parser:
         self.next()
         name = self.declaration_name("cell")
         self.expect_op(":")
-        type_token = self.next()
-
-        if type_token.kind != "name" or type_token.quoted:
-            raise self.error("expected a cell type", type_token)
-
-        constraint: IntRange | IsKind
-
-        if type_token.value == "int":
-            if self.is_word("in"):
-                self.next()
-                low = self.optional_int()
-                self.expect_op("..")
-                high = self.optional_int()
-
-                try:
-                    constraint = IntRange(low, high)
-                except ValueError as exc:
-                    raise self.error(str(exc), type_token) from None
-            else:
-                constraint = IsKind("int")
-        elif type_token.value in _TYPE_KINDS:
-            constraint = IsKind(_TYPE_KINDS[type_token.value])
-        else:
-            raise self.error(f"unknown cell type {type_token.value!r}", type_token)
+        constraint = self.type_expr()
 
         self.expect_op("=")
         initial = self.data()
@@ -239,8 +466,20 @@ class _Parser:
         self.next()
         name = self.declaration_name("fn")
         self.expect_op("(")
-        params = self.params()
+        types: dict[str, Constraint] = {}
+        params = self.params(types)
+        result = self.type_expr() if self.accept_op("->") else None
         self.expect_op(":")
+        self.env = Known(self.types, self.results.get)
+
+        for param in params:
+            self.env = self.env.declare(param, types.get(param))
+
+        signature = Signature(tuple((param, types.get(param)) for param in params), result)
+
+        if signature.typed():
+            self.signatures[name.value] = signature
+
         self.locals = list(params)
         self.used = {}
         self.mode = _ORDINARY
@@ -253,8 +492,11 @@ class _Parser:
 
         return name.value, function, self.used
 
-    def params(self) -> list[str]:
-        """Read parameter names up to and including the closing ``)``."""
+    def params(self, types: dict[str, Constraint] | None = None) -> list[str]:
+        """Read parameter names up to and including the closing ``)``.
+
+        ``types`` collects ``: TYPE``, which only a declaration allows.
+        """
 
         names: list[str] = []
 
@@ -269,6 +511,9 @@ class _Parser:
                 raise self.error(f"duplicate parameter {token.value!r}", token)
 
             names.append(token.value)
+
+            if types is not None and self.accept_op(":"):
+                types[token.value] = self.type_expr()
 
             if self.accept_op(","):
                 continue
@@ -308,7 +553,7 @@ class _Parser:
         return self.block()
 
     def block(self) -> Any:
-        mark = len(self.locals)
+        mark, env = len(self.locals), self.env
         items: list[tuple] = []
 
         while self.peek().kind not in ("dedent", "eof"):
@@ -318,6 +563,7 @@ class _Parser:
             self.next()
 
         del self.locals[mark:]
+        self.env = env
         return self.fold(items)
 
     def fold(self, items: list[tuple]) -> Any:
@@ -352,6 +598,9 @@ class _Parser:
         if self.is_word("elif") or self.is_word("else"):
             raise self.error(f"{token.value} without if")
 
+        if self.is_word("match") and self.peek(1).kind == "name" and self.is_op(":", 2):
+            return self.match_statement()
+
         if self.at_write():
             return ("expr", self.assignment())
 
@@ -371,6 +620,7 @@ class _Parser:
         )
         self.end_of_statement()
         self.locals.append(name.value)
+        self.env = self.env.bind(name.value, value)
         return ("let", name.value, value, token)
 
     def if_statement(self) -> tuple:
@@ -381,7 +631,7 @@ class _Parser:
             self.next()
             condition = self.expr()
             self.expect_op(":")
-            branches.append((condition, self.suite()))
+            branches.append((condition, self.suite_knowing(self.env.narrow(condition))))
 
         if not self.is_word("else"):
             raise self.error("an if needs an else part", token)
@@ -394,6 +644,76 @@ class _Parser:
             node = ("if", condition, then, node)
 
         return ("expr", node)
+
+    def suite_knowing(self, env: Known) -> Any:
+        outer, self.env = self.env, env
+
+        try:
+            return self.suite()
+        finally:
+            self.env = outer
+
+    def match_statement(self) -> tuple:
+        """``match NAME:`` is an ``if`` chain on the first part of ``NAME``."""
+
+        token = self.next()
+        subject = self.next()
+        name = subject.value
+        declared = self.env.variant(name) if name in self.locals else None
+
+        if declared is None:
+            raise self.error("match needs a variant", subject)
+
+        type_name = self.env.names[name][0]
+        self.expect_op(":")
+        self.end_of_statement()
+
+        if self.peek().kind != "indent":
+            raise self.error("expected an indented block")
+
+        self.next()
+        cases: list[tuple[Shape, Any]] = []
+        other = None
+
+        while self.peek().kind not in ("dedent", "eof"):
+            case = self.next()
+
+            if case.value == "else" and not case.quoted:
+                if not cases:
+                    raise self.error("match needs at least one case", case)
+
+                self.expect_op(":")
+                other = self.suite()
+                break
+
+            shape = next((one for one in declared.shapes if one.name == case.value), None)
+
+            if case.kind != "name" or shape is None:
+                raise self.error(f"{type_name!r} has no shape {case.value!r}", case)
+
+            if any(shape == one for one, _ in cases):
+                raise self.error(f"{shape.name!r} is already a case", case)
+
+            self.expect_op(":")
+            cases.append((shape, self.suite_knowing(self.env.narrowed(name, shape))))
+
+        if self.peek().kind == "dedent":
+            self.next()
+        elif self.peek().kind != "eof":
+            raise self.error("'else' must be the last case")
+
+        if other is None:
+            missing = [shape.name for shape in declared.shapes if all(shape != one for one, _ in cases)]
+
+            if missing:
+                raise self.error(f"match does not cover {', '.join(missing)}", token)
+
+            other = ("raise", ("lit", "no_shape"), ("arg", name))
+
+        for shape, body in reversed(cases):
+            other = ("if", ("eq", ("item", ("arg", name), _ZERO), ("lit", shape.tag)), body, other)
+
+        return ("expr", other)
 
     def assignment(self) -> Any:
         node = self.write()
@@ -546,9 +866,13 @@ class _Parser:
         return node
 
     def indexes(self, node: Any) -> Any:
-        """``node`` with any number of ``[INDEX]`` or ``[START:END]`` after it."""
+        """``node`` with any number of ``[INDEX]``, ``[START:END]`` or ``.FIELD`` after it."""
 
-        while self.accept_op("["):
+        while self.is_op("[") or self.is_op("."):
+            if self.next().value == ".":
+                node = self.field_access(node)
+                continue
+
             start = None if self.is_op(":") else self.expr()
 
             if self.accept_op(":"):
@@ -559,6 +883,39 @@ class _Parser:
             self.expect_op("]")
 
         return node
+
+    def field_access(self, node: Any) -> Any:
+        """``node.FIELD``, after the dot: an item, or a slice for a rest field."""
+
+        token = self.next()
+
+        if token.kind != "name":
+            raise self.error("expected a field name", token)
+
+        subject = repr(node[1]) if node[:1] == ("arg",) else "this value"
+        info = self.env.type_of(node) if self.mode == _ORDINARY else None
+
+        if info is None:
+            raise self.error(f"the type of {subject} is not known here", token)
+
+        type_name, shape = info
+
+        if shape is None:
+            raise self.error(f"{subject} may have any shape of {type_name!r} here", token)
+
+        for at, one in enumerate(shape.fields, shape.offset):
+            if one.name != token.value:
+                continue
+
+            if one.mark != "...":
+                return ("item", node, ("lit", at))
+
+            if node[:1] != ("arg",):
+                raise self.error("a rest field needs a parameter or let name before '.'", token)
+
+            return ("slice", node, ("lit", at), ("len", node))
+
+        raise self.error(f"{shape.name or type_name!r} has no field {token.value!r}", token)
 
     def slice_end(self, node: Any) -> Any:
         if not self.is_op("]"):
@@ -591,7 +948,8 @@ class _Parser:
             raise self.error("unexpected " + _describe(token))
 
         if token.kind == "name":
-            if not token.quoted and token.value in RESERVED:
+            # ``record(...)`` is the operation; ``record`` alone is a name.
+            if not token.quoted and (token.value in RESERVED or token.value == "record" and self.is_op("(", 1)):
                 return self.builtin(token)
 
             return self.name_use(token)
@@ -681,6 +1039,9 @@ class _Parser:
             self.use(token)
             return ("call", name, *self.call_args())
 
+        if call and (name in self.records or name in self.variant_shapes):
+            return self.build(token)
+
         if self.mode == _HOLES:
             if call:
                 return ("apply", ("arg", name), *self.call_args())
@@ -688,6 +1049,21 @@ class _Parser:
             return ("arg", name)
 
         raise self.error(f"unknown name {name!r}", token)
+
+    def build(self, token: Token) -> Any:
+        """``Shape(...)`` or ``Record(...)``: a tuple with its number of parts checked."""
+
+        name = token.value
+        shapes = [self.records[name]] if name in self.records else self.variant_shapes[name]
+        args = self.call_args()
+        # Two types may share a shape name: the tuple is the same for both.
+        shape = next((one for one in shapes if one.accepts(len(args))), None)
+
+        if shape is None:
+            raise self.error(f"{name!r} takes {shapes[-1].parts_text()}", token)
+
+        tag = () if shape.tag is None else (("lit", shape.tag),)
+        return ("tuple", *tag, *args)
 
     def global_function(self, token: Token) -> str:
         if token.kind != "name":
@@ -875,13 +1251,14 @@ class _Parser:
                 )
 
         self.expect_op(":")
-        saved = self.locals
+        saved, env = self.locals, self.env
         self.locals = [*captures, *params]
+        self.env = env.restrict(tuple(captures))
 
         try:
             body = self.expr()
         finally:
-            self.locals = saved
+            self.locals, self.env = saved, env
 
         return ("closure", tuple(params), tuple(captures), body)
 
@@ -985,6 +1362,7 @@ def _merge(
     entities: dict[EntityID, Any],
     used_by: dict[str, dict[str, None]],
     declared: dict[str, str],
+    described: dict[str, list[tuple[str, Relation]]],
 ) -> State:
     """The state for the declarations, over ``base`` if there is one."""
 
@@ -1001,8 +1379,11 @@ def _merge(
             entity
             for entity, value in base.values.items()
             if (relation := relation_of(value)) is not None
-            and relation.kind == LINKS_KIND
-            and relation.roles.get(FUNCTION_ROLE) in functions
+            and (
+                relation.kind == LINKS_KIND and relation.roles.get(FUNCTION_ROLE) in functions
+                or relation.kind == TYPE_KIND and relation.roles.get(TYPE_ROLE) in declared_ids
+                or relation.kind == SIGNATURE_KIND and relation.roles.get(SIGNATURE_ROLE) in declared_ids
+            )
         }
 
         for entity, value in base.values.items():
@@ -1014,26 +1395,30 @@ def _merge(
     for entity, content in entities.items():
         values[entity] = Value.create(entity, content)
 
-    for name, used in used_by.items():
-        if not used:
-            continue
-
-        links_id = EntityID(f"{name}.links")
+    def add(stem: str, relation: Relation) -> None:
+        entity = EntityID(stem)
         suffix = 0
 
-        while links_id in taken:
+        while entity in taken:
             suffix += 1
-            links_id = EntityID(f"{name}.links.{suffix}")
+            entity = EntityID(f"{stem}.{suffix}")
 
-        taken.add(links_id)
-        relation = Relation(
-            LINKS_KIND,
-            {
-                FUNCTION_ROLE: EntityID(name),
-                **{target: EntityID(target) for target in used},
-            },
-        )
-        values[links_id] = Value.create(links_id, relation)
+        taken.add(entity)
+        values[entity] = Value.create(entity, relation)
+
+    for name, used in used_by.items():
+        if used:
+            add(f"{name}.links", Relation(
+                LINKS_KIND,
+                {
+                    FUNCTION_ROLE: EntityID(name),
+                    **{target: EntityID(target) for target in used},
+                },
+            ))
+
+    for suffix_name, relations in described.items():
+        for name, relation in relations:
+            add(f"{name}.{suffix_name}", relation)
 
     ownership = {}
 
@@ -1050,8 +1435,9 @@ def _merge(
 def parse(text: str, base: State | None = None) -> State:
     """Read program text into an input-format state.
 
-    The state holds the declared cells and functions, and a links relation
-    for each function that uses global names. With ``base`` (an input-format
+    The state holds the declared types, cells and functions, a links relation
+    for each function that uses global names, and the names of types and the
+    signatures of functions. With ``base`` (an input-format
     state), it also holds every entity of ``base`` that the text does not
     declare, except the links relations of functions the text declares, and
     names resolve against ``base`` too. Raises ``SourceError``.
