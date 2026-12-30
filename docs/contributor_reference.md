@@ -85,6 +85,10 @@ semantic and security gates.
   `tools/loop` tests. Mutation campaigns and diagnostics start by hand from
   `.github/workflows/semantic-model.yml`.
 
+- The `native` job runs `python3 -B -m tests.native_checks` with the pinned LLVM
+  release and a new seed. On a failure it prints the command that repeats it.
+  Run the same command locally after changing the native translator or its tests.
+
 - Every ordinary `tests/test_*.py` module must appear in exactly one lane in
   `tests/lanes.py`. Adding a test module without assigning it to a lane, listing
   it twice, or leaving a stale lane entry makes CI fail.
