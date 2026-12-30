@@ -50,18 +50,6 @@ parenthesization is provisional.
 [[survivor]]
 kind = "constant"
 source = "elif code < 0x20 or code == 0x7F or 0xD800 <= code <= 0xDFFF:"
-occurrence = 0
-classification = "unspecified"
-reason = """
-Changing the lower control-character boundary from 0x20 to 0x21 makes U+0020
-render as a unicode escape instead of literally inside backquotes. Both forms
-parse to the same name; exact escaping is rendering layout, which is
-provisional.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "elif code < 0x20 or code == 0x7F or 0xD800 <= code <= 0xDFFF:"
 occurrence = 1
 classification = "unspecified"
 reason = """
@@ -129,18 +117,6 @@ reason = """
 Syntax rendering gives special behaviour only to modes 0 and 1. Changing
 this internal mode from 2 to 3 therefore follows the same rendering and
 rejection paths for every expression.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "condition = self.operand(other[1], locs, 0, False, 0)"
-occurrence = 2
-classification = "unspecified"
-reason = """
-This is the minimum precedence requested for a block-if condition. Raising
-it from 0 to 1 only adds parentheses when the condition itself has
-precedence 0. Parentheses preserve the parsed expression; exact rendering
-layout is provisional.
 """
 
 [[survivor]]
@@ -371,19 +347,6 @@ reason = """
 raw(...) is treated as an atom by the renderer. Its precedence marker is
 used only by prec >= need, with need at most 4, so changing 4 to 5 is
 equivalent.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "return self.operand(node, locs, 0, False, 0)"
-occurrence = 2
-classification = "unspecified"
-reason = """
-This is the minimum precedence requested for an ordinary let value. Changing
-it from 0 to 1 can only add redundant parentheses around a precedence-0
-expression, such as an inline if. The resulting expression parses identically
-and preserves behaviour; exact parenthesization is provisional rendering
-layout.
 """
 
 [[survivor]]

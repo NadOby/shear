@@ -70,7 +70,7 @@ def _base_kinds(base: State | None) -> dict[str, str]:
 class _Parser:
     def __init__(self, tokens: list[Token], base: State | None) -> None:
         self.tokens = tokens
-        self.pos = 0
+        self.pos: int  # _declarations sets it
         self.kinds = _base_kinds(base)
         self.declared: dict[str, str] = {}
         self.mode = _ORDINARY
