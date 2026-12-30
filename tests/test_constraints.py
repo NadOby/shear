@@ -17,6 +17,7 @@ from shear import (
     IntRange,
     IsKind,
     Length,
+    Named,
     Not,
     OneOf,
     Part,
@@ -665,6 +666,7 @@ ONE_OF_EACH = [
     External("even"),
     Part(1, IsKind("int")),
     Rest(2, IsKind("str")),
+    Named(EntityID("definition")),
 ]
 
 

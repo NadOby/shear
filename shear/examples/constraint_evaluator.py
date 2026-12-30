@@ -364,6 +364,8 @@ def _eval_node() -> tuple:
         )),
         # Registered External callbacks require a later continuation.
         ("external", _outcome(_lit(UNKNOWN), remaining)),
+        # A pure function does not know the state that gives a name meaning.
+        ("named", _outcome(_lit(UNKNOWN), remaining)),
     )
     for form, body in reversed(alternatives):
         cases = ("if", _eq(_arg("form"), form), body, cases)

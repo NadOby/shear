@@ -508,6 +508,8 @@ The Python reference model currently provides:
         AllOf, AnyOf, Not                     composition (section 9)
         Role                                  one role of a role map
         Part, Rest                            the parts of a tuple (below)
+        Named                                 the constraint that an entity
+                                              holds in the state (below)
         External                              a named constraint evaluated
                                               by an Evaluator
 
@@ -533,6 +535,32 @@ Unknown if any part is. A shape of a tuple is a conjunction of these with
 
     ("lit", value)    AllOf(Length(2, 2), Part(0, OneOf("lit")))
     ("sum", int...)   AllOf(Part(0, OneOf("sum")), Rest(1, IsKind("int")))
+
+`Named(entity)` holds if the subject satisfies the constraint that is the
+value of `entity` in the state of the evaluation. Its identity is the name.
+Each state gives the name a meaning, so a new version of a definition never
+changes what the name meant in an earlier state. A definition may name itself
+in a part, which describes data of any depth:
+
+    Tree = AnyOf(IsKind("int"), AllOf(IsKind("tuple"), Rest(0, Named(Tree))))
+
+`Constraint.evaluate` takes the state as an optional argument. A runtime
+supplies the state that it loads, writes to, tries or activates. Activation
+checks all cells and constraint relations against the destination state, so a
+changed definition rejects an update whose content no longer fits.
+
+A name is Unknown
+
+- without a state, or if the state holds no constraint for the entity. A
+  cell is not a definition: its content is not part of the state;
+- where it reaches itself on the same subject. `Part`, `Rest` and `Role`
+  continue with a smaller subject, where every name may be used again.
+  Evaluation therefore always ends. The result is the least fixed point:
+  `T = AnyOf(IsKind("int"), T)` is Satisfied by 1 and Unknown for "a".
+
+The evaluators written in SHEAR are functions without access to the state.
+They answer Unknown for every name, so an admission authority built on them
+refuses such content.
 
 Every subject is canonicalized before evaluation. Executable evaluators
 therefore always receive canonical content, the same form as `Value.content`,

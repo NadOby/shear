@@ -6,7 +6,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
-from typing import Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 from .canonical import (
     CanonicalNode,
@@ -15,6 +15,10 @@ from .canonical import (
     canonical_serialize,
     canonicalize,
 )
+from .identity import EntityID
+
+if TYPE_CHECKING:
+    from .state import State
 
 
 # Exceptions that escaped an evaluator during the current language run, by
@@ -184,9 +188,17 @@ class EvaluationContext:
 
 
 class _Evaluation:
-    def __init__(self, context: EvaluationContext) -> None:
+    def __init__(
+        self,
+        context: EvaluationContext,
+        state: State | None = None,
+    ) -> None:
         self.context = context
         self.remaining = context.budget
+        self.state = state
+        # Names being evaluated against the present subject, outermost first.
+        self.open: tuple[EntityID, ...] = ()
+        self._definitions: dict[EntityID, Constraint | None] = {}
 
     def step(self) -> bool:
         if self.remaining is None:
@@ -197,6 +209,28 @@ class _Evaluation:
 
         self.remaining -= 1
         return True
+
+    def within(self, part: Constraint, subject: Any) -> ConstraintResult:
+        """Evaluate against a part of the subject, where every name may be
+        used again: the subject is smaller, so evaluation still ends."""
+
+        outer, self.open = self.open, ()
+        result = part._evaluate(subject, self)
+        self.open = outer
+        return result
+
+    def definition(self, entity: EntityID) -> Constraint | None:
+        """The constraint that ``entity`` holds in the state, if any."""
+
+        if entity not in self._definitions:
+            value = None if self.state is None else self.state.values.get(entity)
+            self._definitions[entity] = (
+                Constraint.from_content(value.content)
+                if value is not None and kind_of(value.content) == "constraint"
+                else None
+            )
+
+        return self._definitions[entity]
 
 
 class Constraint(SemanticRecord):
@@ -212,12 +246,16 @@ class Constraint(SemanticRecord):
         self,
         subject: Any,
         context: EvaluationContext | None = None,
+        state: State | None = None,
     ) -> ConstraintResult:
-        """Evaluate against a subject, which is canonicalized first."""
+        """Evaluate against a subject, which is canonicalized first.
+
+        ``state`` gives names their meaning (``Named``).
+        """
 
         return self._evaluate(
             canonicalize(subject),
-            _Evaluation(context or EvaluationContext()),
+            _Evaluation(context or EvaluationContext(), state),
         )
 
     def _evaluate(
@@ -300,6 +338,14 @@ class Constraint(SemanticRecord):
 
         if name == "external":
             return External(*payload)
+
+        if name == "named":
+            entity = payload[0]
+            return Named(
+                EntityID(entity[2])
+                if kind_of(entity) == "entity_id"
+                else entity
+            )
 
         raise ValueError(f"unknown semantic constraint: {name}")
 
@@ -632,10 +678,7 @@ class Role(Constraint):
 
         for key, content in subject[2]:
             if key == self.name:
-                return self.part._evaluate(
-                    content,
-                    evaluation,
-                )
+                return evaluation.within(self.part, content)
 
         return ConstraintResult.VIOLATED
 
@@ -719,7 +762,7 @@ class Part(Constraint):
         if kind_of(subject) != "tuple" or self.at >= len(subject[2]):
             return ConstraintResult.VIOLATED
 
-        return self.part._evaluate(subject[2][self.at], evaluation)
+        return evaluation.within(self.part, subject[2][self.at])
 
 
 @dataclass(frozen=True, eq=False)
@@ -752,7 +795,7 @@ class Rest(Constraint):
         unknown = False
 
         for item in subject[2][self.start:]:
-            result = self.part._evaluate(item, evaluation)
+            result = evaluation.within(self.part, item)
 
             if result is ConstraintResult.VIOLATED:
                 return result
@@ -765,3 +808,40 @@ class Rest(Constraint):
             if unknown
             else ConstraintResult.SATISFIED
         )
+
+
+@dataclass(frozen=True, eq=False)
+class Named(Constraint):
+    """The constraint that an entity holds in the state of the evaluation.
+
+    The name is the identity; each state gives it a meaning, so one version
+    of a definition is never confused with another. The result is
+    ``UNKNOWN`` without a state, without such a definition, and where the
+    name reaches itself again without going into a part of the subject.
+    """
+
+    entity: EntityID
+    _name = "named"
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.entity, EntityID):
+            raise TypeError("a constraint is named by an EntityID")
+
+    def _payload(self) -> tuple[Any, ...]:
+        return (canonicalize(self.entity),)
+
+    def _check(
+        self,
+        subject: Any,
+        evaluation: _Evaluation,
+    ) -> ConstraintResult:
+        definition = evaluation.definition(self.entity)
+
+        if definition is None or self.entity in evaluation.open:
+            return ConstraintResult.UNKNOWN
+
+        outer = evaluation.open
+        evaluation.open = (*outer, self.entity)
+        result = definition._evaluate(subject, evaluation)
+        evaluation.open = outer
+        return result

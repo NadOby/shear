@@ -122,16 +122,19 @@ def _evaluate_admission_constraint(
     constraint: Constraint,
     subject: Any,
     context: EvaluationContext,
+    state: State,
 ) -> ConstraintResult:
     """Evaluate through an optional admission authority, without fallback.
 
-    Ordinary EvaluationContext retains existing runtime behavior.
+    ``state`` is the one being admitted; it gives named constraints their
+    meaning. Ordinary EvaluationContext retains existing runtime behavior.
     A custom context may expose an evaluate_constraint hook whose verdict
-    must come from its selected authority (e.g. authenticated SHEAR).
+    must come from its selected authority (e.g. authenticated SHEAR). The
+    hook does not receive the state, so it cannot establish a name.
     """
     evaluate = getattr(context, "evaluate_constraint", None)
     if evaluate is None:
-        return constraint.evaluate(subject, context)
+        return constraint.evaluate(subject, context, state)
 
     if not callable(evaluate):
         raise TypeError("admission evaluator must be callable")
@@ -255,6 +258,7 @@ def _failed_constraint_relation(
             constraint,
             role_subject(relation, content_of),
             context,
+            state,
         )
 
         if outcome is not ConstraintResult.SATISFIED:
@@ -294,10 +298,11 @@ def _check_content(
     declaration: CellDeclaration,
     content: object,
     context: EvaluationContext,
+    state: State,
     operation: str,
 ) -> None:
     result = _evaluate_admission_constraint(
-        declaration.constraint, content, context,
+        declaration.constraint, content, context, state,
     )
 
     if result is not ConstraintResult.SATISFIED:
@@ -335,6 +340,7 @@ class Version:
                 declaration,
                 declaration.initial,
                 context,
+                state,
                 "initial content",
             )
 
@@ -539,6 +545,7 @@ class Runtime:
                 self._active._declarations[cell],
                 canonical,
                 self._context,
+                self._active.state,
                 "write",
             )
 
@@ -840,7 +847,7 @@ class Runtime:
                 )
 
             outcome = _evaluate_admission_constraint(
-                declaration.constraint, content, context,
+                declaration.constraint, content, context, result.destination,
             )
 
             if outcome is not ConstraintResult.SATISFIED:

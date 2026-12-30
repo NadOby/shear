@@ -1,4 +1,4 @@
-source_blob = "815d85ef89ae88370a30de105385ac46f0c1e689"
+source_blob = "6c992b3c32ec7b043a5b10e0d6f2b64c3221a700"
 
 [[survivor]]
 kind = "constant"
@@ -153,6 +153,16 @@ classification = "equivalent"
 reason = """
 This occurrence is Rest's eq=False flag. Dataclass equality over the position
 and semantic constraint agrees with canonical semantic equality.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "@dataclass(frozen=True, eq=False)"
+occurrence = 17
+classification = "equivalent"
+reason = """
+This occurrence is Named's eq=False flag. Dataclass equality over the entity
+agrees with canonical semantic equality.
 """
 
 [[survivor]]
