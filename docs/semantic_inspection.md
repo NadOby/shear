@@ -493,7 +493,7 @@ Before accepting implementation:
 2. Verify Unicode code-point indexing and slicing.
 3. Verify maps with differing insertion orders.
 4. Verify record field ordering and missing fields.
-5. Verify all nine constraint argument schemas.
+5. Verify all eleven constraint argument schemas.
 6. Verify shallow preservation of nested semantic types.
 7. Verify large strings, bytes, maps and collections
    without eager proportional-size materialization.

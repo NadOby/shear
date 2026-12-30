@@ -283,7 +283,7 @@ Execution must establish all of the following:
 1. The new operation can construct Cell, Constraint and
    Relation semantic records from runtime-computed fields.
 
-2. All nine constraint forms reconstruct with their
+2. All eleven constraint forms reconstruct with their
    original canonical identities.
 
 3. Reconstruction handles nested and empty compositions,
@@ -326,7 +326,7 @@ Build one ordinary SHEAR function that:
 4. Calls `record("constraint", computed_fields)`.
 5. Returns both the original and reconstructed values.
 
-The implementation must work for all nine forms using
+The implementation must work for all eleven forms using
 one generic construction facility.
 
 The independent oracle verifies semantic identity.

@@ -1,8 +1,8 @@
 """GH-290: names for constraints, to build types from.
 
 See docs/experimental/GH-290-plan.md. A type is ordinary data: a disjunction of
-shapes made from constraints on the parts of a tuple. ``bind`` ties each name to one version of its
-definition, so equal constraints always mean the same.
+shapes made from constraints on the parts of a tuple. ``bind`` ties each name to one
+version of its definition, so equal constraints always mean the same.
 """
 from __future__ import annotations
 
