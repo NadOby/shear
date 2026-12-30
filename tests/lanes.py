@@ -11,6 +11,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -230,6 +231,15 @@ def _run_lane(lane: str) -> tuple[int, str]:
     return done.returncode, done.stdout + done.stderr
 
 
+def failed_tests(output: str) -> list[str]:
+    """Each failed test that the unittest output of a lane names, once."""
+
+    return list(dict.fromkeys(
+        " ".join(found)
+        for found in re.findall(r"^(FAIL|ERROR): (.+)$", output, re.MULTILINE)
+    ))
+
+
 def run_all(
     jobs: int | None = None,
     run: Callable[[str], tuple[int, str]] = _run_lane,
@@ -239,7 +249,8 @@ def run_all(
     Each lane runs exactly the command it runs alone, so this executes the
     same tests as running the lanes one by one. Each lane's output is printed
     as soon as it finishes, grouped in GitHub Actions, then a timing table in
-    ``LANES`` order; the result fails if any lane fails.
+    ``LANES`` order; the result fails if any lane fails. The last lines name
+    every failed test, so the end of a log is enough to see all of them.
     """
 
     lanes = list(LANES)
@@ -278,7 +289,19 @@ def run_all(
         status = "ok" if code == 0 else "FAILED"
         print(f"  {lane:<24} {status:<6} {seconds:6.1f}s")
 
-    return 0 if all(code == 0 for code, _, seconds in results) else 1
+    failed = {lane: output for lane, (code, output, _) in zip(lanes, results) if code != 0}
+
+    if not failed:
+        print("all lanes passed")
+        return 0
+
+    print(f"FAILED lanes: {len(failed)} of {len(lanes)}")
+
+    for lane, output in failed.items():
+        for name in failed_tests(output) or ["no failed test is named, see the lane's output"]:
+            print(f"  {lane}: {name}")
+
+    return 1
 
 
 def main(argv: list[str] | None = None) -> int:

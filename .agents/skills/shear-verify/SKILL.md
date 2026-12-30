@@ -31,6 +31,9 @@ python3 .agents/skills/shear-verify/scripts/run.py all --dry-run
 
 ## Preview and recovery
 
+A lane run ends with `all lanes passed` or with a `FAILED lanes` list of every
+failed test. Read the whole list and report every entry, not only the last one.
+
 On failure, record the failing case and revision. Isolate timing-sensitive
 checks, diagnose the cause and replay the failing case after the fix.
 
