@@ -153,8 +153,13 @@ class MeaningTests(unittest.TestCase):
         self.check({A: inner}, Rest(0, Named(A)), ((((1,), (True,)), VIO), (((0,), (1,)), SAT)))
 
     def test_what_a_later_name_establishes_is_used_by_an_earlier_one(self):
-        definitions = {A: AnyOf(AllOf(Named(B), INT), Named(C)), B: AnyOf(Named(C), STR), C: Named(B)}
-        self.check(definitions, AllOf(Named(A), Named(B), Named(C)), ((1, UNK), ("x", SAT)))
+        # B is met while A is open, so only a second pass can use what A turned out to be.
+        definitions = {A: AnyOf(Named(B), INT), B: Named(A)}
+        self.check(definitions, AllOf(Named(A), Named(B)), ((1, SAT), ("x", UNK)))
+        self.check(definitions, Not(AllOf(Named(A), Named(B))), ((1, VIO), ("x", UNK)))
+        # The same at every level: the outer part needs what the inner one gives.
+        nested = {A: AnyOf(Named(B), OneOf(()), Part(0, AllOf(Named(A), Named(B)))), B: Named(A)}
+        self.check(nested, AllOf(Named(A), Named(B)), ((((((),),),), SAT), ((((1,),),), UNK)))
 
     def test_the_cost_does_not_explode(self):
         """Steps for shapes that share a recursive part, shared definitions and names that all use each other."""

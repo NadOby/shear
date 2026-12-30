@@ -567,8 +567,8 @@ definition each time it is evaluated. An External evaluator may be called again
 in a later pass.
 
 A name is not a relation. An update that renames or removes a definition does
-not rewrite the constraints that name it. Their cells become Unknown and the
-update is rejected.
+not rewrite the constraints that name it. The name is then Unknown, and the
+update is rejected if a cell or constraint relation depends on it.
 
 The reference model uses host recursion, about nine Python frames for each
 level of a recursive type. Data nested about a hundred levels deep raises the
