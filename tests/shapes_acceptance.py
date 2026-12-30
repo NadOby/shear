@@ -170,7 +170,8 @@ class Typed:
         return self.rng.random() < share
 
     def field(self):
-        return self.rng.choice((INT, INT, NATURAL, STR, TUPLE, "T", "T", "U", ANY, (INT, "T"), (NONE, STR)))
+        return self.rng.choice((INT, INT, NATURAL, STR, TUPLE, "T", "T", "U", ANY, (INT, "T"), (NONE, STR), ("T", "U"),
+                                ("T", TUPLE)))
 
     def shape(self, tag):
         rest = (self.field(),) if self.chance(.2) else None
@@ -375,6 +376,8 @@ class Switching(Machine):
 
 LIST = {"T": [("end", [], None), ("node", [INT, "T"], None)]}
 TREE = {"T": [("leaf", [INT], None), ("node", ["T", "T"], None), ("many", [STR], ("T",))]}
+BOTH = {"T": [("leaf", [INT], None), ("node", [("T", "U")], None)], "U": [("end", [], None), ("up", ["T"], None)]}
+LOOSE = {"T": [("leaf", [INT], None), ("node", [("T", TUPLE)], None)]}
 OPEN = {"T": [("one", [INT], None), ("one", [INT, STR], None), ("two", [("T", NONE)], None)]}
 x, op = arg("x"), arg("op")
 
@@ -443,6 +446,16 @@ CASES = (
      "guarantees", (), SAT, 0),
     ("one of two results", TREE, "T", ("if", ("eq", x, lit(0)), x, ("tuple", lit("leaf"), lit(1))), "T",
      "guarantees", (), SAT, 0),
+    ("a union of types", BOTH, "T", tagged(("node", ("let", "y", item(x, 1), ("if", is_tag(item(arg("y"), 0), "up"),
+                                            ("call", "main", item(arg("y"), 1)), lit(0)))), last=lit(0)), ANY,
+     "requires", (3, 2, 3, 2), SAT, 0),
+    ("too wide a union", BOTH, "T", tagged(("node", ("call", "main", item(x, 1))), last=lit(0)), ANY,
+     "requires", (3, 2), UNK, 0),
+    ("rebuilt with a union", BOTH, "T", tagged(("node", ("tuple", lit("node"), item(x, 1))), last=x), "T",
+     "guarantees", (), SAT, 0),
+    ("joined with a union", BOTH, "T", ("if", ("eq", ("len", x), lit(1)), lit(("leaf", 1)), x), "T",
+     "guarantees", (), SAT, 0),
+    ("itself or any tuple", LOOSE, "T", tagged(("node", item(x, 1)), last=lit(0)), ANY, "operation", (3, 2), SAT, 0),
     ("an optional child", OPEN, "T", tagged(("two", ("if", ("eq", item(x, 1), lit(None)), lit(0),
                                                     ("call", "main", item(x, 1)))), ("one", lit(0))), ANY,
      "requires", (3, 2, 3), SAT, 0),
@@ -688,6 +701,16 @@ class Acceptance:
         same = made(LIST, tagged(("end", lit(0)), ("node", lit(2))))
         assert not refused(old, same, {"main", "pass", "size"}), "the type did not change"
         assert not refused(old, old, {"main"}) and not module.review(old, old).checked
+        # A type with a union of types in a field grows, and its values are passed on.
+        def passing(types):
+            t = {name: as_constraint(shapes, one) for name, one in types.items()}
+            typed = as_constraint(shapes, "T")
+            return module.Program({"make": (fn("n"), lit(("leaf", 1))), "keep": (fn("x"), lit(0)), "main": (
+                fn("n"), ("call", "keep", ("call", "make", arg("n"))))}, {
+                    "make": module.Contract({}, typed), "keep": module.Contract({"x": typed}, INT)}, t)
+        wider, narrower = passing({**BOTH, "U": [*BOTH["U"], ("more", [], None)]}), passing(BOTH)
+        assert not refused(narrower, wider, {"main"}), "a grown union is passed on"
+        assert ("main", "requires") in refused(wider, narrower, {"main"}), "old values may not fit"
         # An unrelated type does not make a change.
         more = module.Program(old.functions, old.contracts, {})
         assert not module.review(old, more).checked, "bound names must keep their definitions"

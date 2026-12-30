@@ -98,6 +98,14 @@ def inner(constraint):
     return (), lambda: constraint
 
 
+def unversioned(constraint):
+    """The constraint with its names unbound: what stays the same when a type changes."""
+    if isinstance(constraint, Named):
+        return Named(constraint.name)
+    parts, make = inner(constraint)
+    return make(*map(unversioned, parts))
+
+
 def names(constraint, below=True):
     """The unbound names used, without those below a part unless ``below``."""
     if isinstance(constraint, Named):

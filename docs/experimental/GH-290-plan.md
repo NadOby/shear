@@ -65,13 +65,16 @@ can state, so up to three operations may stay Unknown. The owner decides the nex
 
 ## Amendments
 
-The acceptance changed after the first implementation existed, and before the review.
-Every change is visible against `cd60552`.
+The acceptance changed after the first implementation existed. Every change is
+visible against `cd60552`.
 
-- Generated programs became smaller and more numerous, because most of a large
-  program never ran. `main` usually matches on the result of a call. Without that, only
-  one generated update in 40 programs broke anything.
-- Planted wrong rules survived, so 13 fixed programs were added.
+- Generated programs became smaller, because most of a large program never ran. The
+  default fell from 300 programs to 100, and criterion 1 from 40 pairs of types to 12
+  with lower minimum counts. More seeds replace them.
+- `main` usually matches on the result of a call. Without that, only one generated
+  update in 40 programs broke anything.
+- Planted wrong rules survived, so fixed programs were added.
 - `check` gained `search=False`, because looking for missing facts took most of the time.
-- Values that cannot be encoded as text are skipped, and a verdict that is rare by
-  chance no longer fails criterion 2.
+- Values that cannot be encoded as text are skipped. Criterion 2 counts requirements
+  and guarantees together when it asks for every verdict.
+- After the review, fields can be a union of types, in generated and fixed programs.

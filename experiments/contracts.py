@@ -74,8 +74,8 @@ class Part:
     """The values of one kind: ``values`` are (key, value) pairs if exact.
 
     For tuples ``cases`` holds a Case for each possible shape, and ``names`` the
-    bound names that every value is known to satisfy. Names alone are opened into
-    cases when the parts matter.
+    constraints that every value is known to satisfy: bound names, and unions of types
+    in a field. Names alone are opened into cases when the parts matter.
     """
 
     values: tuple | None = None
@@ -254,7 +254,8 @@ def opened(part):
         return part
     result = Part(None, part.lo, part.hi)
     for name in sorted(part.names, key=label):
-        result = meet_tuples(result, opened(allowed_by(name.definition).part("tuple")))
+        promised = opened(allowed_by(meaning(name)).part("tuple"))
+        result = None if promised is None else meet_tuples(result, promised)
         if result is None:
             return None
     return replace(result, names=result.names | part.names) if result.values is None else result
@@ -450,6 +451,36 @@ def allowed_by(constraint, negated=False, shallow=False):
     return kept(("allowed", key, negated, shallow), lambda: abstraction(constraint, negated, shallow))
 
 
+def meaning(name):
+    return name.definition if isinstance(name, shapes.Named) else name
+
+
+def joins_types(constraint):
+    """Whether describing the constraint would open a name to join it with other tuples."""
+    def outside(part, kind):
+        return isinstance(part, kind) or not isinstance(part, (shapes.Part, shapes.Rest)) and any(
+            outside(each, kind) for each in shapes.inner(part)[0])
+    if isinstance(constraint, (shapes.Part, shapes.Rest)):
+        return False
+    parts = shapes.inner(constraint)[0]
+    if isinstance(constraint, AnyOf) and any(outside(part, shapes.Named) for part in parts):
+        if sum("tuple" in allowed_by(part, shallow=True).kinds for part in parts) > 1:
+            return True
+    return any(map(joins_types, parts))
+
+
+def closed(constraint):
+    """What a field can hold. A union of types stays closed like a name, because one of
+    them may be the type whose field this is."""
+    if not joins_types(constraint):
+        return allowed_by(constraint)
+    known = allowed_by(constraint, shallow=True)
+    part = known.part("tuple")
+    if part is None or part.values is not None:
+        return known
+    return fact({**dict(known.parts), "tuple": replace(part, names=frozenset({constraint}))})
+
+
 def abstraction(constraint, negated, shallow):
     if constraint is None:
         return TOP
@@ -493,31 +524,31 @@ def abstraction(constraint, negated, shallow):
         case shapes.Part(at) if not negated:
             if shallow or at >= PARTS:
                 return of_kinds("tuple", lo=at + 1)
-            items = [TOP] * at + [allowed_by(constraint.part)]
+            items = [TOP] * at + [closed(constraint.part)]
             return fact({"tuple": tuples([case(items, TOP, at + 1)])})
         case shapes.Rest(start) if not negated:
             if shallow or start >= PARTS:
                 return of_kinds("tuple")
-            return fact({"tuple": tuples([case([TOP] * start, allowed_by(constraint.part))])})
+            return fact({"tuple": tuples([case([TOP] * start, closed(constraint.part))])})
     return TOP
 
 
 # -- checkers ------------------------------------------------------------------
 
 def label(name):
-    return f"{name.name}@{name.version}"
+    return f"{name.name}@{name.version}" if isinstance(name, shapes.Named) else f"#{interned(name)}"
 
 
 def encode(value, implied=lambda name: ()):
     """A Fact as SHEAR data: atoms (kind, key or none, low, high, parts, rest, names).
 
     ``parts`` and ``rest`` are encoded facts about a tuple, or none where nothing is known.
-    ``implied`` gives more names that a name implies.
+    ``implied`` gives more names that a name below the first level implies.
     """
     def inner(item):
-        return None if item.parts == TOP.parts else atoms(item)
+        return None if item.parts == TOP.parts else atoms(item, implied)
 
-    def atoms(value):
+    def atoms(value, implied):
         found = []
         for kind, part in value.parts:
             names = tuple(sorted({label(n) for name in part.names for n in (name, *implied(name))}))
@@ -530,11 +561,11 @@ def encode(value, implied=lambda name: ()):
             else:
                 found += [(kind, key, measure(v), measure(v), (), None, names) for key, v in part.values]
         return tuple(found)
-    return atoms(open_fact(value))
+    return atoms(open_fact(value), lambda name: ())
 
 
 def mentioned(constraint):
-    """The bound names that a constraint can ask about."""
+    """The bound names and the unions of types that a constraint can ask about."""
     def search():
         seen, todo = {}, [constraint]
         while todo:
@@ -542,9 +573,16 @@ def mentioned(constraint):
             if isinstance(part, shapes.Named) and part.version is not None and label(part) not in seen:
                 seen[label(part)] = part
                 todo.append(part.definition)
+            if isinstance(part, (shapes.Part, shapes.Rest)) and joins_types(part.part):
+                seen[label(part.part)] = part.part
             todo += shapes.inner(part)[0]
         return tuple(seen.values())
     return kept(("mentioned", interned(constraint)), search)
+
+
+def family(name):
+    """Two names of one family are versions of the same."""
+    return kept(("family", interned(name)), lambda: canonical_serialize(shapes.unversioned(name)))
 
 
 def includes(old, new):
@@ -554,12 +592,12 @@ def includes(old, new):
     pairs until each follows from the others one part further down.
     """
     def search():
-        pairs = {(a, b) for a in mentioned(old) for b in mentioned(new) if a.name == b.name}
+        pairs = {(a, b) for a in {old, *mentioned(old)} for b in {new, *mentioned(new)} if family(a) == family(b)}
         while True:
             def implied(name):
                 return [b for a, b in pairs if a == name]  # noqa: B023
             wrong = {(a, b) for a, b in pairs if a != b
-                     and checked(b.definition, encode(allowed_by(a), implied)) is not SAT}
+                     and checked(meaning(b), encode(allowed_by(a), implied)) is not SAT}
             if not wrong:
                 return (old, new) in pairs
             pairs -= wrong
@@ -569,7 +607,7 @@ def includes(old, new):
 def atoms_for(constraint, known):
     """The fact ``known`` as atoms with the names that ``constraint`` asks about."""
     wanted = mentioned(constraint)
-    return encode(known, lambda name: [new for new in wanted if new.name == name.name and new != name
+    return encode(known, lambda name: [new for new in wanted if family(new) == family(name) and new != name
                                        and includes(name, new)])
 
 
@@ -719,7 +757,10 @@ def generated(constraint: Constraint) -> tuple:
     Each atom is decided alone, so atoms that agree decide the whole fact.
     """
     empty, seen, at, atoms, calls = lit(""), var("seen"), var("at"), var("facts"), {}
-    check = "closure", ("a",), (), atom_check(constraint, "a", count(), calls)
+    decided = atom_check(constraint, "a", count(), calls)
+    if joins_types(constraint):  # a fact may know the whole union by name
+        decided = "if", ("call", "holds", ("item", var("a"), lit(6)), lit(0), lit(label(constraint))), YES, decided
+    check = "closure", ("a",), (), decided
     here = "applyv", var("check"), ("tuple", ("item", atoms, at))
     joined = "let", "c", here, ("if", ("eq", seen, empty), var("c"), ("if", ("eq", seen, var("c")), seen, MAYBE))
     step = "applyv", var("self"), ("tuple", var("self"), ("add", at, lit(1)), joined)
@@ -1494,6 +1535,9 @@ def execute(program, name, args, fuel):
         op, here = node[0], (name, path, "operation", None)
         if op in ("lit", "arg"):
             return node[1] if op == "lit" else scope[node[1]]
+        if op == "raise" and node[1] == lit(NO_SHAPE):
+            evaluate(name, node[2], (*path, 2), scope)
+            raise Stop(name, path, "covers", None)
         if op == "let":
             bound = evaluate(name, node[2], (*path, 2), scope)
             return evaluate(name, node[3], (*path, 3), {**scope, node[1]: bound})
@@ -1604,7 +1648,6 @@ def review(old, new, live=()):
     refused = [c for c in check(new, only=changed, gone=gone, search=False) if c.role != "operation" and c.verdict is not SAT and (
         rewritten(c.function) or clause(old, c) != clause(new, c)
         or (key(c) not in before if c.role == "call" else key(c) in before and before[key(c)].verdict is SAT))]
-
 
     # A running old function calls the new code, and may still hold old results.
     def during(name):
