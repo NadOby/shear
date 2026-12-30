@@ -472,18 +472,16 @@ class _Parser:
         return node
 
     def multiplicative(self) -> Any:
-        node = self.indexed()
+        node = self.indexes(self.atom())
 
         while self.is_op("*"):
             self.next()
-            node = ("mul", node, self.indexed())
+            node = ("mul", node, self.indexes(self.atom()))
 
         return node
 
-    def indexed(self) -> Any:
-        """An atom followed by any number of ``[INDEX]``."""
-
-        node = self.atom()
+    def indexes(self, node: Any) -> Any:
+        """``node`` with any number of ``[INDEX]`` after it."""
 
         while self.accept_op("["):
             node = ("item", node, self.expr())
