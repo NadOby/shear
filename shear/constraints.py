@@ -196,9 +196,48 @@ class _Evaluation:
         self.context = context
         self.remaining = context.budget
         self.state = state
-        # Names being evaluated against the present subject, outermost first.
-        self.open: tuple[EntityID, ...] = ()
         self._definitions: dict[EntityID, Constraint | None] = {}
+        # Results of names on parts of the subject. A part is known by its
+        # Python identity: the subject keeps all of them alive, and equal
+        # content is not enough, because Python's True equals 1.
+        self._known: dict[tuple[EntityID, int], ConstraintResult] = {}
+        self._visited: set[tuple[EntityID, int]] = set()
+
+    def run(self, constraint: Constraint, subject: Any) -> ConstraintResult:
+        """Evaluate in passes until a pass learns nothing.
+
+        A pass evaluates each name at most once on each part of the subject
+        and counts it as ``UNKNOWN`` where it is met again. A decisive result
+        stays right when more becomes known, so it is kept. The last pass has
+        learned nothing more, so its ``UNKNOWN`` is final.
+        """
+
+        while True:
+            learned = len(self._known)
+            self._visited.clear()
+            result = constraint._evaluate(subject, self)
+
+            if result.is_known or len(self._known) == learned:
+                return result
+
+    def named(self, entity: EntityID, subject: Any) -> ConstraintResult:
+        key = entity, id(subject)
+
+        if key in self._known:
+            return self._known[key]
+
+        definition = self.definition(entity)
+
+        if definition is None or key in self._visited:
+            return ConstraintResult.UNKNOWN
+
+        self._visited.add(key)
+        result = definition._evaluate(subject, self)
+
+        if result.is_known:
+            self._known[key] = result
+
+        return result
 
     def step(self) -> bool:
         if self.remaining is None:
@@ -209,15 +248,6 @@ class _Evaluation:
 
         self.remaining -= 1
         return True
-
-    def within(self, part: Constraint, subject: Any) -> ConstraintResult:
-        """Evaluate against a part of the subject, where every name may be
-        used again: the subject is smaller, so evaluation still ends."""
-
-        outer, self.open = self.open, ()
-        result = part._evaluate(subject, self)
-        self.open = outer
-        return result
 
     def definition(self, entity: EntityID) -> Constraint | None:
         """The constraint that ``entity`` holds in the state, if any."""
@@ -253,9 +283,9 @@ class Constraint(SemanticRecord):
         ``state`` gives names their meaning (``Named``).
         """
 
-        return self._evaluate(
+        return _Evaluation(context or EvaluationContext(), state).run(
+            self,
             canonicalize(subject),
-            _Evaluation(context or EvaluationContext(), state),
         )
 
     def _evaluate(
@@ -340,12 +370,10 @@ class Constraint(SemanticRecord):
             return External(*payload)
 
         if name == "named":
-            entity = payload[0]
-            return Named(
-                EntityID(entity[2])
-                if kind_of(entity) == "entity_id"
-                else entity
-            )
+            if len(payload) != 1 or kind_of(payload[0]) != "entity_id":
+                raise ValueError("a constraint is named by one entity")
+
+            return Named(EntityID(payload[0][2]))
 
         raise ValueError(f"unknown semantic constraint: {name}")
 
@@ -678,7 +706,10 @@ class Role(Constraint):
 
         for key, content in subject[2]:
             if key == self.name:
-                return evaluation.within(self.part, content)
+                return self.part._evaluate(
+                    content,
+                    evaluation,
+                )
 
         return ConstraintResult.VIOLATED
 
@@ -762,7 +793,7 @@ class Part(Constraint):
         if kind_of(subject) != "tuple" or self.at >= len(subject[2]):
             return ConstraintResult.VIOLATED
 
-        return evaluation.within(self.part, subject[2][self.at])
+        return self.part._evaluate(subject[2][self.at], evaluation)
 
 
 @dataclass(frozen=True, eq=False)
@@ -795,7 +826,7 @@ class Rest(Constraint):
         unknown = False
 
         for item in subject[2][self.start:]:
-            result = evaluation.within(self.part, item)
+            result = self.part._evaluate(item, evaluation)
 
             if result is ConstraintResult.VIOLATED:
                 return result
@@ -816,8 +847,8 @@ class Named(Constraint):
 
     The name is the identity; each state gives it a meaning, so one version
     of a definition is never confused with another. The result is
-    ``UNKNOWN`` without a state, without such a definition, and where the
-    name reaches itself again without going into a part of the subject.
+    ``UNKNOWN`` without a state, without such a definition, and where it
+    depends only on itself.
     """
 
     entity: EntityID
@@ -835,13 +866,4 @@ class Named(Constraint):
         subject: Any,
         evaluation: _Evaluation,
     ) -> ConstraintResult:
-        definition = evaluation.definition(self.entity)
-
-        if definition is None or self.entity in evaluation.open:
-            return ConstraintResult.UNKNOWN
-
-        outer = evaluation.open
-        evaluation.open = (*outer, self.entity)
-        result = definition._evaluate(subject, evaluation)
-        evaluation.open = outer
-        return result
+        return evaluation.named(self.entity, subject)

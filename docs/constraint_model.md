@@ -540,7 +540,7 @@ Unknown if any part is. A shape of a tuple is a conjunction of these with
 value of `entity` in the state of the evaluation. Its identity is the name.
 Each state gives the name a meaning, so a new version of a definition never
 changes what the name meant in an earlier state. A definition may name itself
-in a part, which describes data of any depth:
+in a part, which describes nested data:
 
     Tree = AnyOf(IsKind("int"), AllOf(IsKind("tuple"), Rest(0, Named(Tree))))
 
@@ -553,10 +553,26 @@ A name is Unknown
 
 - without a state, or if the state holds no constraint for the entity. A
   cell is not a definition: its content is not part of the state;
-- where it reaches itself on the same subject. `Part`, `Rest` and `Role`
-  continue with a smaller subject, where every name may be used again.
-  Evaluation therefore always ends. The result is the least fixed point:
-  `T = AnyOf(IsKind("int"), T)` is Satisfied by 1 and Unknown for "a".
+- where it depends only on itself: `T = AnyOf(IsKind("int"), T)` is
+  Satisfied by 1 and Unknown for "a". The result is the least fixed point in
+  the order of information, where Unknown lies below both answers.
+
+Evaluation runs in passes. A pass evaluates a name at most once on each part
+of the subject and counts it as Unknown where it is met again. A Satisfied or
+Violated result is kept, and another pass follows only if the last one added
+such a result and the answer is still Unknown. Evaluation therefore always
+ends, and shapes that share a recursive part cost no more than separate ones.
+Every use of a name takes one budget step, and so does every constraint of a
+definition each time it is evaluated. An External evaluator may be called again
+in a later pass.
+
+A name is not a relation. An update that renames or removes a definition does
+not rewrite the constraints that name it. Their cells become Unknown and the
+update is rejected.
+
+The reference model uses host recursion, about nine Python frames for each
+level of a recursive type. Data nested about a hundred levels deep raises the
+host's `RecursionError` and changes nothing (error_handling.md section 1).
 
 The evaluators written in SHEAR are functions without access to the state.
 They answer Unknown for every name, so an admission authority built on them

@@ -138,7 +138,45 @@ class MeaningTests(unittest.TestCase):
         for name, budget, expected in ((A, 3, (SAT, 0)), (A, 2, (UNK, 0)), (C, 9, (UNK, 7)), (MISSING, 9, (UNK, 8))):
             with self.subTest(name=name, budget=budget):
                 evaluation = _Evaluation(EvaluationContext(budget=budget), state)
-                self.assertEqual((Named(name)._evaluate(1, evaluation), evaluation.remaining), expected)
+                self.assertEqual((evaluation.run(Named(name), 1), evaluation.remaining), expected)
+
+    def test_a_result_is_used_again_on_the_same_part(self):
+        twice = AllOf(Named(A), Not(Not(Named(A))))  # five steps and one use of the definition
+        for definition, steps in ((INT, 1), (AllOf(INT, Not(STR)), 4)):
+            evaluation = _Evaluation(EvaluationContext(budget=9), state_of({A: definition}))
+            with self.subTest(definition=definition):
+                self.assertEqual((evaluation.run(twice, 1), evaluation.remaining), (SAT, 4 - steps))
+
+    def test_equal_python_values_are_different_parts(self):
+        self.check({A: INT}, Rest(0, Named(A)), (((1, True), VIO), ((True, 1), VIO), ((1, 1), SAT)))
+        inner = AllOf(IsKind("tuple"), Rest(0, INT))
+        self.check({A: inner}, Rest(0, Named(A)), ((((1,), (True,)), VIO), (((0,), (1,)), SAT)))
+
+    def test_what_a_later_name_establishes_is_used_by_an_earlier_one(self):
+        definitions = {A: AnyOf(AllOf(Named(B), INT), Named(C)), B: AnyOf(Named(C), STR), C: Named(B)}
+        self.check(definitions, AllOf(Named(A), Named(B), Named(C)), ((1, UNK), ("x", SAT)))
+
+    def test_the_cost_does_not_explode(self):
+        """Steps for shapes that share a recursive part, shared definitions and names that all use each other."""
+        shapes = AnyOf(OneOf(None), AllOf(Length(2, 2), Part(0, INT), Part(1, Named(A))),
+                       AllOf(Length(3, 3), Part(0, INT), Part(1, Named(A)), Part(2, INT)))
+        chain = None
+        for _ in range(30):
+            chain = 1, chain
+        entities = [EntityID(f"n{index}") for index in range(20)]
+        shared = {name: AllOf(Named(after), AnyOf(Named(after), OneOf(9)))
+                  for name, after in zip(entities, entities[1:])} | {entities[-1]: INT}
+        circle = {name: AnyOf(*(Named(other) for other in entities if other != name)) for name in entities}
+        for definitions, name, subject, expected in (
+                ({A: shapes}, A, chain, SAT), (shared, entities[0], 1, SAT), (circle, entities[0], "x", UNK),
+                (circle | {entities[-1]: INT}, entities[0], 1, SAT)):
+            with self.subTest(name=name, expected=expected):
+                evaluation = _Evaluation(EvaluationContext(budget=2000), state_of(definitions))
+                self.assertIs(evaluation.run(Named(name), canonicalize(subject)), expected)
+                self.assertGreater(evaluation.remaining, 0)
+
+    def test_a_part_does_not_end_the_use_of_a_name(self):
+        self.check({A: AllOf(Not(Part(0, STR)), Named(A))}, Named(A), (((1,), UNK), (("x",), VIO)))
 
 
 class ValueTests(unittest.TestCase):
@@ -156,8 +194,11 @@ class ValueTests(unittest.TestCase):
         for name in ("abc", 1, None, (A,), INT):
             content = canonicalize(Named(A))
             forged = type(content)((*content[:2], ("named", canonicalize(name))))
-            with self.subTest(content=name), self.assertRaises(TypeError):
+            with self.subTest(content=name), self.assertRaises(ValueError):
                 Constraint.from_content(forged)
+        for payload in ((), (canonicalize(A), 1)):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                Constraint.from_content(type(content)((*content[:2], ("named", *payload))))
 
     def test_programs_build_and_read_names(self):
         maker, make = EntityID("make"), ("record", ("lit", "constraint"), ("tuple", ("lit", "named"), ("arg", "of")))
@@ -176,7 +217,7 @@ class ValueTests(unittest.TestCase):
             constraint, subject = random_constraint(rng, 3), rng.choice(SUBJECTS)
             budget = rng.choice((None, *range(9)))
             evaluation = _Evaluation(EvaluationContext(budget=budget))
-            result, label = constraint._evaluate(canonicalize(subject), evaluation), (constraint, subject, budget)
+            result, label = evaluation.run(constraint, canonicalize(subject)), (constraint, subject, budget)
             pair = run(runtime, constraint_evaluator.EVALUATE, subject, constraint, budget)
             self.assertEqual(canonicalize(pair), canonicalize((result.value, evaluation.remaining)), label)
             resumed = run(runtime, constraint_continuation.EVALUATE, subject, constraint, budget, None)
