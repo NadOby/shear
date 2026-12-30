@@ -292,6 +292,7 @@ class ShorthandTests(unittest.TestCase):
         ("(x ++ y)[0]", "item(concat(x, y), 0)"),
         ("x ++ y ++ (1,)", "concat(concat(x, y), (1,))"),
         ("x ++ (y ++ x)", "concat(x, concat(y, x))"),
+        ("x ++ y * 2", "concat(x, y * 2)"),
         ("len(x)[0] * x[1] == -1", "item(len(x), 0) * item(x, 1) == -1"),
         ("x[0 if y else 1]", "item(x, 0 if y else 1)"),
         ("quote(a[0] ++ unquote(x[1]))", "quote(concat(item(a, 0), unquote(item(x, 1))))"),
@@ -321,6 +322,27 @@ class ShorthandTests(unittest.TestCase):
                 "        if x:\n            2\n        else:\n            3\n"
             )
             self.assertEqual(text_of(source), source)
+
+    def test_every_branch_may_start_with_a_let(self) -> None:
+        source = (
+            "fn f(x):\n    if x == 1:\n        let y = x\n        y\n"
+            "    elif x == 2:\n        let y = x\n        y\n"
+            "    else:\n        let y = x\n        y\n"
+        )
+        self.assertEqual(text_of(source), source)
+
+    def test_only_a_condition_without_syntax_prints_as_raw(self) -> None:
+        odd = ("seq", X, X)
+        tree = ("if", odd, ONE, ("if", odd, TWO, X))
+        text = render(load(program({EntityID("f"): Function(("x",), tree)})), EntityID("f"))
+        raw = 'raw(("seq", ("arg", "x"), ("arg", "x")))'
+        self.assertEqual(
+            text, f"fn f(x):\n    if {raw}:\n        1\n    elif {raw}:\n        2\n    else:\n        x\n")
+
+    def test_a_branch_without_its_if_is_named(self) -> None:
+        for word in ("elif x:", "else:"):
+            with self.subTest(word=word):
+                self.assertIn(word.rstrip(":").split()[0] + " without if", str(error(f"fn f(x):\n    {word}\n        1\n")))
 
     def test_a_sequence_of_one_if_prints_like_the_if(self) -> None:
         inner = ("if", X, ONE, TWO)

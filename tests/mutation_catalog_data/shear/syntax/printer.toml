@@ -1,4 +1,4 @@
-source_blob = "4b717b33e2ac6e63132e1cd716d16fc2f59b6aaf"
+source_blob = "1e9408982512b4f73eb5ea345fc036bd4710c315"
 
 [[survivor]]
 kind = "constant"
@@ -157,8 +157,8 @@ rejection paths for every expression.
 
 [[survivor]]
 kind = "constant"
-source = "0,"
-occurrence = 4
+source = "condition = self.operand(other[1], locs, 0, False, 0)"
+occurrence = 2
 classification = "unspecified"
 reason = """
 This is the minimum precedence requested for a block-if condition. Raising
@@ -170,7 +170,7 @@ layout is provisional.
 [[survivor]]
 kind = "constant"
 source = "0,"
-occurrence = 6
+occurrence = 4
 classification = "unspecified"
 reason = """
 This is the minimum precedence requested for a cell-write value. Raising it
@@ -443,4 +443,14 @@ it from 0 to 1 can only add redundant parentheses around a precedence-0
 expression, such as an inline if. The resulting expression parses identically
 and preserves behaviour; exact parenthesization is provisional rendering
 layout.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return f\"{operand(rest[0], 4)}[{operand(rest[1])}]\", 4"
+occurrence = 0
+classification = "equivalent"
+reason = """
+An indexed value is an atom for the renderer. Its precedence is only compared
+with requirements of at most 4, so changing 4 to 5 cannot change the text.
 """
