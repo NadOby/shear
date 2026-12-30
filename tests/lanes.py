@@ -30,6 +30,7 @@ LANES: dict[str, tuple[str, ...]] = {
         "test_constraint_relations",
         "test_constraints",
         "test_tuple_constraints",
+        "test_named_constraints",
         "test_evaluators",
         "test_generation",
         "test_identity",

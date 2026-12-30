@@ -508,6 +508,8 @@ The Python reference model currently provides:
         AllOf, AnyOf, Not                     composition (section 9)
         Role                                  one role of a role map
         Part, Rest                            the parts of a tuple (below)
+        Named                                 the constraint that an entity
+                                              holds in the state (below)
         External                              a named constraint evaluated
                                               by an Evaluator
 
@@ -533,6 +535,48 @@ Unknown if any part is. A shape of a tuple is a conjunction of these with
 
     ("lit", value)    AllOf(Length(2, 2), Part(0, OneOf("lit")))
     ("sum", int...)   AllOf(Part(0, OneOf("sum")), Rest(1, IsKind("int")))
+
+`Named(entity)` holds if the subject satisfies the constraint that is the
+value of `entity` in the state of the evaluation. Its identity is the name.
+Each state gives the name a meaning, so a new version of a definition never
+changes what the name meant in an earlier state. A definition may name itself
+in a part, which describes nested data:
+
+    Tree = AnyOf(IsKind("int"), AllOf(IsKind("tuple"), Rest(0, Named(Tree))))
+
+`Constraint.evaluate` takes the state as an optional argument. A runtime
+supplies the state that it loads, writes to, tries or activates. Activation
+checks all cells and constraint relations against the destination state, so a
+changed definition rejects an update whose content no longer fits.
+
+A name is Unknown
+
+- without a state, or if the state holds no constraint for the entity. A
+  cell is not a definition: its content is not part of the state;
+- where it depends only on itself: `T = AnyOf(IsKind("int"), T)` is
+  Satisfied by 1 and Unknown for "a". The result is the least fixed point in
+  the order of information, where Unknown lies below both answers.
+
+Evaluation runs in passes. A pass evaluates a name at most once on each part
+of the subject and counts it as Unknown where it is met again. A Satisfied or
+Violated result is kept, and another pass follows only if the last one added
+such a result and the answer is still Unknown. Evaluation therefore always
+ends, and shapes that share a recursive part cost no more than separate ones.
+Every use of a name takes one budget step, and so does every constraint of a
+definition each time it is evaluated. An External evaluator may be called again
+in a later pass.
+
+A name is not a relation. An update that renames or removes a definition does
+not rewrite the constraints that name it. The name is then Unknown, and the
+update is rejected if a cell or constraint relation depends on it.
+
+The reference model uses host recursion, about nine Python frames for each
+level of a recursive type. Data nested about a hundred levels deep raises the
+host's `RecursionError` and changes nothing (error_handling.md section 1).
+
+The evaluators written in SHEAR are functions without access to the state.
+They answer Unknown for every name, so an admission authority built on them
+refuses such content.
 
 Every subject is canonicalized before evaluation. Executable evaluators
 therefore always receive canonical content, the same form as `Value.content`,

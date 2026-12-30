@@ -45,7 +45,8 @@ Not caught:
 - a failure of the Python reference model itself: a Python exception that is
   not one of the language's errors (a `KeyError` from a hand-built malformed
   state, an evaluator that raises, the host recursion limit in
-  canonicalization). It is a defect of the model, not something the program
+  canonicalization or constraint evaluation). It is a defect of the model,
+  not something the program
   decided, and it ends the run as today;
 - non-termination. A tail-call loop that never ends hits no limit, so there
   is nothing to catch; that needs a step budget (bytecode.md section 8).

@@ -6,7 +6,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
-from typing import Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 from .canonical import (
     CanonicalNode,
@@ -15,6 +15,10 @@ from .canonical import (
     canonical_serialize,
     canonicalize,
 )
+from .identity import EntityID
+
+if TYPE_CHECKING:
+    from .state import State
 
 
 # Exceptions that escaped an evaluator during the current language run, by
@@ -184,9 +188,56 @@ class EvaluationContext:
 
 
 class _Evaluation:
-    def __init__(self, context: EvaluationContext) -> None:
+    def __init__(
+        self,
+        context: EvaluationContext,
+        state: State | None = None,
+    ) -> None:
         self.context = context
         self.remaining = context.budget
+        self.state = state
+        self._definitions: dict[EntityID, Constraint | None] = {}
+        # Results of names on parts of the subject. A part is known by its
+        # Python identity: the subject keeps all of them alive, and equal
+        # content is not enough, because Python's True equals 1.
+        self._known: dict[tuple[EntityID, int], ConstraintResult] = {}
+        self._visited: set[tuple[EntityID, int]] = set()
+
+    def run(self, constraint: Constraint, subject: Any) -> ConstraintResult:
+        """Evaluate in passes until a pass learns nothing.
+
+        A pass evaluates each name at most once on each part of the subject
+        and counts it as ``UNKNOWN`` where it is met again. A decisive result
+        stays right when more becomes known, so it is kept. The last pass has
+        learned nothing more, so its ``UNKNOWN`` is final.
+        """
+
+        while True:
+            learned = len(self._known)
+            self._visited.clear()
+            result = constraint._evaluate(subject, self)
+
+            if result.is_known or len(self._known) == learned:
+                return result
+
+    def named(self, entity: EntityID, subject: Any) -> ConstraintResult:
+        key = entity, id(subject)
+
+        if key in self._known:
+            return self._known[key]
+
+        definition = self.definition(entity)
+
+        if definition is None or key in self._visited:
+            return ConstraintResult.UNKNOWN
+
+        self._visited.add(key)
+        result = definition._evaluate(subject, self)
+
+        if result.is_known:
+            self._known[key] = result
+
+        return result
 
     def step(self) -> bool:
         if self.remaining is None:
@@ -197,6 +248,19 @@ class _Evaluation:
 
         self.remaining -= 1
         return True
+
+    def definition(self, entity: EntityID) -> Constraint | None:
+        """The constraint that ``entity`` holds in the state, if any."""
+
+        if entity not in self._definitions:
+            value = None if self.state is None else self.state.values.get(entity)
+            self._definitions[entity] = (
+                Constraint.from_content(value.content)
+                if value is not None and kind_of(value.content) == "constraint"
+                else None
+            )
+
+        return self._definitions[entity]
 
 
 class Constraint(SemanticRecord):
@@ -212,12 +276,16 @@ class Constraint(SemanticRecord):
         self,
         subject: Any,
         context: EvaluationContext | None = None,
+        state: State | None = None,
     ) -> ConstraintResult:
-        """Evaluate against a subject, which is canonicalized first."""
+        """Evaluate against a subject, which is canonicalized first.
 
-        return self._evaluate(
+        ``state`` gives names their meaning (``Named``).
+        """
+
+        return _Evaluation(context or EvaluationContext(), state).run(
+            self,
             canonicalize(subject),
-            _Evaluation(context or EvaluationContext()),
         )
 
     def _evaluate(
@@ -300,6 +368,12 @@ class Constraint(SemanticRecord):
 
         if name == "external":
             return External(*payload)
+
+        if name == "named":
+            if len(payload) != 1 or kind_of(payload[0]) != "entity_id":
+                raise ValueError("a constraint is named by one entity")
+
+            return Named(EntityID(payload[0][2]))
 
         raise ValueError(f"unknown semantic constraint: {name}")
 
@@ -765,3 +839,31 @@ class Rest(Constraint):
             if unknown
             else ConstraintResult.SATISFIED
         )
+
+
+@dataclass(frozen=True, eq=False)
+class Named(Constraint):
+    """The constraint that an entity holds in the state of the evaluation.
+
+    The name is the identity; each state gives it a meaning, so one version
+    of a definition is never confused with another. The result is
+    ``UNKNOWN`` without a state, without such a definition, and where it
+    depends only on itself.
+    """
+
+    entity: EntityID
+    _name = "named"
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.entity, EntityID):
+            raise TypeError("a constraint is named by an EntityID")
+
+    def _payload(self) -> tuple[Any, ...]:
+        return (canonicalize(self.entity),)
+
+    def _check(
+        self,
+        subject: Any,
+        evaluation: _Evaluation,
+    ) -> ConstraintResult:
+        return evaluation.named(self.entity, subject)

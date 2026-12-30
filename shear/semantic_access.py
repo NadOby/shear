@@ -13,7 +13,7 @@ from .canonical import CanonicalNode, SemanticRecord, _node, canonicalize
 from .cells import CellDeclaration
 from .constraints import (
     AllOf, AnyOf, Constraint, External, IntRange, IsKind, Length,
-    Not, OneOf, Part, Rest, Role,
+    Named, Not, OneOf, Part, Rest, Role,
 )
 from .identity import EntityID, StateID, VersionID
 from .relations import Relation
@@ -85,7 +85,7 @@ def _entity(value: Any) -> EntityID:
         and isinstance(value[2], str)
     ):
         return EntityID(value[2])
-    raise TypeError("relation endpoint must be a typed EntityID")
+    raise TypeError("expected a typed EntityID")
 
 
 def _endpoint(value: Any) -> EntityID | tuple[EntityID, ...]:
@@ -183,7 +183,7 @@ def sequence_slice(value: Any, start: Any, stop: Any) -> Any:
 def _make_constraint(form: Any, args: tuple[Any, ...]) -> Constraint:
     if not isinstance(form, str):
         raise TypeError("constraint form must be a string")
-    if form in {"is_kind", "one_of", "all_of", "any_of", "not", "external"}:
+    if form in {"is_kind", "one_of", "all_of", "any_of", "not", "external", "named"}:
         count = 1
     elif form in {"int_range", "length", "role", "part", "rest"}:
         count = 2
@@ -211,6 +211,8 @@ def _make_constraint(form: Any, args: tuple[Any, ...]) -> Constraint:
         return Part(args[0], _constraint(args[1]))
     if form == "rest":
         return Rest(args[0], _constraint(args[1]))
+    if form == "named":
+        return Named(_entity(args[0]))
     return External(args[0])
 
 

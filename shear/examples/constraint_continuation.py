@@ -143,6 +143,8 @@ def _eval_node(registrations: tuple[tuple[str, str], ...] | None) -> tuple:
             "rest", subject, at(0), at(1), remaining, frames,
         )),
         ("external", external),
+        # A pure function does not know the state that gives a name meaning.
+        ("named", _finish(_lit(UNKNOWN), remaining, frames)),
     )
     for form, body in reversed(alternatives):
         cases = (
