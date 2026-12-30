@@ -126,7 +126,7 @@ fn int_constraint():
         ))
 
         text = render_program(state)
-        self.assertIn("item(inspect(x), 0)", text)
+        self.assertIn("inspect(x)[0]", text)
         self.assertIn(
             'record("constraint", ("is_kind", ("int",)))',
             text,

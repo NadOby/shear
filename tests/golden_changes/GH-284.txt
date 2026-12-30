@@ -1,0 +1,17 @@
+# GH-284: only the text digest changes. Programs print elif, e[i] and ++;
+# their graph, bytecode and results stay the same.
+programs/account_report
+programs/bootstrap
+programs/clamp
+programs/collatz_step_count
+programs/compiler
+programs/fold
+programs/gcd
+programs/insertion_sort
+programs/instrument
+programs/let_bindings
+programs/lookup
+programs/map
+programs/map_long_tuple
+programs/safe_install
+programs/sort_swap
