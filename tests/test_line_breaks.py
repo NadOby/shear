@@ -160,6 +160,18 @@ class PrintTests(unittest.TestCase):
             with self.subTest(size=size):
                 self.assertPrints(f"fn f(x):\n    x[1] == (\n        {inside}\n    )\n")
 
+    def test_a_part_with_its_comma_at_the_limit(self):
+        for size, opens in ((LIMIT, False), (LIMIT + 1, True)):
+            word = "x" * (size - 8 - len('("", 12345),'))
+            part = f'(\n            "{word}",\n            12345,\n        ),' if opens else f'("{word}", 12345),'
+            with self.subTest(size=size):
+                self.assertPrints(f"fn f(x):\n    (\n        x,\n        {part}\n        x,\n    )\n")
+
+    def test_the_longest_group_opens(self):
+        a, b = "a" * 60, "b" * 20
+        self.assertPrints(f'fn f(x):\n    (\n        "{a}", 1\n    ) ++ ("{b}", 2) ++ ("{b}", 3)\n')
+        self.assertPrints(f'fn f(x):\n    ("{b}", 2) ++ (\n        "{a}", 1\n    ) ++ ("{b}", 3)\n')
+
     def test_every_kind_of_call_has_no_last_comma(self):
         a, b = "a" * 60, "b" * 60
         for name in ("f", "f_", "`f(`", "f1", "ff"):

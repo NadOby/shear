@@ -22,6 +22,7 @@ catalog_targets = [
     "shear/relations.py",
     "shear/runtime.py",
     "shear/state.py",
+    "shear/syntax/layout.py",
     "shear/syntax/lexer.py",
     "shear/syntax/parser.py",
     "shear/syntax/printer.py",
