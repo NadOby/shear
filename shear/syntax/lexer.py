@@ -88,11 +88,15 @@ def _scan_name(line: str, start: int, number: int) -> tuple[str, int]:
 
 
 def tokenize(text: str) -> list[Token]:
-    """Split program text into tokens, with INDENT and DEDENT for blocks."""
+    """Split program text into tokens, with INDENT and DEDENT for blocks.
+
+    Inside parentheses the end of a line and the next indentation mean nothing.
+    """
 
     tokens: list[Token] = []
     indents = [0]
     lines = text.split("\n")
+    opened: list[Token] = []  # each "(" without its ")"
 
     for number, raw_line in enumerate(lines, 1):
         line = raw_line[:-1] if raw_line.endswith("\r") else raw_line
@@ -105,7 +109,9 @@ def tokenize(text: str) -> list[Token]:
         if body.startswith("\t"):
             raise SourceError("tabs are not allowed in indentation", number, indent + 1)
 
-        if indent > indents[-1]:
+        if opened:
+            pass
+        elif indent > indents[-1]:
             indents.append(indent)
             tokens.append(Token("indent", None, number, indent + 1))
         else:
@@ -158,12 +164,22 @@ def tokenize(text: str) -> list[Token]:
                 for op in _OPS:
                     if line.startswith(op, pos):
                         tokens.append(Token("op", op, number, column))
+
+                        if op == "(":
+                            opened.append(tokens[-1])
+                        elif op == ")" and opened:
+                            opened.pop()
+
                         pos += len(op)
                         break
                 else:
                     raise SourceError(f"unexpected character {char!r}", number, column)
 
-        tokens.append(Token("newline", None, number, len(line) + 1))
+        if not opened:
+            tokens.append(Token("newline", None, number, len(line) + 1))
+
+    if opened:
+        raise SourceError("'(' is never closed", opened[-1].line, opened[-1].column)
 
     last = len(lines)
 

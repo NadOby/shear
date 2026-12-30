@@ -16,6 +16,7 @@ from ..lang import (
 )
 from ..state import State
 from .lexer import RESERVED
+from .layout import laid_out
 from .forms import _FALSE, _ONE, _TRUE, _ZERO, _map_links, _tup
 from .types import Described, Known, Type, constraint_entities, read, tag_test, type_name, type_text
 
@@ -1033,7 +1034,7 @@ def render(
         _global_names(state),
         described,
     )
-    return f"{_NOTE}\n{text}" if function in described.signatures else text
+    return laid_out(f"{_NOTE}\n{text}" if function in described.signatures else text)
 
 
 def _type_text(name: str, declared: Type | None, types: Any) -> str:
@@ -1120,4 +1121,4 @@ def render_program(state: State) -> str:
             "\n".join(cells) + "\n",
         )
 
-    return "\n".join(types + parts)
+    return laid_out("\n".join(types + parts))

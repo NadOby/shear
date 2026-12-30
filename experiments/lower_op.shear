@@ -51,7 +51,11 @@ fn lower_op(e: Expr, mode: Mode) -> tuple:
         Eq:
             (("EVAL", child(e.left, mode)), ("EVAL", child(e.right, mode)), ("EQ",), ("END",))
         If:
-            (("EVAL", child(e.test, mode)), ("BRANCH", child(e.yes, mode), child(e.no, mode)), ("END",))
+            (
+                ("EVAL", child(e.test, mode)),
+                ("BRANCH", child(e.yes, mode), child(e.no, mode)),
+                ("END",),
+            )
         Seq:
             if len(e.steps) == 0:
                 failure("seq needs at least one expression")
@@ -68,21 +72,58 @@ fn lower_op(e: Expr, mode: Mode) -> tuple:
         Len:
             (("EVAL", child(e.of, mode)), ("TUPLE", "len"), ("LEN",), ("END",))
         Item:
-            (("EVAL", child(e.of, mode)), ("TUPLE", "item"), ("EVAL", child(e.at, mode)), ("INT", "item"), ("ITEM",), ("END",))
+            (
+                ("EVAL", child(e.of, mode)),
+                ("TUPLE", "item"),
+                ("EVAL", child(e.at, mode)),
+                ("INT", "item"),
+                ("ITEM",),
+                ("END",),
+            )
         Slice:
-            (("EVAL", child(e.of, mode)), ("TUPLE", "slice"), ("EVAL", child(e.start, mode)), ("INT", "slice"), ("EVAL", child(e.end, mode)), ("INT", "slice"), ("SLICE",), ("END",))
+            (
+                ("EVAL", child(e.of, mode)),
+                ("TUPLE", "slice"),
+                ("EVAL", child(e.start, mode)),
+                ("INT", "slice"),
+                ("EVAL", child(e.end, mode)),
+                ("INT", "slice"),
+                ("SLICE",),
+                ("END",),
+            )
         Concat:
-            (("EVAL", child(e.left, mode)), ("TUPLE", "concat"), ("EVAL", child(e.right, mode)), ("TUPLE", "concat"), ("CONCAT",), ("END",))
+            (
+                ("EVAL", child(e.left, mode)),
+                ("TUPLE", "concat"),
+                ("EVAL", child(e.right, mode)),
+                ("TUPLE", "concat"),
+                ("CONCAT",),
+                ("END",),
+            )
         Let:
-            (("LETCHECK", e.name), ("EVAL", child(e.value, mode)), ("LETBIND", e.name, child(e.body, mode)), ("END",))
+            (
+                ("LETCHECK", e.name),
+                ("EVAL", child(e.value, mode)),
+                ("LETBIND", e.name, child(e.body, mode)),
+                ("END",),
+            )
         Ref:
             (("REF", e.target) ++ named_tail(e, mode), ("END",))
         Closure:
             (("CLOSURE", child(e.body, mode), e.params, e.captures), ("END",))
         Apply:
-            (("EVAL", child(e.function, mode)), ("REFCHECK",)) ++ evals(e.args, 0, (), mode) ++ (("APPLY", len(e.args)), ("END",))
+            (
+                ("EVAL", child(e.function, mode)), ("REFCHECK",)
+            ) ++ evals(e.args, 0, (), mode) ++ (("APPLY", len(e.args)), ("END",))
         Applyv:
-            (("EVAL", child(e.function, mode)), ("REFCHECK",), ("EVAL", child(e.args, mode)), ("TUPLE", "applyv"), ("APPLYV",), ("END",))
+            (
+                ("EVAL", child(e.function, mode)),
+                ("REFCHECK",),
+                ("EVAL", child(e.args, mode)),
+                ("TUPLE", "applyv"),
+                ("APPLYV",),
+                ("END",),
+            )
         Linksof:
             (("LINKS", e.target) ++ named_tail(e, mode), ("END",))
         Read:
@@ -126,7 +167,9 @@ fn lower_node(e: Expr) -> tuple:
                 failure("activate needs link/value pairs")
         Trial:
             if len(e.links) == len(e.values):
-                evals(e.args, 0, (), 1) ++ evals(e.values, 0, (), 1) ++ (("TRIAL", e.links, e.targets, e.problem, e.target, len(e.args)), ("END",))
+                evals(e.args, 0, (), 1) ++ evals(e.values, 0, (), 1) ++ (
+                    ("TRIAL", e.links, e.targets, e.problem, e.target, len(e.args)), ("END",)
+                )
             else:
                 evals(e.args, 0, (), 1) ++ failure("trial needs link/value pairs")
         Invalid:
@@ -135,7 +178,14 @@ fn lower_node(e: Expr) -> tuple:
             failure("unknown operation")
 
 fn arithmetic(name, instruction, left: Child, right: Child, mode: Mode) -> tuple:
-    (("EVAL", child(left, mode)), ("INT", name), ("EVAL", child(right, mode)), ("INT", name), (instruction,), ("END",))
+    (
+        ("EVAL", child(left, mode)),
+        ("INT", name),
+        ("EVAL", child(right, mode)),
+        ("INT", name),
+        (instruction,),
+        ("END",),
+    )
 
 fn failure(problem) -> tuple:
     (("RAISE", problem), ("END",))

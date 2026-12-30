@@ -1,0 +1,6 @@
+# GH-300: only the text digest changes. Lines longer than 100 characters break
+# inside parentheses; graph, bytecode and results stay the same.
+programs/bootstrap
+programs/compiler
+programs/instrument
+programs/safe_install

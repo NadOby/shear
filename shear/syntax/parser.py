@@ -94,6 +94,12 @@ class _Parser:
     def peek(self, ahead: int = 0) -> Token:
         return self.tokens[min(self.pos + ahead, len(self.tokens) - 1)]
 
+    def adjacent(self) -> bool:
+        """Whether ``..`` and the next token stand together."""
+
+        here, after = self.peek(), self.peek(1)
+        return (after.line, after.column) == (here.line, here.column + 2)
+
     def next(self) -> Token:
         token = self.peek()
 
@@ -307,7 +313,7 @@ class _Parser:
             constraint = self.type_expr() if self.accept_op(":") else None
 
             # ``...`` is the tokens ``..`` and ``.``, so that ``int in 0.....`` reads.
-            if self.is_op("..") and self.is_op(".", 1) and self.peek(1).column == self.peek().column + 2:
+            if self.is_op("..") and self.is_op(".", 1) and self.adjacent():
                 if mark:
                     raise self.error("a field is optional or rest, not both: a rest field must come last")
 
@@ -321,7 +327,7 @@ class _Parser:
 
             found += (new,)
 
-            if self.accept_op(","):
+            if self.accept_op(",") and not self.is_op(")"):
                 continue
 
             self.expect_op(")")
@@ -509,7 +515,7 @@ class _Parser:
             if types is not None and self.accept_op(":"):
                 types[token.value] = self.type_expr()
 
-            if self.accept_op(","):
+            if self.accept_op(",") and not self.is_op(")"):
                 continue
 
             self.expect_op(")")
@@ -992,7 +998,7 @@ class _Parser:
         while True:
             args.append(self.expr())
 
-            if self.accept_op(","):
+            if self.accept_op(",") and not self.is_op(")"):
                 continue
 
             self.expect_op(")")
@@ -1303,7 +1309,7 @@ class _Parser:
         while True:
             items.extend(pair())
 
-            if self.accept_op(","):
+            if self.accept_op(",") and not self.is_op(")"):
                 continue
 
             self.expect_op(")")

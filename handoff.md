@@ -16,8 +16,9 @@ the parts of a tuple and GH-293 lets a constraint name another one, so a type ca
 contain itself. GH-298 added the text form: `type`, `record`, fields, `match` and
 types on the function line. Types in text are read and printed but not checked yet.
 [lower_op.shear](experiments/lower_op.shear) shows a compiler function in this style.
-Stop here until the owner has judged that code. Contracts that are checked at
-activation come after that.
+The owner accepted the style and keeps `e.field` in the cases of a `match`. GH-300 breaks
+long lines inside parentheses. Contracts that are checked at activation come next. Ask
+the owner before starting them.
 
 Program text has [shorter spellings](docs/syntax.md) since GH-284 and GH-287.
 
