@@ -232,16 +232,10 @@ class _Parser:
         for word, index in found:
             if word == "fn":
                 self.pos = index + 2
-                depth = 0
 
-                while self.peek().kind not in ("newline", "eof"):
-                    token = self.next()
-
-                    if token.kind == "op" and token.value in ("(", ")"):
-                        depth += 1 if token.value == "(" else -1
-
-                        if not depth:
-                            break
+                # Nothing between the parentheses of a function line has its own.
+                while self.peek().kind not in ("newline", "eof") and not self.accept_op(")"):
+                    self.next()
 
                 if self.accept_op("->"):
                     self.results[self.tokens[index + 1].value] = self.type_expr()

@@ -335,14 +335,14 @@ class _Renderer:
         except _NoSyntax:
             return [pad + self.raw(node)]
 
-    def match_form(self, node: Any, locs: frozenset[str], depth: int) -> list[str]:
-        """``match e:`` for an ``if`` chain over the shapes of ``e``, or nothing."""
+    def match_form(self, node: Any, locs: frozenset[str], depth: int) -> list[str] | None:
+        """``match e:`` for an ``if`` chain over the shapes of ``e``, or None."""
 
         head = tag_test(node[1])
         declared = None if head is None else self.env.variant(head[0])
 
         if declared is None:
-            return []
+            return None
 
         subject = head[0]
         shapes = {shape.tag: shape for shape in declared.shapes}
@@ -359,7 +359,7 @@ class _Renderer:
             node = _single(node[3])
 
         if not cases:
-            return []
+            return None
 
         pad = "    " * depth
         lines = [f"{pad}match {_name(subject)}:"]

@@ -92,6 +92,19 @@ class KnownTests(unittest.TestCase):
         self.assertIsNone(tag_test(("eq", ("item", ("arg", "t"), ("lit", 1)), leaf)))
         self.assertIsNone(tag_test(("eq", zero, ("lit", 1))))
 
+    def test_what_ends_a_match(self):
+        """The rest of the chain may be any expression, also one that looks like a case."""
+        for other in ("()", '(t[0] == "node", 1, 2)', "0", "t"):
+            lines = f"    match t:\n        Leaf:\n            1\n        else:\n            {other}\n"
+            with self.subTest(other=other):
+                self.assertTrue(render(load(parse(TREE + "fn f(t: Tree):\n" + lines)), F).endswith(lines))
+
+    def test_a_closure_that_reads_a_name_it_lacks_prints_whole(self):
+        for body in ('("arg", "y")', '("tuple", ("arg", "x"), ("arg", "y"))'):
+            lines = f'    raw(("closure", ("x",), (), {body}))\n'
+            with self.subTest(body=body):
+                self.assertEqual(render(load(parse("fn f(y):\n" + lines)), F), "fn f(y):\n" + lines)
+
     def test_what_a_node_reads(self):
         text = IsKind("str")
         many = Shape("Many", (Field("first", text), Field("rest", text, "...")), "many")
@@ -128,6 +141,12 @@ class DescriptionTests(unittest.TestCase):
     def test_a_function_may_have_the_name_of_a_built_in_type(self):
         text = NOTE + "\nfn int(a: int):\n    a\n"
         self.assertEqual(render_program(load(parse(text))), text)
+
+    def test_a_name_must_follow_the_word(self):
+        for text in ("type = 3\n", "record (a)\n"):
+            with self.subTest(text=text), self.assertRaises(SourceError) as caught:
+                parse(text)
+            self.assertEqual((caught.exception.line, caught.exception.column), (1, text.index(" ") + 2))
 
     def test_a_type_without_text(self):
         both = OneOf(1, 2)
@@ -254,6 +273,11 @@ class StoredTests(unittest.TestCase):
         for line in ("fn Edge():\n    1\n", "cell Edge: int = 1\n"):
             with self.subTest(line=line), self.assertRaisesRegex(SourceError, "unknown type 'Edge'"):
                 parse(line + "fn g(e: Edge):\n    1\n", base)
+
+    def test_other_types_of_the_base_keep_their_names(self):
+        base = parse(self.TEXT + "record Other(a, b)\nfn g(o: Other):\n    o.b\n")
+        again = load(parse("record Edge(x)\n", base))
+        self.assertTrue(render(again, EntityID("g")).endswith("fn g(o: Other):\n    o.b\n"))
 
     def test_a_malformed_constraint_does_not_stop_printing(self):
         state = load(parse(self.TEXT))

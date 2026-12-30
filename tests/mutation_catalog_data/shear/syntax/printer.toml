@@ -1,4 +1,4 @@
-source_blob = "7010d45310dd473d38f423e915a6ecb8dcba9394"
+source_blob = "9cc142bb3a76c730838517f0afcc16bb71067e0c"
 
 [[survivor]]
 kind = "constant"
@@ -404,4 +404,15 @@ classification = "equivalent"
 reason = """
 A slice is an atom for the renderer. Its precedence is only compared with
 requirements of at most 4, so changing 4 to 5 cannot change the text.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return f\"{operand(rest[0], 4)}.{_name(found.name, True)}\", 4"
+occurrence = 0
+classification = "equivalent"
+reason = """
+This raises the reported precedence of a field from 4 to 5. No caller requires
+more than 4, so the comparison never adds or removes parentheses and the text
+is the same.
 """
