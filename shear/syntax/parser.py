@@ -231,7 +231,7 @@ class _Parser:
 
         for word, index in found:
             if word == "fn":
-                self.pos = index + 2
+                self.pos = index
 
                 # Nothing between the parentheses of a function line has its own.
                 while self.peek().kind not in ("newline", "eof") and not self.accept_op(")"):
