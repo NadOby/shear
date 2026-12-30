@@ -2,18 +2,6 @@ source_blob = "bdc2dfadaf8592b9b8b0e9c74bb77fbb246e80dc"
 
 [[survivor]]
 kind = "constant"
-source = "\"add\": (\"+\", 2, 2, 3),"
-occurrence = 1
-classification = "unspecified"
-reason = """
-This raises the required precedence of add's left operand from 2 to 3. It can
-only add parentheses around a left additive expression. Additive parsing is
-left-associative, so the parsed expression and behaviour are unchanged; exact
-parenthesization is part of the provisional rendering layout.
-"""
-
-[[survivor]]
-kind = "constant"
 source = "\"sub\": (\"-\", 2, 2, 3),"
 occurrence = 2
 classification = "unspecified"
@@ -42,18 +30,6 @@ occurrence = 1
 classification = "unspecified"
 reason = """
 This raises the required precedence of the comparison's left operand from 2
-to 3, adding parentheses around an additive operand. Addition already binds
-more tightly than comparison, so parsing and behaviour are unchanged; exact
-parenthesization is provisional.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "\"lt\": (\"<\", 1, 2, 2),"
-occurrence = 2
-classification = "unspecified"
-reason = """
-This raises the required precedence of the comparison's right operand from 2
 to 3, adding parentheses around an additive operand. Addition already binds
 more tightly than comparison, so parsing and behaviour are unchanged; exact
 parenthesization is provisional.
