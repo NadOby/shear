@@ -29,6 +29,9 @@ class DevelopmentSkills(unittest.TestCase):
             if alias.is_symlink():
                 self.assertEqual(alias.readlink(), Path(".agents"))
                 self.assertTrue((alias / "skills" / name / "SKILL.md").samefile(SKILLS / name / "SKILL.md"))
+            elif alias.is_dir() and not (ROOT / ".git").exists():
+                # A mutation campaign copies the tree without Git and follows links.
+                self.assertEqual((alias / "skills" / name / "SKILL.md").read_text(), definition)
             else:
                 # A non-symlink checkout may materialize the Git link as text.
                 self.assertEqual(alias.read_text(), ".agents")
