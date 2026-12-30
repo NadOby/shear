@@ -2,6 +2,7 @@
 
 import random
 import unittest
+from dataclasses import FrozenInstanceError
 
 from shear import (AllOf, AnyOf, CellContentRejected, CellDeclaration, Constraint, ConstraintResult, EntityID,
                    EvaluationContext, Evaluator, External, IntRange, IsKind, Length, Not, OneOf, Part, Rest, Role,
@@ -57,9 +58,9 @@ def by_hand(constraint, subject):
     return constraint.evaluate(subject, EvaluationContext(EXTERNALS))
 
 
-def with_budget(constraint, subject, budget):
+def with_budget(constraint, subject, budget, externals=EXTERNALS):
     """The model's result and the budget it leaves."""
-    evaluation = _Evaluation(EvaluationContext(EXTERNALS, budget))
+    evaluation = _Evaluation(EvaluationContext(externals, budget))
     return constraint._evaluate(canonicalize(subject), evaluation), evaluation.remaining
 
 
@@ -117,6 +118,11 @@ class MeaningTests(unittest.TestCase):
                 with self.subTest(kind=kind, at=at, part=part), self.assertRaises(error):
                     kind(at, part)
 
+    def test_they_cannot_be_changed(self):
+        for constraint in (Part(0, INT), Rest(0, INT)):
+            with self.subTest(constraint=constraint), self.assertRaises(FrozenInstanceError):
+                constraint.part = STR
+
     def test_position_form_and_component_are_part_of_identity(self):
         different = [Part(0, INT), Part(1, INT), Part(0, STR), Rest(0, INT), Rest(1, INT), Rest(0, STR)]
         self.assertEqual(len(set(different)), len(different))
@@ -152,19 +158,24 @@ class ProgramTests(unittest.TestCase):
         for _ in range(400):
             constraint, subject = random_constraint(rng, 3), rng.choice(SUBJECTS)
             budget = rng.choice((None, None, *range(9)))
-            result, left = with_budget(constraint, subject, budget)
+            result, _ = with_budget(constraint, subject, budget)
             label = constraint, subject, budget
             resumed = run(self.runtime, constraint_continuation.EVALUATE, subject, constraint, budget, None)
             self.assertEqual(resumed, result.value, label)
-            if not self.names(constraint) & set(FIXED):  # the plain evaluator registers none
-                pair = run(self.runtime, constraint_evaluator.EVALUATE, subject, constraint, budget)
-                self.assertEqual(canonicalize(pair), canonicalize((result.value, left)), label)
+            self.check_plain(constraint, subject, budget)
 
-    def names(self, constraint):
-        if isinstance(constraint, External):
-            return {constraint.name}
-        parts = getattr(constraint, "parts", None) or filter(None, (getattr(constraint, "part", None),))
-        return set().union(*map(self.names, parts))
+    def check_plain(self, constraint, subject, budget):
+        result, left = with_budget(constraint, subject, budget, {})  # the plain evaluator registers no name
+        pair = run(self.runtime, constraint_evaluator.EVALUATE, subject, constraint, budget)
+        self.assertEqual(canonicalize(pair), canonicalize((result.value, left)), (constraint, subject, budget))
+
+    def test_the_plain_evaluator_visits_every_part(self):
+        for wrong in range(5):
+            subject = tuple("a" if index == wrong else index for index in range(5))
+            for start in range(6):
+                for budget in (None, *range(12)):
+                    self.check_plain(Rest(start, INT), subject, budget)
+                    self.check_plain(Rest(start, AnyOf(INT, External("missing"))), subject, budget)
 
     def test_a_suspended_rest_continues_with_the_next_part(self):
         constraint = Not(Rest(1, AnyOf(INT, External("ask"))))
