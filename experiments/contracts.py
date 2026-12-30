@@ -1176,8 +1176,12 @@ def review(old, new, live=()):
         return params, contract_of(program, name)
 
     def clause(program, claim):
-        contract = contract_of(program, claim.contract)
-        return contract.guarantees if claim.role == "guarantees" else contract.requires.get(claim.parameter)
+        """The constraint and, for a requirement, the position of the argument it judges."""
+        contract, parameter = contract_of(program, claim.contract), claim.parameter
+        if claim.role == "guarantees":
+            return contract.guarantees, None
+        params = program.functions[claim.contract][0] if claim.contract in program.functions else ()
+        return contract.requires.get(parameter), params.index(parameter) if parameter in params else None
 
     def rewritten(name):
         return name not in old.functions or not same(old.functions[name], new.functions[name])
@@ -1209,7 +1213,7 @@ def review(old, new, live=()):
             if claim.role == "call":
                 lost = past is None
             else:
-                altered = claim.role == "requires" and (past is None or claim.constraint != past.constraint)
+                altered = claim.role == "requires" and (past is None or clause(old, claim) != clause(new, claim))
                 lost = claim.verdict is not SAT and (altered or past is not None and past.verdict is SAT)
             if lost:
                 missing = ("expression", item.culprit) if claim.verdict is UNK else None

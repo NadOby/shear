@@ -66,6 +66,7 @@ ONE = {"g": ({}, INT)}
 MAIN = "fn main(n):\n    let b = g(n)\n    g(n) + 1\n\nfn g({}):\n    {}\n"
 PAIR = "fn main(n):\n    g(1, \"a\")\n\nfn g({}):\n    x\n"
 TYPED = {"g": ({"x": INT, "y": STR}, None)}
+OPEN, HALF = "fn main(n):\n    g(n, \"a\")\n\n\nfn g({}):\n    x + 1\n", {"g": ({"x": INT}, None)}
 FIRST = MAIN.format("x", "1"), ONE
 # Label, old and new text with contracts, running functions, whether the update must be refused.
 UPDATES = (
@@ -74,7 +75,10 @@ UPDATES = (
     ("one more parameter", FIRST, (MAIN.format("x, y", "1"), ONE), {"main"}, True),
     ("one parameter less", FIRST, (MAIN.format("", "1"), ONE), {"main"}, True),
     ("callee removed", FIRST, ("fn main(n):\n    n\n", {}), {"main"}, True),
-    ("parameters exchanged", (PAIR.format("x, y"), TYPED), (PAIR.format("y, x"), TYPED), (), True))
+    ("parameters exchanged", (PAIR.format("x, y"), TYPED), (PAIR.format("y, x"), TYPED), (), True),
+    # ``x`` was Unknown and then receives "a".
+    ("exchanged, undecided before", (OPEN.format("x, y"), HALF), (OPEN.format("y, x"), HALF), (), True),
+    ("exchanged, undecided before, running", (OPEN.format("x, y"), HALF), (OPEN.format("y, x"), HALF), {"main"}, True))
 
 
 class Shapes:
