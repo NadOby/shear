@@ -8,10 +8,13 @@ No chat history, local dashboard, scheduler or prior worker logs are required.
 
 ## Current checkpoint
 
-No ticket is active. The last one, GH-282, tried contracts on the node compiler.
-Its [result](docs/experimental/GH-282.md) shows that contracts need cases by the
-first item of a tuple. The owner decides the next step from it. Do not start another
-large ticket before that decision.
+No ticket is active. The last one, GH-290, described the compiler's expressions as
+types stored as data. Its [result](docs/experimental/GH-290.md) settles almost all that
+[GH-282](docs/experimental/GH-282.md) left open. The owner chose types as data with the
+code unchanged, and decides whether the language itself gets them next. Do not start
+another large ticket before that decision.
+
+Program text has [shorter spellings](docs/syntax.md) since GH-284 and GH-287.
 
 [GH-277](docs/experimental/GH-277.md) compiles all 948 descriptors with one native
 image. CI requires `tests` before a merge and also runs the native checks. Make the
