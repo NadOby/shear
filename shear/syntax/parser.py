@@ -678,7 +678,7 @@ class _Parser:
         while self.peek().kind not in ("dedent", "eof"):
             case = self.next()
 
-            if case.value == "else" and not case.quoted:
+            if case.kind == "name" and case.value == "else" and not case.quoted:
                 if not cases:
                     raise self.error("match needs at least one case", case)
 
@@ -1042,14 +1042,15 @@ class _Parser:
             self.use(token)
             return ("call", name, *self.call_args())
 
-        if call and (name in self.records or name in self.variant_shapes):
-            return self.build(token)
-
+        # In code as data, a name is a parameter of that code, whatever types exist.
         if self.mode == _HOLES:
             if call:
                 return ("apply", ("arg", name), *self.call_args())
 
             return ("arg", name)
+
+        if call and (name in self.records or name in self.variant_shapes):
+            return self.build(token)
 
         raise self.error(f"unknown name {name!r}", token)
 

@@ -217,12 +217,10 @@ class _Renderer:
         names: dict[str, str],
         known: frozenset[str],
         env: Known,
-        constructors: frozenset[str],
     ) -> None:
         self.names = names
         self.known = known
         self.env = env  # what is known about local names here
-        self.constructors = constructors
 
     def knowing(self, env: Known, print_: Callable[[], Any]) -> Any:
         outer, self.env = self.env, env
@@ -579,10 +577,6 @@ class _Renderer:
                 and isinstance(head[1], str)
             ):
                 name = head[1]
-
-                # In a template this call would read as building a tuple.
-                if mode != 0 and name in self.constructors:
-                    raise _NoSyntax
 
                 if (
                     name
@@ -996,16 +990,10 @@ def _render(
     for param in code.params:
         env = env.declare(param, types.get(param))
 
-    shapes = (
-        shape.name or name
-        for name, declared in described.types.items()
-        for shape in declared.shapes
-    )
     renderer = _Renderer(
         names,
         known,
         env,
-        frozenset(shapes) - known,
     )
 
     def annotation(mark: str, constraint: Any) -> str:

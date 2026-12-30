@@ -68,6 +68,7 @@ TARGETS = (
     "shear/syntax/lexer.py",
     "shear/syntax/parser.py",
     "shear/syntax/printer.py",
+    "shear/syntax/types.py",
     "shear/transforms.py",
     "shear/values.py",
     # The seed manifest pins this file's exact semantic source, so every

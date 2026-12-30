@@ -302,11 +302,18 @@ class Described:
 
 
 def constraint_entities(values: Mapping[EntityID, Value]) -> dict[str, Constraint]:
-    return {
-        entity.value: Constraint.from_content(value.content)
-        for entity, value in values.items()
-        if kind_of(value.content) == "constraint"
-    }
+    """The entities that hold a constraint. Malformed content is not one."""
+
+    found = {}
+
+    for entity, value in values.items():
+        if kind_of(value.content) == "constraint":
+            try:
+                found[entity.value] = Constraint.from_content(value.content)
+            except (TypeError, ValueError, IndexError):
+                pass
+
+    return found
 
 
 def _params(value: Value) -> tuple[str, ...] | None:
@@ -356,14 +363,11 @@ def read(state: State) -> Described:
             for one in shape.fields
         )
 
+    for name in cyclic({name: one.constraint for name, one in types.items()}):
+        del types[name]
+
     # A type that refers to one that cannot be written cannot be written either.
-    while True:
-        loops = cyclic({name: one.constraint for name, one in types.items()})
-        bad = [name for name, one in types.items() if name in loops or not writable(one)]
-
-        if not bad:
-            break
-
+    while bad := [name for name, one in types.items() if not writable(one)]:
         for name in bad:
             del types[name]
 
@@ -534,9 +538,8 @@ class Known:
         return replace(
             self,
             names=MappingProxyType({key: value for key, value in self.names.items() if key in captures}),
-            aliases=MappingProxyType({
-                key: value for key, value in self.aliases.items() if key in captures and value in captures
-            }),
+            # An alias of a name that is not captured says nothing: nothing is known about that name.
+            aliases=MappingProxyType({key: value for key, value in self.aliases.items() if key in captures}),
         )
 
     def narrowed(self, name: str, shape: Shape) -> "Known":

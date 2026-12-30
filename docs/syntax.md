@@ -185,7 +185,11 @@ The parser and the printer use the same rules for what is known about a name:
 - A new `let` with the same name replaces everything known about the old one.
 - A field may have a reserved word as its name, as in `e.function`.
 - A closure knows the types of what it captures. Quotes and `fn` values know
-  nothing.
+  nothing, and there `If(a)` calls a parameter `If`: types never change the
+  meaning of code as data.
+- The value of a cell has no known type. `let` does not add one.
+- `type N = T` is another name for `T` in declarations. Fields and `match` need
+  `T` itself.
 
 **Shorter spellings.** These add no operations. Each stands for the form on
 the right, and `render` prints the shorter one.
