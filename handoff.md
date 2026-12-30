@@ -12,9 +12,9 @@ GH-290 described the compiler's expressions as types stored as data. Its
 [result](docs/experimental/GH-290.md) settles almost all that
 [GH-282](docs/experimental/GH-282.md) left open. The owner chose types as data with the
 code unchanged and approved the constraints they need. GH-292 added the constraints on
-the parts of a tuple. [GH-293](https://github.com/NadOby/shear/issues/293), names for
-constraints, is next. A text form for types follows. Stop after it, so that the owner
-can judge real code before contracts are checked at activation.
+the parts of a tuple and GH-293 lets a constraint name another one, so a type can
+contain itself. A text form for types is next. Stop after it, so that the owner can
+judge real code before contracts are checked at activation.
 
 Program text has [shorter spellings](docs/syntax.md) since GH-284 and GH-287.
 
