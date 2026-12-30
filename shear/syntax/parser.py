@@ -788,6 +788,7 @@ class _Parser:
 
         either: list[Any] = []
         both: list[Any] = []
+        env = self.env
 
         while True:
             negations = 0
@@ -805,8 +806,10 @@ class _Parser:
 
             if self.is_word("and"):
                 self.next()
+                self.env = self.env.narrow(node)
                 continue
 
+            self.env = env
             node = both.pop()
 
             while both:

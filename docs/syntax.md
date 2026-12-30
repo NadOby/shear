@@ -179,9 +179,11 @@ The parser and the printer use the same rules for what is known about a name:
   is a typed name, a typed field or a call of a function with a declared
   result. A copy of a name also has its shape, if that is known.
 - A record has its fields everywhere. A variant has the fields of one shape
-  inside its `match` case, and inside the block of `if e[0] == "lit":`. The
-  same holds for `op == "lit"` after `let op = e[0]`.
+  inside its `match` case, inside the block of `if e[0] == "lit":` and to the
+  right of `e[0] == "lit" and`. The same holds for `op == "lit"` after
+  `let op = e[0]`.
 - A new `let` with the same name replaces everything known about the old one.
+- A field may have a reserved word as its name, as in `e.function`.
 - A closure knows the types of what it captures. Quotes and `fn` values know
   nothing.
 

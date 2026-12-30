@@ -30,10 +30,13 @@ class _NoSyntax(Exception):
     """A piece of input form the syntax cannot express (rendered as raw)."""
 
 
-def _name(name: str) -> str:
-    """A name as text: bare if it is an identifier, backquoted otherwise."""
+def _name(name: str, field: bool = False) -> str:
+    """A name as text: bare if it is an identifier, backquoted otherwise.
 
-    if _IDENTIFIER.fullmatch(name) and name not in RESERVED and name != "record":
+    The name of a field may be a reserved word: its place makes it a name.
+    """
+
+    if _IDENTIFIER.fullmatch(name) and (field or name not in RESERVED and name != "record"):
         return name
 
     out: list[str] = []
@@ -503,7 +506,7 @@ class _Renderer:
             return f"{operand(rest[0], 2)} <= {operand(rest[1][1], 2)}", 1
 
         if op in ("item", "slice") and mode == 0 and (found := self.env.field(node)):
-            return f"{operand(rest[0], 4)}.{_name(found.name)}", 4
+            return f"{operand(rest[0], 4)}.{_name(found.name, True)}", 4
 
         if op in _INFIX:
             symbol, prec, left, right = _INFIX[op]
@@ -520,7 +523,9 @@ class _Renderer:
             word, left, *right = form
 
             if word == "and":
-                return f"{operand(left, _NOT)} and {operand(right[0], _AND)}", _AND
+                first = operand(left, _NOT)
+                second = self.knowing(self.env.narrow(left), lambda: operand(right[0], _AND))
+                return f"{first} and {second}", _AND
 
             if word == "or":
                 return f"{operand(left, _AND)} or {operand(right[0], _OR)}", _OR
@@ -1054,7 +1059,7 @@ def _type_text(name: str, declared: Type | None, types: Any) -> str:
 
     def fields(shape: Any) -> str:
         return ", ".join(
-            _name(one.name)
+            _name(one.name, True)
             + ("?" if one.mark == "?" else "")
             + ("" if one.constraint is None else ": " + type_text(one.constraint, types, _name))
             + ("..." if one.mark == "..." else "")

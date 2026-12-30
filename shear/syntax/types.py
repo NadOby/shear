@@ -544,7 +544,11 @@ class Known:
         return replace(self, names=names)
 
     def narrow(self, condition: Any) -> "Known":
-        """Inside the block of ``if condition:``."""
+        """Inside the block of ``if condition:``, and right of ``condition and``."""
+
+        if isinstance(condition, tuple) and len(condition) == 4 and condition[0] == "if":
+            _, left, right, other = condition  # "left and right" if other is false
+            return self.narrow(left).narrow(right) if _literal(other, bool) is False else self
 
         if not isinstance(condition, tuple) or len(condition) != 3 or condition[0] != "eq":
             return self
