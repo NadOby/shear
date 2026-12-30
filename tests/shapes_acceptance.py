@@ -387,6 +387,12 @@ def wide(text):
     return {"T": [(f"t{at:02}", [STR if text == f"t{at:02}" else INT], None) for at in range(60)]}
 
 
+def many(count, *fields):
+    """Recursive types T and U of ``count`` shapes, whose fields take turns."""
+    return {name: [("end", [], None)] + [(f"{name}{at:02}", [fields[at % len(fields)]], None) for at in range(count)]
+            for name in "TU"}
+
+
 def chain(node, *branches, last=None):
     body = unmatched(x) if last is None else last
     for tag, branch in reversed(branches):
@@ -456,6 +462,10 @@ CASES = (
     ("joined with a union", BOTH, "T", ("if", ("eq", ("len", x), lit(1)), lit(("leaf", 1)), x), "T",
      "guarantees", (), SAT, 0),
     ("itself or any tuple", LOOSE, "T", tagged(("node", item(x, 1)), last=lit(0)), ANY, "operation", (3, 2), SAT, 0),
+    ("many shapes with other fields", many(60, "T", "U", ("T", "U"), TUPLE), "T", item(x, 0), ANY,
+     "operation", (), SAT, 0),
+    ("too many shapes together", many(30, "T", "U"), ("T", "U"), item(x, 0), ANY, "operation", (), SAT, 0),
+    ("a part of too many shapes", many(30, "T", "U"), ("T", "U"), item(x, 1), ANY, "operation", (), UNK, 0),
     ("an optional child", OPEN, "T", tagged(("two", ("if", ("eq", item(x, 1), lit(None)), lit(0),
                                                     ("call", "main", item(x, 1)))), ("one", lit(0))), ANY,
      "requires", (3, 2, 3), SAT, 0),

@@ -201,7 +201,7 @@ def case(items, rest, lo=0, hi=None):
     """A normal Case, or None if no tuple fits."""
     items = tuple(Fact(item.parts) for item in items)  # relations to variables do not outlive a scope
     for extra in items[PARTS:]:
-        rest = join(rest, extra)
+        rest = join(rest, extra, opening=False)
     items, rest = items[:PARTS], Fact(rest.parts)
     for at, item in enumerate(items):
         if not item.parts:
@@ -227,23 +227,24 @@ def cases_of(part):
 
 
 def tuples(cases, names=frozenset()):
-    """The part with these cases, or None. Too many cases become one."""
+    """The part with these cases, or None. Too many cases become one, without opening
+    their names: a type that contains itself would be opened again at every level."""
     cases = tuple(dict.fromkeys(c for c in cases if c is not None))
     if not cases:
         return None
     lo, hi = min(c.lo for c in cases), highest(*(c.hi for c in cases))
     if len(cases) > CASES:
-        items = [combined(c.at(at) for c in cases) for at in range(max(len(c.items) for c in cases))]
-        cases = (case(items, combined(c.rest for c in cases), lo, hi),)
+        items = [combined((c.at(at) for c in cases), False) for at in range(max(len(c.items) for c in cases))]
+        cases = (case(items, combined((c.rest for c in cases), False), lo, hi),)
     if any(not c.items and c.rest.parts == TOP.parts for c in cases):
         cases = None  # one of them says nothing about the parts
     return Part(None, lo, hi, cases, names)
 
 
-def combined(facts_):
+def combined(facts_, opening=True):
     result = EMPTY
     for value in facts_:
-        result = join(result, value)
+        result = join(result, value, opening)
     return result
 
 
@@ -268,9 +269,11 @@ def open_fact(value):
     return fact({**dict(value.parts), "tuple": opened(part)}, value.under, value.over)
 
 
-def join_tuples(a, b):
+def join_tuples(a, b, opening):
+    """What describes both parts. Only a value that is read is worth ``opening`` names."""
     names = a.names & b.names
-    if a.names == b.names and a.cases is b.cases is a.values is b.values is None:
+    bare = [p.cases is None and p.values is None for p in (a, b)]
+    if all(bare) and a.names == b.names or any(bare) and not opening:
         return Part(None, lowest(a.lo, b.lo), highest(a.hi, b.hi), None, names)
     a, b = opened(a), opened(b)
     if a is None or b is None:
@@ -374,7 +377,7 @@ def relations(mine, yours, pick):
     return set(best.items())
 
 
-def join(a, b):
+def join(a, b, opening=True):
     parts = dict(a.parts)
     for kind, new in b.parts:
         old = parts.get(kind)
@@ -383,7 +386,7 @@ def join(a, b):
         elif old.values is not None and new.values is not None:
             parts[kind] = exact_part([v for _, v in (*old.values, *new.values)])
         elif kind == "tuple":
-            parts[kind] = join_tuples(old, new)
+            parts[kind] = join_tuples(old, new, opening)
         else:
             parts[kind] = Part(None, lowest(old.lo, new.lo), highest(old.hi, new.hi))
     ints = [f for f in (a, b) if "int" in f.kinds]
@@ -455,7 +458,7 @@ def meaning(name):
     return name.definition if isinstance(name, shapes.Named) else name
 
 
-def joins_types(constraint):
+def joins_types(constraint, negated=False):
     """Whether describing the constraint would open a name to join it with other tuples."""
     def outside(part, kind):
         return isinstance(part, kind) or not isinstance(part, (shapes.Part, shapes.Rest)) and any(
@@ -463,10 +466,10 @@ def joins_types(constraint):
     if isinstance(constraint, (shapes.Part, shapes.Rest)):
         return False
     parts = shapes.inner(constraint)[0]
-    if isinstance(constraint, AnyOf) and any(outside(part, shapes.Named) for part in parts):
-        if sum("tuple" in allowed_by(part, shallow=True).kinds for part in parts) > 1:
+    if isinstance(constraint, AllOf if negated else AnyOf) and any(outside(part, shapes.Named) for part in parts):
+        if sum("tuple" in allowed_by(part, negated, True).kinds for part in parts) > 1:
             return True
-    return any(map(joins_types, parts))
+    return any(joins_types(part, negated != isinstance(constraint, Not)) for part in parts)
 
 
 def closed(constraint):
