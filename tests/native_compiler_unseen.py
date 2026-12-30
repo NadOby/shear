@@ -137,6 +137,19 @@ def chain(rng):
     return value
 
 
+def stripped(rng):
+    """``strip`` counts its steps in ``n``. Past 64 bits native code stops there, although
+    the hosted machine may go on to a language error."""
+    drawn_cases = [(chain(rng), start(rng)) for _ in range(60)] + [((1, None), 2**63 - 1), ((1, 5), 2**63 - 2)]
+    cases = []
+    for value, n in drawn_cases:
+        steps, inner = 0, value
+        while type(inner) is tuple and len(inner) == 2:
+            steps, inner = steps + 1, inner[1]
+        cases.append(("strip", (value, n), *(("unsupported",) if n + steps >= 2**63 else ())))
+    return cases
+
+
 def expression(rng):
     value = rng.choice(("seq", "tuple", None)), *items(rng)
     for _ in range(rng.randrange(6)):
@@ -203,7 +216,7 @@ PROGRAMS = [
         ("left", left), ("right", right), ("several", several), ("branches", branches),
         ("bound", bound), ("nested", nested), ("based", based))),
     entry(drawn("suffix", *TRIPLE), suffix=suffix, varied=varied),
-    entry(drawn("strip", chain, start), strip=strip),
+    entry(stripped, strip=strip),
     entry(drawn("last", one, chain), last=last),
     entry(drawn("tagged", expression, one), tagged=tagged, varied=varied, gather=gather),
     entry(drawn("varied", lambda rng: items(rng, 3000), start, rounds=6), limits=False, varied=varied),
