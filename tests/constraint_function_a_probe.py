@@ -100,9 +100,9 @@ class CandidateAWitnessTests(unittest.TestCase):
         visits = []
         original = Constraint.evaluate
 
-        def witnessed(self, subject, context=None):
+        def witnessed(self, subject, context=None, *state):
             visits.append((type(self).__name__, subject))
-            return original(self, subject, context)
+            return original(self, subject, context, *state)
 
         with patch.object(Constraint, "evaluate", witnessed):
             runtime = Runtime(load(state))
