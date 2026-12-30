@@ -106,13 +106,23 @@ def _raw_text(value: Any) -> str:
 _INFIX = {
     "add": ("+", 2, 2, 3),
     "sub": ("-", 2, 2, 3),
+    "concat": ("++", 2, 2, 3),
     "mul": ("*", 3, 3, 4),
     "lt": ("<", 1, 2, 2),
     "eq": ("==", 1, 2, 2),
 }
 
 
-_PLAIN = {"inspect", "record", "len", "item", "slice", "concat", "raise"}
+_PLAIN = {"inspect", "record", "len", "slice", "raise"}
+
+
+def _single(node: Any) -> Any:
+    """The statement of a block that holds only one, which reads the same."""
+
+    while _tup(node) and len(node) == 2 and node[0] == "seq":
+        node = node[1]
+
+    return node
 
 
 class _Renderer:
@@ -120,7 +130,7 @@ class _Renderer:
 
     ``names`` maps the function's link names to the names of their current
     target entities; ``known`` is every global name. Precedence levels: 0
-    inline if, ``fn`` and ``closure``, 1 comparison, 2 addition, 3
+    inline if, ``fn`` and ``closure``, 1 comparison, 2 addition and ``++``, 3
     multiplication, 4 atoms. ``mode`` is 0 in ordinary code, 1 in a quote
     template (holes allowed) and 2 in a template that is a literal's value
     (no holes).
@@ -204,18 +214,22 @@ class _Renderer:
                     ]
 
                 if op == "if" and len(rest) == 3:
-                    condition = self.operand(
-                        rest[0],
-                        locs,
-                        0,
-                        False,
-                        0,
-                    )
+                    lines = []
+                    word = "if"
+                    other: Any = node
+
+                    while _tup(other) and len(other) == 4 and other[0] == "if":
+                        condition = self.operand(other[1], locs, 0, False, 0)
+                        lines += [
+                            f"{pad}{word} {condition}:",
+                            *self.block(other[2], locs, depth + 1, True),
+                        ]
+                        word, other = "elif", _single(other[3])
+
                     return [
-                        f"{pad}if {condition}:",
-                        *self.block(rest[1], locs, depth + 1, True),
+                        *lines,
                         f"{pad}else:",
-                        *self.block(rest[2], locs, depth + 1, True),
+                        *self.block(other, locs, depth + 1, True),
                     ]
 
                 if op == "write" and len(rest) == 2:
@@ -437,6 +451,9 @@ class _Renderer:
                 return f"({items[0]},)", 4
 
             return "(" + ", ".join(items) + ")", 4
+
+        if op == "item":
+            return f"{operand(rest[0], 4)}[{operand(rest[1])}]", 4
 
         if op in _PLAIN:
             return (

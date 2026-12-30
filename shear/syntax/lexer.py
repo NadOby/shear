@@ -9,7 +9,7 @@ from typing import Any
 
 
 RESERVED = frozenset(
-    "fn cell let if else true false none quote unquote literal function "
+    "fn cell let if elif else true false none quote unquote literal function "
     "activate trial label raw ref code linksof apply len item slice "
     "inspect record concat closure captures catch raise".split()
 )
@@ -47,7 +47,7 @@ _INT = re.compile(r"\d+")
 _STRING = re.compile(r'"(?:[^"\\\x00-\x1f]|\\.)*"')
 
 
-_OPS = ("==", "..", "(", ")", ",", ":", "=", "+", "-", "*", "<", ".")
+_OPS = ("==", "..", "++", "(", ")", "[", "]", ",", ":", "=", "+", "-", "*", "<", ".")
 
 
 _NAME_ESCAPES = {"\\": "\\", "`": "`", "n": "\n", "r": "\r", "t": "\t"}

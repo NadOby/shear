@@ -4,6 +4,7 @@ The acceptance tests are in ``tests/test_syntax.py``; these pin each
 construct of docs/syntax.md on its own.
 """
 
+import random
 import unittest
 
 from shear import CellDeclaration, EntityID, IntRange, IsKind, Runtime
@@ -280,6 +281,102 @@ class BlockTests(unittest.TestCase):
         for source in ("f = 1", "z = 1"):
             with self.subTest(source=source):
                 self.assertEqual(error(f"fn g():\n    1\nfn f(x):\n    {source}\n").line, 4)
+
+
+class ShorthandTests(unittest.TestCase):
+    """``elif``, ``e[i]`` and ``++`` are other spellings of existing input form."""
+
+    CASES = (
+        ("x[0]", "item(x, 0)"),
+        ("x[y + 1][0]", "item(item(x, y + 1), 0)"),
+        ("(x ++ y)[0]", "item(concat(x, y), 0)"),
+        ("x ++ y ++ (1,)", "concat(concat(x, y), (1,))"),
+        ("x ++ (y ++ x)", "concat(x, concat(y, x))"),
+        ("len(x)[0] * x[1] == -1", "item(len(x), 0) * item(x, 1) == -1"),
+        ("x[0 if y else 1]", "item(x, 0 if y else 1)"),
+        ("quote(a[0] ++ unquote(x[1]))", "quote(concat(item(a, 0), unquote(item(x, 1))))"),
+        ("closure(a) captures(x): x[a] ++ a", "closure(a) captures(x): concat(item(x, a), a)"),
+        ("(fn(a): a[0])[1]", "item(fn(a): item(a, 0), 1)"),
+    )
+
+    def test_new_and_old_spelling_give_one_program(self) -> None:
+        for new, old in self.CASES:
+            with self.subTest(new=new):
+                self.assertEqual(body(new), body(old))
+                self.assertEqual(text_of(f"fn f(x, y):\n    {old}\n"), f"fn f(x, y):\n    {new}\n")
+
+    def test_elif_is_an_if_alone_in_an_else(self) -> None:
+        short = "fn f(x):\n    if x == 1:\n        1\n    elif x == 2:\n        2\n    else:\n        x\n"
+        nested = (
+            "fn f(x):\n    if x == 1:\n        1\n    else:\n"
+            "        if x == 2:\n            2\n        else:\n            x\n"
+        )
+        self.assertEqual(function(short).body, function(nested).body)
+        self.assertEqual(text_of(nested), short)
+
+    def test_an_else_with_more_than_an_if_stays_an_else(self) -> None:
+        for first in ("x", "let y = x"):
+            source = (
+                f"fn f(x):\n    if x:\n        1\n    else:\n        {first}\n"
+                "        if x:\n            2\n        else:\n            3\n"
+            )
+            self.assertEqual(text_of(source), source)
+
+    def test_a_sequence_of_one_if_prints_like_the_if(self) -> None:
+        inner = ("if", X, ONE, TWO)
+        texts = [
+            render(load(program({EntityID("f"): Function(("x",), ("if", X, ONE, other))})), EntityID("f"))
+            for other in (inner, ("seq", inner), ("seq", ("seq", inner)))
+        ]
+        self.assertEqual(texts, [texts[0]] * 3)
+        self.assertEqual(text_of(texts[0]), texts[0])
+
+    def test_a_long_chain_is_not_nested_in_the_text(self) -> None:
+        source = "fn f(x):\n    if x == 0:\n        0\n" + "".join(
+            f"    elif x == {n}:\n        {n}\n" for n in range(1, 60)) + "    else:\n        x\n"
+        self.assertEqual(text_of(source), source)
+
+    def test_a_name_that_is_now_reserved_is_backquoted(self) -> None:
+        source = "fn f(`elif`):\n    `elif`\n"
+        self.assertEqual(text_of(source), source)
+
+    def test_misuse(self) -> None:
+        for text, line in (
+            ("fn f(x):\n    elif x:\n        1\n", 2),
+            ("fn f(x):\n    if x:\n        1\n    elif x:\n        2\n", 2),
+            ("fn f(x):\n    if x:\n        1\n    else:\n        2\n    elif x:\n        3\n", 6),
+            ("fn f(x):\n    x[]\n", 2),
+            ("fn f(x):\n    x[0\n", 2),
+            ("fn f(x):\n    x[0, 1]\n", 2),
+            ("fn f(x):\n    x[0] = 1\n", 2),
+            ("fn f(x):\n    ++ x\n", 2),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(error(text).line, line)
+
+    def test_generated_programs_survive_text(self) -> None:
+        rng = random.Random(284)
+
+        def expression(depth):
+            if depth == 0 or rng.random() < .15:
+                return rng.choice((X, Y, ONE, ("lit", -1), ("lit", "a")))
+
+            op = rng.choice(("item", "item", "concat", "concat", "add", "sub", "mul", "eq", "lt", "if", "len", "tuple"))
+            count = {"if": 3, "len": 1, "tuple": rng.randrange(4)}.get(op, 2)
+            return (op, *(expression(depth - 1) for _ in range(count)))
+
+        def statement(depth):
+            if depth == 0 or rng.random() < .3:
+                return expression(3)
+
+            return "if", expression(2), statement(depth - 1), statement(depth - 1)
+
+        for number in range(100):
+            tree = statement(4)
+            text = render(load(program({EntityID("f"): Function(("x", "y"), tree)})), EntityID("f"))
+
+            with self.subTest(number=number, text=text):
+                self.assertEqual(function(text).body, tree)
 
 
 class QuoteTests(unittest.TestCase):
