@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-287. Write [slices, `+=`, `and`, `or`, `not` and all integer comparisons](docs/syntax.md) in program text as shorter spellings of existing operations. `and`, `or` and `not` are now reserved.
 - GH-286. End a [lane run](docs/contributor_reference.md#testing) with every failed test and its lane.
 - GH-284. Write [`elif`, `t[i]` and `a ++ b`](docs/syntax.md) in program text, print them by default, and keep the older spellings valid. `elif` is now reserved, so a name spelled that way needs backquotes. The graph and compiled code do not change.
 - GH-282. [Try contracts as constraints with roles](docs/experimental/GH-282.md) on the node compiler, prove 86 of 92 clauses, and find that the rest need cases by the first item of a tuple.

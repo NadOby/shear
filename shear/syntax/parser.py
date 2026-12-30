@@ -19,13 +19,19 @@ from ..relations import Relation, relation_of
 from ..state import State
 from ..values import Value
 from .lexer import RESERVED, SourceError, Token, tokenize
-from .forms import _TYPE_KINDS, _map_links
+from .forms import _FALSE, _ONE, _TRUE, _TYPE_KINDS, _ZERO, _map_links
 
 
 _ORDINARY, _HOLES = 0, 1
 
 
 _ADDITIVE = {"+": "add", "-": "sub", "++": "concat"}
+
+
+_ASSIGNMENTS = {"=": None, "+=": "add", "-=": "sub"}
+
+
+_COMPARISONS = ("<", "==", "!=", "<=", ">=", ">")
 
 
 def _base_kinds(base: State | None) -> dict[str, str]:
@@ -346,7 +352,7 @@ class _Parser:
         if self.is_word("elif") or self.is_word("else"):
             raise self.error(f"{token.value} without if")
 
-        if token.kind == "name" and self.is_op("=", 1):
+        if self.at_write():
             return ("expr", self.assignment())
 
         node = self.expr()
@@ -360,7 +366,7 @@ class _Parser:
         self.expect_op("=")
         value = (
             self.write()
-            if self.peek().kind == "name" and self.is_op("=", 1)
+            if self.at_write()
             else self.expr()
         )
         self.end_of_statement()
@@ -394,11 +400,18 @@ class _Parser:
         self.end_of_statement()
         return node
 
+    def at_write(self) -> bool:
+        follow = self.peek(1)
+        return self.peek().kind == "name" and follow.kind == "op" and follow.value in _ASSIGNMENTS
+
     def write(self) -> Any:
-        """``NAME = EXPR``: a write of a global cell, without its newline."""
+        """``NAME = EXPR``: a write of a global cell, without its newline.
+
+        ``NAME += EXPR`` and ``NAME -= EXPR`` read the cell first.
+        """
 
         name = self.next()
-        self.next()
+        op = _ASSIGNMENTS[self.next().value]
 
         if name.value in self.locals:
             raise self.error(
@@ -411,6 +424,10 @@ class _Parser:
 
         value = self.expr()
         self.use(name)
+
+        if op is not None:
+            value = (op, ("read", name.value), value)
+
         return ("write", name.value, value)
 
     def use(self, token: Token) -> None:
@@ -432,11 +449,11 @@ class _Parser:
     # -- expressions -------------------------------------------------------
 
     def expr(self) -> Any:
-        node = self.comparison()
+        node = self.condition()
 
         if self.is_word("if"):
             self.next()
-            condition = self.comparison()
+            condition = self.condition()
 
             if not self.is_word("else"):
                 raise self.error("expected 'else'")
@@ -446,21 +463,69 @@ class _Parser:
 
         return node
 
-    def comparison(self) -> Any:
-        left = self.additive()
+    def condition(self) -> Any:
+        """Comparisons joined by ``and``, ``or`` and ``not``, which are an ``if``."""
+
+        either: list[Any] = []
+        both: list[Any] = []
+
+        while True:
+            negations = 0
+
+            while self.is_word("not"):
+                self.next()
+                negations += 1
+
+            node = self.compare(self.additive())
+
+            for _ in range(negations):
+                node = ("if", node, _FALSE, _TRUE)
+
+            both.append(node)
+
+            if self.is_word("and"):
+                self.next()
+                continue
+
+            node = both.pop()
+
+            while both:
+                node = ("if", both.pop(), node, _FALSE)
+
+            either.append(node)
+
+            if not self.is_word("or"):
+                break
+
+            self.next()
+
+        node = either.pop()
+
+        while either:
+            node = ("if", either.pop(), _TRUE, node)
+
+        return node
+
+    def compare(self, left: Any) -> Any:
+        """``left``, compared with what follows it if a comparison does."""
+
         token = self.peek()
 
-        if token.kind == "op" and token.value in ("<", "=="):
-            self.next()
-            node = ("lt" if token.value == "<" else "eq", left, self.additive())
-            follow = self.peek()
+        if token.kind != "op" or token.value not in _COMPARISONS:
+            return left
 
-            if follow.kind == "op" and follow.value in ("<", "=="):
-                raise self.error("comparisons cannot be chained", follow)
+        self.next()
+        right = self.additive()
+        follow = self.peek()
 
-            return node
+        if follow.kind == "op" and follow.value in _COMPARISONS:
+            raise self.error("comparisons cannot be chained", follow)
 
-        return left
+        if token.value in ("<=", ">"):  # comparisons are of integers
+            right = ("add", right, _ONE)
+
+        node = ("eq" if token.value in ("==", "!=") else "lt", left, right)
+        return ("if", node, _FALSE, _TRUE) if token.value in ("!=", ">=", ">") else node
 
     def additive(self) -> Any:
         node = self.multiplicative()
@@ -481,13 +546,28 @@ class _Parser:
         return node
 
     def indexes(self, node: Any) -> Any:
-        """``node`` with any number of ``[INDEX]`` after it."""
+        """``node`` with any number of ``[INDEX]`` or ``[START:END]`` after it."""
 
         while self.accept_op("["):
-            node = ("item", node, self.expr())
+            start = None if self.is_op(":") else self.expr()
+
+            if self.accept_op(":"):
+                node = ("slice", node, _ZERO if start is None else start, self.slice_end(node))
+            else:
+                node = ("item", node, start)
+
             self.expect_op("]")
 
         return node
+
+    def slice_end(self, node: Any) -> Any:
+        if not self.is_op("]"):
+            return self.expr()
+
+        if not isinstance(node, tuple) or node[:1] != ("arg",):
+            raise self.error("a slice without an end needs a parameter or let name before '['")
+
+        return ("len", node)
 
     def atom(self) -> Any:
         token = self.peek()
