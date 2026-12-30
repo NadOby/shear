@@ -506,6 +506,8 @@ The Python reference model currently provides:
         base of all constraints, which are semantic values:
         IsKind, IntRange, Length, OneOf       primitive constraints
         AllOf, AnyOf, Not                     composition (section 9)
+        Role                                  one role of a role map
+        Part, Rest                            the parts of a tuple (below)
         External                              a named constraint evaluated
                                               by an Evaluator
 
@@ -520,6 +522,17 @@ The Python reference model currently provides:
 Constraints are semantic values with canonical identity and can appear in
 program state. An External constraint without a registered
 evaluator evaluates to Unknown, as does evaluation that exhausts its budget.
+
+`Part(at, C)` holds if the subject is a tuple with a part at position `at`
+that satisfies C. Any other kind, or a missing part, violates it.
+`Rest(start, C)` holds if the subject is a tuple and every part from `start`
+on satisfies C. It is a conjunction over the parts in order, so it is
+Satisfied without parts, stops at the first Violated part and otherwise is
+Unknown if any part is. A shape of a tuple is a conjunction of these with
+`Length`, and a type is a disjunction of shapes:
+
+    ("lit", value)    AllOf(Length(2, 2), Part(0, OneOf("lit")))
+    ("sum", int...)   AllOf(Part(0, OneOf("sum")), Rest(1, IsKind("int")))
 
 Every subject is canonicalized before evaluation. Executable evaluators
 therefore always receive canonical content, the same form as `Value.content`,

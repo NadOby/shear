@@ -36,6 +36,8 @@ FOLD_START = EntityID("constraint.continuation.fold.start")
 FINISH = EntityID("constraint.continuation.finish")
 EVAL_ROLE = EntityID("constraint.continuation.role")
 FIND_ROLE = EntityID("constraint.continuation.role.find")
+EVAL_PART = EntityID("constraint.continuation.part")
+EVAL_REST = EntityID("constraint.continuation.rest")
 
 
 def _arg(name: str) -> tuple:
@@ -134,6 +136,12 @@ def _eval_node(registrations: tuple[tuple[str, str], ...] | None) -> tuple:
         ("role", _call(
             "role", subject, at(0), at(1), remaining, frames,
         )),
+        ("part", _call(
+            "part", subject, at(0), at(1), remaining, frames,
+        )),
+        ("rest", _call(
+            "rest", subject, at(0), at(1), remaining, frames,
+        )),
         ("external", external),
     )
     for form, body in reversed(alternatives):
@@ -203,6 +211,27 @@ def _finish_body() -> tuple:
             _finish(final, remaining, parent),
         ),
     )
+    # frames = ("rest", subject, part, index, seen_unknown, parent)
+    rest_parent = _item(frames, 5)
+    rest = (
+        "if", ("eq", verdict, _lit(VIOLATED)),
+        _finish(verdict, remaining, rest_parent),
+        (
+            "if", ("lt", index, ("len", _item(frames, 1))),
+            _call(
+                "evaluate", ("item", _item(frames, 1), index),
+                _item(frames, 2), remaining,
+                _frame(
+                    _lit("rest"), _item(frames, 1), _item(frames, 2),
+                    ("add", index, _lit(1)), next_seen, rest_parent,
+                ),
+            ),
+            _finish(
+                ("if", next_seen, _lit(UNKNOWN), _lit(SATISFIED)),
+                remaining, rest_parent,
+            ),
+        ),
+    )
     return (
         "if", ("eq", frames, _lit(None)), verdict,
         (
@@ -211,7 +240,7 @@ def _finish_body() -> tuple:
                 _call("negate", verdict), remaining,
                 _item(frames, 1),
             ),
-            fold,
+            ("if", ("eq", _item(frames, 0), _lit("rest")), rest, fold),
         ),
     )
 
@@ -254,6 +283,48 @@ def _find_role() -> tuple:
                     ("add", index, _lit(1)), remaining, frames,
                 ),
             ),
+        ),
+        _finish(_lit(VIOLATED), remaining, frames),
+    )
+
+
+def _eval_part() -> tuple:
+    subject = _arg("subject")
+    remaining = _arg("remaining")
+    frames = _arg("frames")
+    violated = _finish(_lit(VIOLATED), remaining, frames)
+    return (
+        "if", ("eq", _item(("inspect", subject), 0), _lit("tuple")),
+        (
+            "if", ("lt", _arg("at"), ("len", subject)),
+            _call(
+                "evaluate", ("item", subject, _arg("at")), _arg("part"),
+                remaining, frames,
+            ),
+            violated,
+        ),
+        violated,
+    )
+
+
+def _eval_rest() -> tuple:
+    subject = _arg("subject")
+    start = _arg("start")
+    remaining = _arg("remaining")
+    frames = _arg("frames")
+    return (
+        "if", ("eq", _item(("inspect", subject), 0), _lit("tuple")),
+        (
+            "if", ("lt", start, ("len", subject)),
+            _call(
+                "evaluate", ("item", subject, start), _arg("part"),
+                remaining,
+                _frame(
+                    _lit("rest"), subject, _arg("part"),
+                    ("add", start, _lit(1)), _lit(False), frames,
+                ),
+            ),
+            _finish(_lit(SATISFIED), remaining, frames),
         ),
         _finish(_lit(VIOLATED), remaining, frames),
     )
@@ -315,6 +386,19 @@ def continuation_entities(
             ("subject", "name", "part", "index", "remaining", "frames"),
             _find_role(),
         ),
+        EVAL_PART: Function(
+            ("subject", "at", "part", "remaining", "frames"), _eval_part(),
+        ),
+        EVAL_REST: Function(
+            ("subject", "start", "part", "remaining", "frames"),
+            _eval_rest(),
+        ),
+        EntityID(f"{EVAL_PART.value}.links"): links(
+            EVAL_PART, evaluate=EVALUATE, finish=FINISH,
+        ),
+        EntityID(f"{EVAL_REST.value}.links"): links(
+            EVAL_REST, evaluate=EVALUATE, finish=FINISH,
+        ),
         EntityID(f"{START.value}.links"): links(
             START, evaluate=EVALUATE,
         ),
@@ -328,6 +412,7 @@ def continuation_entities(
             EVAL_NODE, is_kind=IS_KIND, int_range=INT_RANGE,
             length=LENGTH, one_of=ONE_OF, evaluate=EVALUATE,
             fold=FOLD_START, role=EVAL_ROLE, finish=FINISH,
+            part=EVAL_PART, rest=EVAL_REST,
         ),
         EntityID(f"{FOLD_START.value}.links"): links(
             FOLD_START, evaluate=EVALUATE, finish=FINISH,

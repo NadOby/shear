@@ -214,7 +214,7 @@ Fields, in order:
     form
     arguments
 
-`form` is one of the nine semantic constraint form names.
+`form` is one of the eleven semantic constraint form names.
 
 `arguments` is a tuple with the exact following schema:
 
@@ -228,6 +228,8 @@ Fields, in order:
 | any_of | `(parts,)` |
 | not | `(part,)` |
 | role | `(role_name, part)` |
+| part | `(at, part)` |
+| rest | `(start, part)` |
 | external | `(name,)` |
 
 The table describes public semantic values, not Python
@@ -249,6 +251,9 @@ For `not`, part is the nested semantic constraint.
 
 For `role`, role_name is the declared role-name string
 and part is the nested semantic constraint.
+
+For `part` and `rest`, at and start are tuple positions
+from zero, and part is the nested semantic constraint.
 
 For `external`, name is the external evaluator name.
 No evaluator object or dispatch authority is exposed.
@@ -488,7 +493,7 @@ Before accepting implementation:
 2. Verify Unicode code-point indexing and slicing.
 3. Verify maps with differing insertion orders.
 4. Verify record field ordering and missing fields.
-5. Verify all nine constraint argument schemas.
+5. Verify all eleven constraint argument schemas.
 6. Verify shallow preservation of nested semantic types.
 7. Verify large strings, bytes, maps and collections
    without eager proportional-size materialization.
