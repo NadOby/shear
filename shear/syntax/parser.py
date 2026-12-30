@@ -25,6 +25,9 @@ from .forms import _TYPE_KINDS, _map_links
 _ORDINARY, _HOLES = 0, 1
 
 
+_ADDITIVE = {"+": "add", "-": "sub", "++": "concat"}
+
+
 def _base_kinds(base: State | None) -> dict[str, str]:
     kinds: dict[str, str] = {}
 
@@ -340,8 +343,8 @@ class _Parser:
         if self.is_word("if"):
             return self.if_statement()
 
-        if self.is_word("else"):
-            raise self.error("else without if")
+        if self.is_word("elif") or self.is_word("else"):
+            raise self.error(f"{token.value} without if")
 
         if token.kind == "name" and self.is_op("=", 1):
             return ("expr", self.assignment())
@@ -365,18 +368,26 @@ class _Parser:
         return ("let", name.value, value, token)
 
     def if_statement(self) -> tuple:
-        token = self.next()
-        condition = self.expr()
-        self.expect_op(":")
-        then = self.suite()
+        token = self.peek()
+        branches: list[tuple[Any, Any]] = []
+
+        while not branches or self.is_word("elif"):
+            self.next()
+            condition = self.expr()
+            self.expect_op(":")
+            branches.append((condition, self.suite()))
 
         if not self.is_word("else"):
             raise self.error("an if needs an else part", token)
 
         self.next()
         self.expect_op(":")
-        other = self.suite()
-        return ("expr", ("if", condition, then, other))
+        node = self.suite()
+
+        for condition, then in reversed(branches):
+            node = ("if", condition, then, node)
+
+        return ("expr", node)
 
     def assignment(self) -> Any:
         node = self.write()
@@ -454,18 +465,27 @@ class _Parser:
     def additive(self) -> Any:
         node = self.multiplicative()
 
-        while self.peek().kind == "op" and self.peek().value in ("+", "-"):
-            op = "add" if self.next().value == "+" else "sub"
+        while self.peek().kind == "op" and self.peek().value in _ADDITIVE:
+            op = _ADDITIVE[self.next().value]
             node = (op, node, self.multiplicative())
 
         return node
 
     def multiplicative(self) -> Any:
-        node = self.atom()
+        node = self.indexes(self.atom())
 
         while self.is_op("*"):
             self.next()
-            node = ("mul", node, self.atom())
+            node = ("mul", node, self.indexes(self.atom()))
+
+        return node
+
+    def indexes(self, node: Any) -> Any:
+        """``node`` with any number of ``[INDEX]`` after it."""
+
+        while self.accept_op("["):
+            node = ("item", node, self.expr())
+            self.expect_op("]")
 
         return node
 

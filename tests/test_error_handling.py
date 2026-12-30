@@ -639,11 +639,11 @@ class GraphFormAndSyntaxTests(unittest.TestCase):
     def test_catch_and_raise_parse_and_render(self) -> None:
         cases = (
             (
-                'fn f(t):\n    catch(item(t, 3))\n',
+                'fn f(t):\n    catch(t[3])\n',
                 ("catch", ("item", ("arg", "t"), ("lit", 3))),
             ),
             (
-                'fn f(t):\n    catch(item(t, 3), "wrong_kind", "out_of_range")\n',
+                'fn f(t):\n    catch(t[3], "wrong_kind", "out_of_range")\n',
                 (
                     "catch",
                     ("item", ("arg", "t"), ("lit", 3)),

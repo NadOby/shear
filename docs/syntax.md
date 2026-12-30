@@ -80,7 +80,7 @@ both local and global is a `SourceError`. Uses:
 
 Assigning to a parameter or let name, reading a function as a value
 without `ref`, and calling a cell are `SourceError`s. These names are
-reserved and cannot be declared bare: `fn cell let if else true false none
+reserved and cannot be declared bare: `fn cell let if elif else true false none
 quote unquote literal function activate trial label raw ref code linksof
 apply len item slice concat closure captures catch raise`. In backquotes
 (`` `catch` ``) they are ordinary names, which a declaration, parameter,
@@ -96,7 +96,9 @@ with a global.
     a + b  a - b  a * b                add, sub, mul
     a < b  a == b                      lt, eq (no other comparisons)
     x if c else y                      inline if
-    len(t) item(t, i) slice(t, a, b) concat(a, b)
+    t[i]  a ++ b                       item, concat
+    len(t) slice(t, a, b)
+    item(t, i) concat(a, b)            older spellings of t[i] and a ++ b
     apply(f, args)                     applyv: call f with a tuple of args
     function(params, body)             a function value from computed parts
     fn(x, y): EXPR                     a function value with a literal body
@@ -111,7 +113,11 @@ with a global.
     raw(DATA)                          an input-form expression, verbatim
 
 Precedence, lowest first: inline if; `fn` and `closure`; `<` and `==`
-(not chained); `+` and `-`; `*`; calls and atoms. Parentheses group.
+(not chained); `+`, `-` and `++`; `*`; `t[i]`; calls and atoms. Parentheses
+group.
+
+`t[i]` may follow any atom, so `f(x)[0][1]` reads an item of an item. It
+cannot be assigned: values are immutable.
 
 **Catch and raise.** `catch(EXPR)` is the source form of
 
@@ -214,6 +220,9 @@ the last. Statements are expressions, cell writes, `let` and block `if`:
     else:
         BLOCK
 
+`elif d:` replaces an `else:` whose block is only an `if d:`. The chain ends
+with one `else:`. It is another way to write nested `if`, not a new operation.
+
 A `let` must be followed by at least one statement. Several statements
 make a `seq`; a `let` wraps the rest of its block.
 
@@ -248,7 +257,8 @@ Rendering never fails: anything the syntax cannot express, such as an
 `invalid` node, a record in a literal, or a quote template that is not code,
 is printed as `raw(...)`. Rendering chooses one form where several parse to
 the same behaviour: a block `if` for a statement and the last statement of a
-block, the inline form elsewhere; `quote(...)` for a literal whose value is
+block, the inline form elsewhere; `elif` for an `if` alone in an `else`;
+`t[i]` and `a ++ b` for `item` and `concat`; `quote(...)` for a literal whose value is
 well-formed code; and the general `apply(value, tuple)` form where a
 variadic `apply` cannot be printed as a local call.
 
