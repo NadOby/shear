@@ -62,6 +62,33 @@ class LanePartitionTests(unittest.TestCase):
             self.assertEqual(run_all(jobs=2, run=run), 1)
 
         self.assertIn("===== syntax-reconcile (FAILED) =====\nboom", output.getvalue())
+        self.assertNotIn("all lanes passed", output.getvalue())
+
+    def test_the_end_names_the_failures_of_every_lane(self):
+        reports = {
+            "core-model": (1, "test_a (tests.a) ... FAIL\nFAIL: test_a (tests.a)\nERROR: test_b (tests.b) (case=1)\n"
+                              "FAIL: test_a (tests.a)\nFAILED (failures=2, errors=1)\n"),
+            "mutation": (1, "Segmentation fault\n"),
+        }
+        output = io.StringIO()
+
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(run_all(jobs=2, run=lambda lane: reports.get(lane, (0, "ERROR: ignored\n"))), 1)
+
+        self.assertEqual(output.getvalue().splitlines()[-4:], [
+            f"FAILED lanes: 2 of {len(LANES)}",
+            "  core-model: FAIL test_a (tests.a)",
+            "  core-model: ERROR test_b (tests.b) (case=1)",
+            "  mutation: no failed test is named, see the lane's output",
+        ])
+
+    def test_the_end_says_when_every_lane_passed(self):
+        output = io.StringIO()
+
+        with contextlib.redirect_stdout(output):
+            run_all(jobs=2, run=lambda lane: (0, ""))
+
+        self.assertEqual(output.getvalue().splitlines()[-1], "all lanes passed")
 
 
 if __name__ == "__main__":
