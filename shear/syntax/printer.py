@@ -168,16 +168,12 @@ def _connective(node: Any, statement: bool) -> tuple | None:
 
 
 def _truth(node: Any, statement: bool) -> bool:
-    if not _tup(node) or not node or not isinstance(node[0], str):
-        return False
+    op = node[0] if _tup(node) and node else None
 
-    if node[0] in ("eq", "lt"):
+    if op in ("eq", "lt"):
         return len(node) == 3
 
-    return (
-        _connective(node, statement) is not None
-        or not statement and node[0] in _MAYBE_BOOLEAN
-    )
+    return _connective(node, statement) is not None or not statement and op in _MAYBE_BOOLEAN
 
 
 def _expression(node: Any) -> Any:
@@ -342,16 +338,9 @@ class _Renderer:
         if target in locs:
             raise _NoSyntax
 
-        if (
-            _tup(value)
-            and len(value) == 3
-            and value[0] in ("add", "sub")
-            and _tup(value[1])
-            and len(value[1]) == 2
-            and value[1][0] == "read"
-            and isinstance(value[1][1], str)
-            and self.names.get(value[1][1]) == target
-        ):
+        own = [("read", link) for link, name in self.names.items() if name == target]
+
+        if _tup(value) and len(value) == 3 and value[0] in _ASSIGNING and value[1] in own:
             symbol, value = _ASSIGNING[value[0]], value[2]
 
         return f"{_name(target)} {symbol} {self.operand(value, locs, 0, False, 0)}"

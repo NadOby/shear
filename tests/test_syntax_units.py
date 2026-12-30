@@ -320,6 +320,9 @@ class ShorthandTests(unittest.TestCase):
         ("x >= y", "false if x < y else true"),
         ("x > y", "false if x < y + 1 else true"),
         ("x <= y + 1", "x < y + 1 + 1"),
+        ("x + 1 <= y - 1", "x + 1 < y - 1 + 1"),
+        ("x + 1 != y + 1", "false if x + 1 == y + 1 else true"),
+        ("x - 1 >= y - 1", "false if x - 1 < y - 1 else true"),
         ("x < y + true", "x < y + true"),
         ("x + 1 > y - 2", "false if x + 1 < y - 2 + 1 else true"),
         ("(x != y) == (x and y)", "(false if x == y else true) == (y if x else false)"),
@@ -342,6 +345,8 @@ class ShorthandTests(unittest.TestCase):
             ("c = c + x + 1", "c = c + x + 1"),
             ("c = d + x", "c = d + x"),
             ("c = x + c", "c = x + c"),
+            ("c = 1 if x else 2", "c = 1 if x else 2"),
+            ("c += 1 if x else 2", "c = c + (1 if x else 2)"),
             ("let y = c += 1\n    y", "let y = c = c + 1\n    y"),
         ):
             with self.subTest(new=new):
@@ -355,11 +360,53 @@ class ShorthandTests(unittest.TestCase):
             "    if x:\n        1\n    else:\n        false\n",
             "    if x:\n        true\n    else:\n        let y = x\n        y == 1\n",
             "    if x:\n        1\n    elif g(x):\n        2\n    else:\n        not x\n",
+            "    if x:\n        1\n    elif x == 2:\n        g(x)\n    else:\n        false\n",
             "    g(x) and x == 1\n",
         ):
             source = f"fn f(x):\n{source}\nfn g(x):\n    x\n"
             with self.subTest(source=source):
                 self.assertEqual(text_of(source), source)
+
+    def test_assignment_text_uses_the_links_of_the_function(self) -> None:
+        f, cell = EntityID("f"), EntityID("total")
+        odd = ("seq", X, X)
+
+        for value, text in (
+            (("add", ("read", "a"), ("call", "h")), "total += g()"),
+            (("add", ("read", "b"), ONE), "total += 1"),
+            (("add", ("read", "a"), odd), 'total += raw(("seq", ("arg", "x"), ("arg", "x")))'),
+            (("concat", ("read", "a"), X), "total = total ++ x"),
+        ):
+            state = load(program({
+                cell: CellDeclaration(IsKind("int"), 0),
+                EntityID("g"): Function((), ONE),
+                f: Function(("x",), ("write", "a", value)),
+                EntityID("f.links"): links(f, a=cell, b=cell, h=EntityID("g")),
+            }))
+            with self.subTest(text=text):
+                self.assertEqual(render(state, f), f"fn f(x):\n    {text}\n")
+
+    def test_blocks_of_one_item_open_only_in_a_statement(self) -> None:
+        test, false = ("eq", X, ONE), ("lit", False)
+        inner = ("if", X, ("seq", test), false)
+        shown = {
+            inner: "x and x == 1",
+            ("if", X, ("seq", inner), false): "x and x and x == 1",
+            ("tuple", inner): '(raw(("seq", ("eq", ("arg", "x"), ("lit", 1)))) if x else false,)',
+        }
+
+        for tree, text in shown.items():
+            with self.subTest(text=text):
+                state = load(program({EntityID("f"): Function(("x",), tree)}))
+                self.assertEqual(render(state, EntityID("f")), f"fn f(x):\n    {text}\n")
+
+    def test_data_that_resembles_a_connective_prints_as_data(self) -> None:
+        for part, text in ((5, "5"), ((), "()"), ((3,), "(3,)"), (("eq",), '("eq",)'), (("add", 1), '("add", 1)')):
+            tree = ("lit", ("if", ("lit", 1), part, ("lit", False)))
+            state = load(program({EntityID("f"): Function((), tree)}))
+            with self.subTest(part=part):
+                self.assertEqual(
+                    render(state, EntityID("f")), f'fn f():\n    ("if", ("lit", 1), {text}, ("lit", false))\n')
 
     def test_a_connective_ends_an_elif_chain(self) -> None:
         self.assertEqual(
