@@ -1,4 +1,4 @@
-source_blob = "1e9408982512b4f73eb5ea345fc036bd4710c315"
+source_blob = "bdc2dfadaf8592b9b8b0e9c74bb77fbb246e80dc"
 
 [[survivor]]
 kind = "constant"
@@ -169,17 +169,6 @@ layout is provisional.
 
 [[survivor]]
 kind = "constant"
-source = "0,"
-occurrence = 4
-classification = "unspecified"
-reason = """
-This is the minimum precedence requested for a cell-write value. Raising it
-from 0 to 1 only adds parentheses around precedence-0 expressions. Parsing
-and behaviour are unchanged; exact rendering layout is provisional.
-"""
-
-[[survivor]]
-kind = "constant"
 source = "4,"
 occurrence = 0
 classification = "equivalent"
@@ -297,30 +286,6 @@ reason = """
 This is an atom-precedence result in _Renderer._expr. Raising atom
 precedence from 4 to 5 cannot change rendering because operand requirements
 are bounded at 4.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "f\"{operand(rest[1], 1)} \""
-occurrence = 0
-classification = "unspecified"
-reason = """
-This is the minimum precedence requested when rendering the true branch of
-an inline if. Changing it from 1 to 2 only adds parentheses when that branch
-is a comparison expression. The parentheses preserve parsing and behaviour;
-exact parenthesization is provisional rendering layout.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "f\"{self.operand(node[2], locs, 0, False, 0)}\""
-occurrence = 2
-classification = "unspecified"
-reason = """
-This is the minimum precedence for the value of a write used as a let value.
-Changing 0 to 1 can only add redundant parentheses around a precedence-0
-expression. The resulting expression parses identically; exact layout is
-provisional.
 """
 
 [[survivor]]
@@ -453,4 +418,14 @@ classification = "equivalent"
 reason = """
 An indexed value is an atom for the renderer. Its precedence is only compared
 with requirements of at most 4, so changing 4 to 5 cannot change the text.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return f\"{operand(whole, 4)}[{first}:{'' if to_end else operand(end)}]\", 4"
+occurrence = 0
+classification = "equivalent"
+reason = """
+A slice is an atom for the renderer. Its precedence is only compared with
+requirements of at most 4, so changing 4 to 5 cannot change the text.
 """
