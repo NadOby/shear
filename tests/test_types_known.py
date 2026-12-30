@@ -1,13 +1,17 @@
 """What is known about names and which stored types count, beyond the frozen acceptance of GH-298."""
 
 import unittest
+from dataclasses import FrozenInstanceError
 from time import perf_counter
 
-from shear import AnyOf, EntityID, IsKind, Named, OneOf, State, Value
+from shear import AllOf, AnyOf, EntityID, IsKind, Length, Named, OneOf, Part, State, Value
+from shear.constraints import Constraint
 from shear.canonical import CanonicalNode
 from shear.lang import load
-from shear.relations import relation_of
+from shear.relations import Relation, relation_of
 from shear.syntax import SourceError, parse, render, render_program
+from shear.syntax.types import (Described, Field, Known, Shape, Signature, Type, named_type, read, signature_relation,
+                                tag_test, type_relation, type_text)
 from tests.test_types_in_text import EDGE, NOTE, TREE, code
 
 F = EntityID("f")
@@ -72,6 +76,87 @@ class KnownTests(unittest.TestCase):
         with self.assertRaisesRegex(SourceError, "has no shape 'else'"):
             parse(TREE + 'fn f(t: Tree):\n    match t:\n        Leaf:\n            1\n        "else":\n            2\n')
 
+    def test_only_the_first_part_tells_the_shape(self):
+        for value in ("len(t)", "t[1]", "u[0]", "t"):
+            text = TREE + f'fn f(t: Tree, u):\n    let op = {value}\n    if op == "leaf":\n        t.value\n    else:\n        0\n'
+            with self.subTest(value=value), self.assertRaisesRegex(SourceError, "any shape of 'Tree'"):
+                parse(text)
+
+    def test_a_test_of_something_else_is_no_match(self):
+        for test in ('t[1] == "leaf"', 't[0] == 1', 'len(t) == "leaf"', 't == "leaf"'):
+            lines = f"    if {test}:\n        1\n    else:\n        raise(\"no_shape\", t)\n"
+            with self.subTest(test=test):
+                self.assertTrue(render(load(parse(TREE + "fn f(t: Tree):\n" + lines)), F).endswith(lines))
+        zero, leaf = ("item", ("arg", "t"), ("lit", 0)), ("lit", "leaf")
+        self.assertEqual(tag_test(("eq", zero, leaf)), ("t", "leaf"))
+        self.assertIsNone(tag_test(("eq", ("item", ("arg", "t"), ("lit", 1)), leaf)))
+        self.assertIsNone(tag_test(("eq", zero, ("lit", 1))))
+
+    def test_what_a_node_reads(self):
+        text = IsKind("str")
+        many = Shape("Many", (Field("first", text), Field("rest", text, "...")), "many")
+        types = {"T": named_type("variant", (many,)), "U": Type("union", (), IsKind("int"))}
+        known = Known(types, lambda name: None).declare("t", Named(EntityID("T"))).narrowed("t", many)
+        t, one, two = ("arg", "t"), ("lit", 1), ("lit", 2)
+        self.assertEqual(known.field(("item", t, one)), many.fields[0])
+        self.assertEqual(known.field(("slice", t, two, ("len", t))), many.fields[1])
+        for node in (None, 7, "item", (), ("item", t), ("item", t, one, one), ("item", t, two), ("slice", t, one),
+                     ("slice", t, two, two), ("slice", t, two, ("len", ("arg", "u"))), ("other", t, one),
+                     ("slice", ("tuple", t), two, ("len", ("tuple", t))), ("other", t, two, ("len", t))):
+            with self.subTest(node=node):
+                self.assertIsNone(known.field(node))
+        self.assertIsNone(known.of_constraint(Named(EntityID("U"))))
+        self.assertIsNone(known.of_constraint(Named(EntityID("missing"))))
+
+
+class DescriptionTests(unittest.TestCase):
+    def test_descriptions_do_not_change(self):
+        shape = Shape("A", ())
+        for one, name in ((Field("a"), "name"), (shape, "tag"), (Type("record", (shape,), OneOf(1)), "form"),
+                          (Signature((), None), "result"), (Described({}, {}, frozenset()), "types"),
+                          (Known({}, lambda name: None), "types")):
+            with self.subTest(one=one), self.assertRaises(FrozenInstanceError):
+                setattr(one, name, None)
+
+    def test_every_type_prints(self):
+        for text in ('none', 'true', 'false', '0', '1', '-3', '"x"', '"é \\" b"', 'int', 'int in -2..', 'int in ..3',
+                     'true | -3 | none | "x" | bool | entity'):
+            program = f"type T = {text}\n"
+            with self.subTest(text=text):
+                self.assertEqual(render_program(parse(program)), program)
+
+    def test_a_function_may_have_the_name_of_a_built_in_type(self):
+        text = NOTE + "\nfn int(a: int):\n    a\n"
+        self.assertEqual(render_program(load(parse(text))), text)
+
+    def test_a_type_without_text(self):
+        both = OneOf(1, 2)
+        for constraint in (both, AnyOf(IsKind("int")), AnyOf(AnyOf(OneOf(1), OneOf(2)), OneOf(3)), AnyOf(both, OneOf(3)),
+                           OneOf(b"x"), IsKind("map"), Named(EntityID("missing"))):
+            with self.subTest(constraint=constraint):
+                self.assertIsNone(type_text(constraint, {}, str))
+
+    def test_the_constraint_behind_a_shape(self):
+        state = parse("record R(a: int, b?)\nrecord S(a: int)\n")
+        content = {name: Constraint.from_content(state.values[EntityID(name)].content) for name in "RS"}
+        head, number = IsKind("tuple"), Part(0, IsKind("int"))
+        self.assertEqual(content["S"], AllOf(head, Length(1, 1), number))
+        self.assertEqual(content["R"], AllOf(head, Length(1, 2), number))
+
+    def test_messages(self):
+        for text, message in ((TREE + "fn f():\n    Many()\n", "'Many' takes at least 1 parts"),
+                              (TREE + "fn f():\n    Note()\n", "'Note' takes 1 to 2 parts"),
+                              (TREE + "fn f():\n    Leaf()\n", "'Leaf' takes 1 parts"),
+                              ("type int = str\n", "'int' is a built-in type"),
+                              ("record str(a)\n", "'str' is a built-in type"),
+                              ("type T = +3\n", "expected a type"), ("type T = `-`\n", "unknown type '-'"),
+                              (TREE + "fn f(t: Tree):\n    match t:\n        Leaf:\n            1\n        else:\n"
+                               "            2\n        Node:\n            3\n", "'else' must be the last case"),
+                              ("record R(a..., b)\n", "'b' follows a rest field: rest fields must come last"),
+                              ("record R(a?, b)\n", "'b' follows a optional field: optional fields must come last")):
+            with self.subTest(text=text), self.assertRaisesRegex(SourceError, message):
+                parse(text)
+
 
 class StoredTests(unittest.TestCase):
     """What a state must hold for its names to be used."""
@@ -105,6 +190,70 @@ class StoredTests(unittest.TestCase):
         self.assertEqual(code(parse("fn h():\n    g().tier\n", base))[EntityID("h")].body, ("item", ("call", "g"), ("lit", 1)))
         with self.assertRaisesRegex(SourceError, "is not known here"):
             parse("fn g():\n    ()\nfn h():\n    g().tier\n", base)
+
+    def with_relation(self, state, relation, name="extra"):
+        extra = EntityID(name)
+        return State.create({**state.values, extra: Value.create(extra, relation)})
+
+    def test_names_must_describe_the_type(self):
+        entity, anything = EntityID("T"), OneOf(1)
+        a, b = Shape("A", (Field("x"),), "a"), Shape("a", (Field("x"),), "a")
+        twice = Type("variant", (a, b), AnyOf(*named_type("variant", (a,)).constraint.parts * 2))
+        good = named_type("variant", (a,))
+        payloads = [
+            (good.constraint, type_relation(entity, good).payload, True),
+            (anything, ("union",), True),
+            (anything, ("union", 1), False),
+            (anything, ("record",), False),
+            (anything, ("variant",), False),
+            (anything, ("variant", ()), False),
+            (anything, ("zork", ()), False),
+            (anything, (), False),
+            (twice.constraint, type_relation(entity, twice).payload, False),
+        ]
+        for fields in ((("x", None, "+"),), (("", None, ""),), ((7, None, ""),), (("x", None, ""), ("x", None, "")),
+                       (("x", None, "..."), ("y", None, ""))):
+            made = tuple(Field(*one) for one in fields)
+            payloads.append((named_type("record", (Shape("", made),)).constraint, ("record", fields), False))
+        for name in ("", 7):
+            fits = Type("variant", (), AnyOf(AllOf(IsKind("tuple"), Part(0, OneOf(name)), Length(1, 1))))
+            payloads.append((fits.constraint, ("variant", ((name, ()),)), False))
+        for constraint, payload, kept in payloads:
+            with self.subTest(payload=payload):
+                state = State.create({entity: Value.create(entity, constraint)})
+                found = read(self.with_relation(state, Relation("type", {"type": entity}, payload)))
+                self.assertEqual("T" in found.types, kept)
+                self.assertEqual(found.stored, {"T"})
+                self.assertEqual(read(state).stored, frozenset())
+
+    def test_other_relations_say_nothing(self):
+        state = parse(self.TEXT)
+        want = read(state)
+        for relation in (Relation("zork", {"type": EntityID("Edge")}, 1), Relation("type", {"zork": EntityID("Edge")}, 1),
+                         Relation("signature", {"type": EntityID("Edge")}, 1), Relation("zork", {"function": F}, 1),
+                         signature_relation(EntityID("Edge"), Signature((), IsKind("int")))):
+            with self.subTest(relation=relation):
+                self.assertEqual(read(self.with_relation(state, relation)), want)
+
+    def test_two_signatures_of_a_function_are_none(self):
+        state = parse(self.TEXT)
+        again = signature_relation(F, Signature((("e", None),), IsKind("int")))
+        self.assertEqual(read(self.with_relation(state, again)).signatures, {})
+
+    def test_a_type_that_only_reaches_a_cycle_or_nothing(self):
+        a, b, c, d, e = map(EntityID, "abcde")
+        types = {a: AnyOf(Named(b), OneOf(0)), b: AnyOf(Named(a), OneOf(0)), c: AnyOf(Named(a), OneOf(0)),
+                 d: AnyOf(Named(EntityID("missing")), OneOf(0)), e: OneOf(0)}
+        state = State.create({name: Value.create(name, constraint) for name, constraint in types.items()})
+        self.assertEqual(set(read(state).types), {"e"})
+
+    def test_what_a_name_of_the_base_becomes(self):
+        base = parse(self.TEXT)
+        again = parse(EDGE + "fn g(e: Edge):\n    e.score\n", base)
+        self.assertEqual(code(again)[EntityID("g")].body, ("item", ("arg", "e"), ("lit", 2)))
+        for line in ("fn Edge():\n    1\n", "cell Edge: int = 1\n"):
+            with self.subTest(line=line), self.assertRaisesRegex(SourceError, "unknown type 'Edge'"):
+                parse(line + "fn g(e: Edge):\n    1\n", base)
 
     def test_a_malformed_constraint_does_not_stop_printing(self):
         state = load(parse(self.TEXT))

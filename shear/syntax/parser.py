@@ -697,10 +697,10 @@ class _Parser:
             self.expect_op(":")
             cases.append((shape, self.suite_knowing(self.env.narrowed(name, shape))))
 
-        if self.peek().kind == "dedent":
-            self.next()
-        elif self.peek().kind != "eof":
+        if self.peek().kind != "dedent":
             raise self.error("'else' must be the last case")
+
+        self.next()
 
         if other is None:
             missing = [shape.name for shape in declared.shapes if all(shape != one for one, _ in cases)]

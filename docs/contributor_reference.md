@@ -89,6 +89,14 @@ semantic and security gates.
   release and a new seed. On a failure it prints the command that repeats it.
   Run the same command locally after changing the native translator or its tests.
 
+- After changing the parser, the printer or types in text, also run these two. The
+  first writes the compiler's `lower_op` with types and `match` and compares it with
+  the original on every recorded input. The second prints random typed programs and
+  takes an optional seed.
+
+      python3 -B -m tests.types_text_acceptance
+      python3 -B -m tests.types_text_fuzz [SEED] [PROGRAMS]
+
 - Every ordinary `tests/test_*.py` module must appear in exactly one lane in
   `tests/lanes.py`. Adding a test module without assigning it to a lane, listing
   it twice, or leaving a stale lane entry makes CI fail.

@@ -378,7 +378,7 @@ def read(state: State) -> Described:
     signatures = {}
 
     for (kind, function), found in relations.items():
-        if kind != SIGNATURE_KIND or len(found) != 1 or function not in state.values:
+        if kind != SIGNATURE_KIND or len(found) != 1:
             continue
 
         try:
@@ -518,7 +518,7 @@ class Known:
         if info is not None:
             names[name] = info
 
-        if alias is not None and alias != name:
+        if alias is not None:
             aliases[name] = alias
 
         return replace(self, names=MappingProxyType(names), aliases=MappingProxyType(aliases))
@@ -529,8 +529,7 @@ class Known:
     def bind(self, name: str, value: Any) -> "Known":
         """After ``let name = value``."""
 
-        subject = _first_part_of(value)
-        return self._with(name, self.type_of(value), subject if subject and self.variant(subject) else None)
+        return self._with(name, self.type_of(value), _first_part_of(value))
 
     def restrict(self, captures: tuple[str, ...]) -> "Known":
         """Inside a closure."""
