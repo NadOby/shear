@@ -1,4 +1,4 @@
-source_blob = "9f93cca9cff26c230dd6895a0278dbe8320a8942"
+source_blob = "8a9cfc565ed247142e23b086a93b65100e38ee8d"
 
 [[survivor]]
 kind = "constant"
@@ -26,28 +26,6 @@ last token index and the changed clamp is never selected.
 """
 
 [[survivor]]
-kind = "compare"
-source = "if token.kind == \"eof\":"
-occurrence = 0
-classification = "unspecified"
-reason = """
-Flipping this comparison changes only which textual description _describe
-returns for an already-rejected token. It does not alter parsing, rejection,
-or SourceError position information.
-"""
-
-[[survivor]]
-kind = "compare"
-source = "if token.kind in (\"newline\", \"indent\", \"dedent\"):"
-occurrence = 0
-classification = "unspecified"
-reason = """
-Flipping this membership test changes only diagnostic wording for an
-already-rejected token. The exact wording is intentionally outside the
-documented syntax API.
-"""
-
-[[survivor]]
 kind = "constant"
 source = "at_start = False"
 occurrence = 0
@@ -72,28 +50,6 @@ False only changes how activate() is rejected: instead of the explicit
 empty-list diagnostic, target_pair consumes the closing parenthesis and
 global_function raises SourceError on that same token. Acceptance and source
 position are unchanged; exact diagnostic prose is not specified.
-"""
-
-[[survivor]]
-kind = "if"
-source = "if token.kind == \"eof\":"
-occurrence = 0
-classification = "unspecified"
-reason = """
-This branch only chooses the human-readable description inserted into an
-already-detected SourceError. The syntax API specifies SourceError and its
-1-based line/column coordinates, not exact diagnostic prose.
-"""
-
-[[survivor]]
-kind = "if"
-source = "if token.kind in (\"newline\", \"indent\", \"dedent\"):"
-occurrence = 0
-classification = "unspecified"
-reason = """
-This branch only chooses the human-readable token description used in an
-already-detected SourceError. Exact diagnostic wording is not part of the
-documented syntax contract.
 """
 
 [[survivor]]

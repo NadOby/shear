@@ -65,6 +65,7 @@ TARGETS = (
     "shear/semantic_access.py",
     "shear/state.py",
     "shear/syntax/forms.py",
+    "shear/syntax/layout.py",
     "shear/syntax/lexer.py",
     "shear/syntax/parser.py",
     "shear/syntax/printer.py",

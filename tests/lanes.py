@@ -94,6 +94,7 @@ LANES: dict[str, tuple[str, ...]] = {
         "test_syntax_units",
         "test_types_in_text",
         "test_types_known",
+        "test_line_breaks",
     ),
     "compiler-self-hosting": (
         "test_closure_differential",

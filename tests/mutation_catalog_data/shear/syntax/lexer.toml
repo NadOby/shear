@@ -1,4 +1,4 @@
-source_blob = "2e37ea8e716322c33f05df06e99a095b9997b544"
+source_blob = "c185bc4a94c5e341f29a42a8cfbde305ff0d4d05"
 
 [[survivor]]
 kind = "constant"
@@ -58,28 +58,6 @@ EOF is a synthetic zero-width token. The syntax contract requires 1-based
 SourceError coordinates but does not define which column EOF occupies.
 Changing this generated token's column from 1 to 2 affects only unspecified
 diagnostic position detail.
-"""
-
-[[survivor]]
-kind = "arithmetic"
-source = "tokens.append(Token(\"newline\", None, number, len(line) + 1))"
-occurrence = 0
-classification = "unspecified"
-reason = """
-This changes only the column attached to the synthetic NEWLINE token. The
-syntax API specifies 1-based SourceError coordinates but does not specify the
-exact source column assigned to a zero-width generated newline token.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "tokens.append(Token(\"newline\", None, number, len(line) + 1))"
-occurrence = 0
-classification = "unspecified"
-reason = """
-This changes only the synthetic NEWLINE token's column from len(line)+1 to
-len(line)+2. Exact coordinates for generated structural tokens are not part of
-the documented syntax contract.
 """
 
 [[survivor]]

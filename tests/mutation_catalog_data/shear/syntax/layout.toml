@@ -1,0 +1,12 @@
+source_blob = "4961670a693fe01eaafd8239f166e7170ad298a5"
+
+[[survivor]]
+kind = "constant"
+source = "DEEP = 76  # lines that start further right stay as they are"
+occurrence = 0
+classification = "equivalent"
+reason = """
+This raises the limit for the indentation from 76 to 77. Printed lines are
+indented by multiples of four, so no line starts at 77 and the text is the
+same.
+"""

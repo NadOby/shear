@@ -85,6 +85,11 @@ types of cells.
 Indentation is by spaces, consistent within a block; tabs are rejected.
 `#` starts a comment to the end of the line.
 
+Between `(` and its `)` a line may end anywhere. The indentation of the next
+lines, blank lines and comments mean nothing there. The last part of a list in
+parentheses may have a comma after it. A `(` without its `)` is an error at
+that `(`, reported before any other error in the text.
+
 ### Decimal conversion
 
 The Python reference tools honor the interpreter's decimal conversion
@@ -370,6 +375,22 @@ renaming a function shows in the text of its callers. A name that is not an
 identifier, or is reserved, is printed in backquotes, `` `name.x` ``, which
 the parser accepts anywhere a name is expected.
 
+A line of more than 100 characters breaks inside parentheses. The longest
+group opens first, then the next longest, until each line fits or no group is
+left. The parts stand four spaces deeper, together on one line if they fit, or
+else one for each line:
+
+    (
+        ("EVAL", child(e.of, mode)),
+        ("TUPLE", "slice"),
+        ("END",),
+    )
+
+Such a tuple has a comma after its last part. A part that is still too long
+opens in the same way. Some lines stay long: a line without a group that has
+at least 8 characters inside, a line that starts right of column 77, a comment
+and a line with a leaf that the syntax cannot write.
+
 Rendering never fails: anything the syntax cannot express, such as an
 `invalid` node, a record in a literal, or a quote template that is not code,
 is printed as `raw(...)`. Rendering chooses one form where several parse to
@@ -439,9 +460,10 @@ tuples that behave the same):
     SourceError(ValueError)
         with .line and .column (1-based)
 
-Package `shear/syntax` (`lexer`, `parser`, `printer`, `types` for type
-descriptions and what is known about names, and `forms` for input-form helpers;
-both sides use the last two), built on `shear.lang`.
+Package `shear/syntax` (`lexer`, `parser`, `printer`, `layout` for line breaks,
+`types` for type descriptions and what is known about names, and `forms` for
+input-form helpers; parser and printer both use the last two), built on
+`shear.lang`.
 
 ## 8. Implementation notes
 
@@ -450,8 +472,9 @@ both sides use the last two), built on `shear.lang`.
 Found while making the corpus round-trip, adding closures and adding
 program-visible errors.
 
-- One statement per line; there are no continuation lines. A tab anywhere
-  outside a string or comment is a `SourceError`.
+- One statement per line. A line continues only inside parentheses: there is no
+  continuation after an operator, inside `[ ]` alone or with a backslash. A tab
+  anywhere outside a string or comment is a `SourceError`.
 - `raw(DATA)` is verbatim: in code it is the expression, in a quote it is a
   piece of the template. The link names inside it are registered as links of
   the function, and `render` prints them as the current target names. A leaf

@@ -94,6 +94,12 @@ class _Parser:
     def peek(self, ahead: int = 0) -> Token:
         return self.tokens[min(self.pos + ahead, len(self.tokens) - 1)]
 
+    def adjacent(self) -> bool:
+        """Whether ``..`` and the next token stand together."""
+
+        here, after = self.peek(), self.peek(1)
+        return (after.line, after.column) == (here.line, here.column + 2)
+
     def next(self) -> Token:
         token = self.peek()
 
@@ -120,6 +126,17 @@ class _Parser:
             return True
 
         return False
+
+    def more(self) -> bool:
+        """Whether a comma and another part follow; the last part may have a comma too."""
+
+        return self.accept_op(",") and not self.is_op(")")
+
+    def close(self) -> None:
+        """The end of parentheses after the last part."""
+
+        self.accept_op(",")
+        self.expect_op(")")
 
     def expect_op(self, value: str) -> Token:
         if not self.is_op(value):
@@ -307,7 +324,7 @@ class _Parser:
             constraint = self.type_expr() if self.accept_op(":") else None
 
             # ``...`` is the tokens ``..`` and ``.``, so that ``int in 0.....`` reads.
-            if self.is_op("..") and self.is_op(".", 1) and self.peek(1).column == self.peek().column + 2:
+            if self.is_op("..") and self.is_op(".", 1) and self.adjacent():
                 if mark:
                     raise self.error("a field is optional or rest, not both: a rest field must come last")
 
@@ -321,7 +338,7 @@ class _Parser:
 
             found += (new,)
 
-            if self.accept_op(","):
+            if self.more():
                 continue
 
             self.expect_op(")")
@@ -509,7 +526,7 @@ class _Parser:
             if types is not None and self.accept_op(":"):
                 types[token.value] = self.type_expr()
 
-            if self.accept_op(","):
+            if self.more():
                 continue
 
             self.expect_op(")")
@@ -992,7 +1009,7 @@ class _Parser:
         while True:
             args.append(self.expr())
 
-            if self.accept_op(","):
+            if self.more():
                 continue
 
             self.expect_op(")")
@@ -1107,13 +1124,9 @@ class _Parser:
             self.expect_op("(")
             body = self.expr()
 
-            if self.accept_op(")"):
-                return ("catch", body)
-
-            self.expect_op(",")
             kinds: list[str] = []
 
-            while True:
+            while self.more():
                 kind = self.next()
 
                 if kind.kind != "string":
@@ -1124,17 +1137,13 @@ class _Parser:
 
                 kinds.append(kind.value)
 
-                if self.accept_op(")"):
-                    break
-
-                self.expect_op(",")
-
-            return ("catch", body, tuple(kinds))
+            self.expect_op(")")
+            return ("catch", body, tuple(kinds)) if kinds else ("catch", body)
 
         if name in ("ref", "code", "linksof"):
             self.expect_op("(")
             target = self.global_function(self.next())
-            self.expect_op(")")
+            self.close()
             return (name, target)
 
         if name == "fn":
@@ -1149,7 +1158,7 @@ class _Parser:
 
             self.expect_op("(")
             template = self.in_mode(_HOLES, self.expr)
-            self.expect_op(")")
+            self.close()
             return ("quote", template)
 
         if name in ("unquote", "literal"):
@@ -1158,7 +1167,7 @@ class _Parser:
 
             self.expect_op("(")
             inner = self.in_mode(_ORDINARY, self.expr)
-            self.expect_op(")")
+            self.close()
             return (
                 ("unquote", inner)
                 if name == "unquote"
@@ -1176,7 +1185,7 @@ class _Parser:
 
             self.expect_op(",")
             inner = self.expr()
-            self.expect_op(")")
+            self.close()
             return ("label", label.value, inner)
 
         if name == "activate":
@@ -1189,7 +1198,7 @@ class _Parser:
         if name == "raw":
             self.expect_op("(")
             data = self.data()
-            self.expect_op(")")
+            self.close()
             # Raw data is code as data: its names are names of the code built.
             return self.in_mode(_HOLES, lambda: _map_links(data, self.use_raw))
 
@@ -1303,7 +1312,7 @@ class _Parser:
         while True:
             items.extend(pair())
 
-            if self.accept_op(","):
+            if self.more():
                 continue
 
             self.expect_op(")")
@@ -1315,7 +1324,7 @@ class _Parser:
         call = ("call", callee, *self.call_args())
         items: list[Any] = []
 
-        while self.accept_op(","):
+        while self.more():
             items.extend(self.target_pair())
 
         self.expect_op(")")
