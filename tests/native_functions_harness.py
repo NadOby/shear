@@ -22,15 +22,16 @@ from importlib import import_module, util
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from shear import EntityID, Runtime, machine
+from shear import EntityID, Runtime, StateID, VersionID, machine
 from shear.canonical import CanonicalNode, canonical_serialize, canonicalize
 from shear.hosted_bootstrap import HostedSession
 from shear.lang import _definition_of
 
 ROOT = Path(__file__).resolve().parents[1]
 LLVM = "23.1.7"
-NONE, BOOL, INT, STR, ENTITY, TUPLE, OTHER = range(1, 8)
-OK, LANGUAGE, UNSUPPORTED, UNTRANSLATED, CAPACITY, STALE = range(6)
+NONE, BOOL, INT, STR, ENTITY, TUPLE, OTHER, VERSION, STATE = range(1, 10)
+IDENTITIES = {ENTITY: EntityID, VERSION: VersionID, STATE: StateID}
+OK, LANGUAGE, UNSUPPORTED, UNTRANSLATED, CAPACITY, STALE, LIMIT = range(7)
 IMPORTS = {"memcmp", "bcmp", "memcpy", "memmove", "memset"}
 ERROR_BYTES, OUT_BYTES = 200, 224  # error record; then root cell; then size
 STACK, FRAME, GUARD, SPARE, PAGE = 16 << 10, 4096, 8 << 20, 64, mmap.PAGESIZE
@@ -172,7 +173,8 @@ def worker():
             "translate must take exactly one parameter named functions")
         try:
             image = candidate.translate(functions)
-            result = "image", str(image.ir), dict(image.symbols)
+            result = ("image", str(image.ir), dict(image.symbols),
+                      dict(getattr(image, "limited", {})))
         except candidate.Refused as error:
             result = "refused", error.function, error.node, str(error)
     elif action == "check":
@@ -267,6 +269,8 @@ class Built:
     frames: dict
     problems: tuple
     ir: str
+    calls: dict  # the static call graph
+    limited: dict  # GH-277: entries without the capacity comparison
 
 
 def translate(translator, program, directory):
@@ -274,17 +278,18 @@ def translate(translator, program, directory):
     if kind == "refused":
         function, node, message = data
         raise Refused(program.names[function], program.names[node], message)
-    ir, symbols = data
+    ir, symbols, limited = data
     assert set(symbols) == set(program.opaque), "symbols must name every supplied function"
-    names = [name for pair in symbols.values() for name in pair]
+    names = [name for pair in symbols.values() for name in pair] + [*limited.values()]
     for name in names:
         assert re.fullmatch(r"native_[A-Za-z0-9_]+", name), (
             f"symbol {name!r} does not match native_[A-Za-z0-9_]+")
-    assert len(set(names)) == 2 * len(symbols), "symbols are not distinct"
-    return build(ir, {program.names[f]: tuple(s) for f, s in symbols.items()}, directory)
+    assert len(set(names)) == 2 * len(symbols) + len(limited), "symbols are not distinct"
+    return build(ir, {program.names[f]: tuple(s) for f, s in symbols.items()}, directory,
+                 limited={program.names[f]: s for f, s in limited.items()})
 
 
-def build(ir, symbols, directory, fault=None):
+def build(ir, symbols, directory, fault=None, limited=None):
     """Compile with pinned flags and audit; ``fault`` = (number, function) wraps it."""
     directory.mkdir(exist_ok=True)
     (directory / "image.ll").write_text(ir)
@@ -322,12 +327,14 @@ def build(ir, symbols, directory, fault=None):
     defined = set(re.findall(r'^define [^@]*@"?([^"(]+)', listing, re.M))
     if defined != set(frames):
         problems.append(f"no frame report for {defined ^ set(frames)}")
-    problems += cycles(tool("opt", "-passes=print-callgraph", "-disable-output", "image.bc",
-                            cwd=directory))
-    exported = {name for pair in symbols.values() for name in pair}
+    found, calls = cycles(tool("opt", "-passes=print-callgraph", "-disable-output", "image.bc",
+                               cwd=directory))
+    problems += found
+    limited = limited or {}
+    exported = {name for pair in symbols.values() for name in pair} | {*limited.values()}
     problems += [f"missing symbol {name}" for name in exported - defined]
     return Built(library, sha256(library.read_bytes()).hexdigest(), symbols, frames,
-                 tuple(problems), ir)
+                 tuple(problems), ir, calls, limited)
 
 
 def cycles(text):
@@ -342,19 +349,20 @@ def cycles(text):
             graph[node].add(found[1])
         elif node and re.search(r"CS<0x\w+> calls external node", line):
             problems.append(f"indirect call in {node}")
+    calls = dict(graph)
     while leaves := {n for n, out in graph.items() if not out & set(graph)}:
         graph = {n: out for n, out in graph.items() if n not in leaves}
-    return problems + ([f"call cycle through {sorted(map(str, graph))}"] if graph else [])
+    return problems + ([f"call cycle through {sorted(map(str, graph))}"] if graph else []), calls
 
 
 # -- values in memory ----------------------------------------------------------
 
 def supported(value):
-    if value is None or type(value) in (bool, str, EntityID):
+    if value is None or type(value) in (bool, str, *IDENTITIES.values()):
         return True
     if type(value) is int:
         return -2**63 <= value < 2**63
-    if isinstance(value, CanonicalNode) and value[1] == "entity_id":
+    if isinstance(value, CanonicalNode) and value[1] in ("entity_id", "version_id", "state_id"):
         return True
     items = machine._items(value)
     return items is not None and all(map(supported, items))
@@ -371,7 +379,7 @@ def encode(args):
         if value is outside:
             return OTHER, 0
         tag = {type(None): NONE, bool: BOOL, int: INT, str: STR, EntityID: ENTITY,
-               tuple: TUPLE}[type(value)]
+               tuple: TUPLE, VersionID: VERSION, StateID: STATE}[type(value)]
         if tag in (NONE, BOOL, INT):
             return tag, (value or 0) % 2**64
         if id(value) not in seen:
@@ -418,6 +426,7 @@ def place(args):
 LIBC = ctypes.CDLL(None, use_errno=True)
 LIBC.mmap.restype = ctypes.c_void_p
 LIBC.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, *[ctypes.c_int] * 3, ctypes.c_long]
+LIBC.munmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
 LIBC.mprotect.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int]
 READ, WRITE = mmap.PROT_READ, mmap.PROT_READ | mmap.PROT_WRITE
 
@@ -430,7 +439,7 @@ class Region:
         base = LIBC.mmap(None, guard + self.length + PAGE, 0,
                          mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS, -1, 0)
         assert base not in (None, 2**64 - 1), "mmap failed"
-        self.base, self.end = base + guard, base + guard + self.length
+        self.base, self.end, self.guard = base + guard, base + guard + self.length, guard
         self.start = self.end - size
         self.protect(WRITE)
 
@@ -442,6 +451,9 @@ class Region:
 
     def bytes(self):
         return ctypes.string_at(self.base, self.length)
+
+    def release(self):
+        LIBC.munmap(self.base - self.guard, self.guard + self.length + PAGE)
 
 
 # -- one case, inside the child ------------------------------------------------
@@ -469,7 +481,7 @@ uint32_t on_stack(void *stack, uint64_t size, function *f, void *a, void *b, voi
 class Native:
     def __init__(self, built, program, trampoline):
         self.library = ctypes.CDLL(str(built.library), mode=os.RTLD_NOW | os.RTLD_LOCAL)
-        self.symbols, self.program = built.symbols, program
+        self.symbols, self.limited, self.program = built.symbols, built.limited, program
         self.enter = ctypes.CDLL(str(trampoline)).on_stack
         self.enter.argtypes = [ctypes.c_void_p, ctypes.c_uint64, *[ctypes.c_void_p] * 6]
         self.enter.restype = ctypes.c_uint32
@@ -500,12 +512,12 @@ class Native:
                 return bool(payload)
             if tag == INT:
                 return payload - (payload >> 63 << 64)
-            assert tag in (STR, ENTITY, TUPLE), f"invalid cell {tag:#x} {payload:#x}"
+            assert tag in (STR, TUPLE, *IDENTITIES), f"invalid cell {tag:#x} {payload:#x}"
             count, = struct.unpack("<Q", read(payload, 8))
             if tag == TUPLE:
                 return tuple(value(*c) for c in struct.iter_unpack("<QQ", read(payload + 8, 16 * count)))
             text = read(payload + 8, count).decode("utf-8", "surrogatepass")
-            return text if tag == STR else EntityID(text)
+            return text if tag == STR else IDENTITIES[tag](text)
 
         return value(*struct.unpack("<QQ", cell))
 
@@ -528,6 +540,10 @@ class Native:
         error, root, count = (self.out.start + n for n in (0, ERROR_BYTES, ERROR_BYTES + 16))
         blank = bytes([FILLS[0]]) * 16
 
+        def release():
+            for region in (*inputs, store):
+                region.release()
+
         def unchanged():
             assert [region.bytes() for region in inputs] == before, "input changed"
 
@@ -542,14 +558,19 @@ class Native:
                 assert site == expected[1:], f"call site {site}, expected {expected[1:]}"
 
         def attempt(address, capacity, fill):
-            """Run the call; return offsets of changed bytes relative to address."""
+            """Run the call; return a mask of the bytes still filled in the extent, or
+            None if storage is untouched. A byte changed outside fails here."""
             store.fill(fill)
             status, out = self.call(call, args, address, capacity, root, error)
             unchanged()
             data = store.bytes()
             if data.count(fill) == len(data):
-                return status, out, set()
-            return status, out, {i + store.base - address for i, b in enumerate(data) if b != fill}
+                return status, out, None
+            first = address - store.base
+            for outside in (data[:first], data[first + extent:]):
+                assert outside.count(fill) == len(outside), "wrote outside extent"
+            same = bytes(i == fill for i in range(256))
+            return status, out, data[first:first + extent].translate(same)
 
         status, out = self.call(size, args, count, error)
         unchanged()
@@ -560,8 +581,8 @@ class Native:
             for fill in FILLS:
                 status, out, changed = attempt(store.end, 0, fill)
                 refusal(status, out, wanted)
-                assert not changed, "refusal wrote storage"
-            return
+                assert changed is None, "refusal wrote storage"
+            return release()
         if wanted == UNTRANSLATED and status == UNTRANSLATED:
             refusal(status, out, wanted)
         else:
@@ -573,14 +594,13 @@ class Native:
             for fill in FILLS:
                 status, out, changed = attempt(exact_fit, extent, fill)
                 refusal(status, out, wanted)
-                assert all(0 <= i < extent for i in changed), "wrote outside extent"
-            return
+            return release()
         if extent:
             for capacity in sorted({0, extent - 8, extent - 1}):
                 status, out, changed = attempt(exact_fit, capacity, FILLS[0])
                 refusal(status, out, CAPACITY)
-                assert not changed, "capacity refusal wrote storage"
-        union = set()
+                assert changed is None, "capacity refusal wrote storage"
+        masks = []
         for address, capacity, fill in ((exact_fit, extent, FILLS[0]),
                                         (spare, extent + SPARE, FILLS[1])):
             if address == spare:
@@ -588,11 +608,12 @@ class Native:
                     region.protect(READ)
             status, out, changed = attempt(address, capacity, fill)
             assert status == OK, f"status {status}, expected success"
-            assert all(0 <= i < extent for i in changed), "wrote outside extent"
-            union |= changed
+            masks.append(b"\1" * extent if changed is None else changed)
             value = self.decode(out[ERROR_BYTES:ERROR_BYTES + 16], regions)
             assert exact(value) == expected[1], f"different result {value!r:.200}"
-        assert len(union) == extent, f"measured {len(union)} bytes, predicted {extent}"
+        unwritten = (int.from_bytes(masks[0]) & int.from_bytes(masks[1])).to_bytes(extent).count(1)
+        assert not unwritten, f"measured {extent - unwritten} bytes, predicted {extent}"
+        release()
 
 
 def forged_count(native, name, count):

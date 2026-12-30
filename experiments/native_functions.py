@@ -1,30 +1,45 @@
-"""GH-274: translate admitted SHEAR chunks to heapless LLVM IR.
+"""GH-274, GH-277: translate admitted SHEAR chunks to heapless LLVM IR.
 
-Each function becomes a size routine and a call routine in caller storage. Self
-tail calls become loops: the accumulator grows in place, everything else a step
-passes on must be borrowed. The interface is in tests/native_functions_acceptance.py.
+Each function becomes a size routine and a run routine that works in caller
+storage and checks the end of it before every write. Recursion becomes a loop in
+three proven forms: a self tail call that advances an index up to the length of
+an unchanged parameter and extends an accumulator in place;
+``concat(prefix, f(..))`` with such an index, already used to read that
+parameter, which appends each prefix and then the base; and a self tail call that
+replaces the same parameter by its own item, which grows nothing. Everything else
+a step passes on must be borrowed. The interfaces are in
+tests/native_functions_acceptance.py and tests/native_compiler_acceptance.py.
 
 Image.sizing names each size routine: "fixed" runs the function on a scratch
 buffer; "closed" takes constant time, running one step and multiplying, when no
 check or branch of a loop depends on what a step changes (the index only within
-its bounds); "dry-run" repeats every step, for all other loops.
+its bounds) and no step calls a function of unfixed size; "dry-run" repeats every
+step, for all other loops. A size routine also reports the kind and length of the
+result, so a result of unfixed size can be a CONCAT operand.
 
 Limits: equality refuses, as unsupported, values nested over 128 levels (last
 elements are free); temporary tuples of one size routine may take 2048 bytes;
-a tuple returned by a callee of unfixed size cannot be appended or otherwise
-read; native stack use is bounded at translation and excess is refused.
+a result of unfixed size, or a tuple with such a part or of unknown length,
+cannot otherwise be read by the size routine, so reading one is refused; a prefix
+recursion of DEEPEST calls or more is unsupported; prefix recursions cannot reach
+each other; calls nest at most CHAIN deep; native stack use is bounded at
+translation and excess is refused.
 """
 import ctypes
 from dataclasses import dataclass, replace
 from functools import partialmethod
 from hashlib import sha256
 
-from shear import EntityID
+from shear import EntityID, StateID, VersionID, bytecode
 from shear.canonical import CanonicalNode, canonical_serialize, canonicalize
 from shear.lang import _decode
 
-NONE, BOOL, INT, STR, ENTITY, TUPLE, OTHER = range(1, 8)
-KINDS = "none", "bool", "int", "str", "entity_id", "tuple"
+NONE, BOOL, INT, STR, ENTITY, TUPLE, OTHER, VERSION, STATE = range(1, 10)
+IDENTITIES = {EntityID: ENTITY, VersionID: VERSION, StateID: STATE}
+KINDS = {NONE: "none", BOOL: "bool", INT: "int", STR: "str", ENTITY: "entity_id",
+         TUPLE: "tuple", VERSION: "version_id", STATE: "state_id"}
+CHAIN = 63  # translated calls that can wait on each other
+DEEPEST = bytecode.CALL_DEPTH_LIMIT - CHAIN - 1  # calls of one prefix recursion
 SCRATCH = 2048  # bytes of temporary tuples one size routine may keep on its frame
 NESTING = 128  # tuple levels that equality can have open at once
 FRAME, STACK = 4096, 16 << 10
@@ -50,6 +65,7 @@ class Image:
     ir: str
     symbols: dict
     sizing: dict
+    limited: dict
 
 
 def digest(functions):
@@ -149,18 +165,30 @@ def walk(node, seen=None):
             yield from walk(kid, seen)
 
 
-def extends(node, name, lets, concatenated=False):
+def resumes(node, name):
+    """Whether ``node`` is ``concat(prefix, name(..))``."""
+    if node.op != "concat" or node.kids[1].op != "tuple":
+        return False
+    call = node.kids[1].kids[0]
+    return call.op == "call" and call.data == name
+
+
+def extends(node, name, lets, concatenated=False, seen=None):
     """Whether ``node`` can be a concatenation onto parameter ``name``."""
+    seen = set() if seen is None else seen
     if node.op == "arg":
         if node.data in lets:  # sibling branches may bind one name differently
-            return any(extends(bound, name, lets, concatenated) for bound in lets[node.data])
+            if (node.data, concatenated) in seen:  # and names through each other
+                return False
+            seen.add((node.data, concatenated))
+            return any(extends(bound, name, lets, concatenated, seen) for bound in lets[node.data])
         return concatenated and node.data == name
     if node.op == "concat":
-        return extends(node.kids[0], name, lets, True)
+        return extends(node.kids[0], name, lets, True, seen)
     if node.op == "tuple":
-        return extends(node.kids[0], name, lets, concatenated)
+        return extends(node.kids[0], name, lets, concatenated, seen)
     branches = node.kids[1:] if node.op in ("if", "let") else ()
-    return any(extends(kid, name, lets, concatenated)
+    return any(extends(kid, name, lets, concatenated, seen)
                for kid in (branches[-1:] if node.op == "let" else branches))
 
 
@@ -180,6 +208,8 @@ class V:
     opaque: bool = False  # not computed by the dry run, so never read
     deps: frozenset = frozenset()  # indices of the parameters it was computed from
     made: object = None  # the MKTUPLE node of a virtual tuple
+    span: bool = False  # not a cell: the t items of the tuple at p, inside parts
+    count: str | None = None  # the length, where the dry run cannot load it
 
 
 class Module:
@@ -200,8 +230,10 @@ class Module:
 
     def literal(self, value):
         """The constant for a literal, or None outside the supported domain."""
-        if isinstance(value, CanonicalNode) and value[1] == "entity_id":
-            value = EntityID(value[2])
+        if isinstance(value, CanonicalNode):
+            kinds = {"entity_id": EntityID, "version_id": VersionID, "state_id": StateID}
+            if value[1] in kinds:
+                value = kinds[value[1]](value[2])
         if value is None:
             return V(tag=NONE)
         if type(value) is bool:
@@ -210,8 +242,8 @@ class Module:
             return V("3", str(value), INT, src=("lit", value))
         if type(value) is str:
             return self.text(STR, value)
-        if type(value) is EntityID:
-            return self.text(ENTITY, value.value)
+        if type(value) in IDENTITIES:
+            return self.text(IDENTITIES[type(value)], value.value)
         if type(value) is not tuple:
             return None
         items = tuple(map(self.literal, value))
@@ -230,6 +262,7 @@ class Body:
         self.module, self.unit, self.dry = module, unit, dry
         self.blocks, self.allocas, self.registers, self.labels = [], [], 0, 0
         self.used, self.variable = 0, False  # static scratch bytes and unsized calls so far
+        self.facts, self.spans = frozenset(), False  # (index, tuple) reads done on this path
         self.closed, self.rest = dry and unit.loop and unit.uniform, False
         self.slots, self.widest, self.deep, self.cold = 0, 0, 0, False
         self.guards, self.deepest = frozenset(), None
@@ -296,6 +329,33 @@ class Body:
     def store(self, value, pointer, kind="i64"):
         self.emit(f"store {kind} {value}, ptr {pointer}")
 
+    def split(self, flag, *sides):
+        """Emit two branches. Only one of them runs, so the frame takes the larger.
+
+        Returns ``(result, state, block)`` for each.
+        """
+        labels = self.new_label(), self.new_label()
+        self.cond(flag, *labels)
+        before = self.used, self.variable, self.facts, self.slots
+        ends = []
+        for label, side in zip(labels, sides):
+            self.used, self.variable, self.facts, self.slots = before
+            self.open(label)
+            result = side()
+            ends.append((result, (self.used, self.variable, self.facts, self.slots),
+                         (self.label, self.lines)))
+        self.slots = max(state[3] for _, state, _ in ends)
+        return ends
+
+    def room(self, pointer, size):
+        """Return status 6 unless ``size`` bytes at ``pointer`` lie inside storage."""
+        cold, self.cold = self.cold, True  # nothing here outlives the branch
+        address = self.op(f"ptrtoint ptr {pointer} to i64")
+        inside = self.op(f"icmp ule i64 {address}, %end")
+        fits = self.op(f"icmp ule i64 {size}, {self.op(f'sub i64 %end, {address}')}")
+        self.unless(self.op(f"and i1 {inside}, {fits}"), lambda: self.ret(6))
+        self.cold = cold
+
     def load_cell(self, pointer):
         return self.load(pointer), self.load(self.at(pointer, 8))
 
@@ -312,6 +372,32 @@ class Body:
 
     def count(self, pointer):
         return self.load(self.op(f"inttoptr i64 {pointer} to ptr"))
+
+    def length(self, v):
+        """The item count of ``v``, or 0 if it is not a tuple."""
+        if v.count is not None:
+            return v.count
+        if v.length is not None:
+            return str(v.length)
+        if v.tag == TUPLE:
+            return self.count(v.p)
+        if v.tag is not None:
+            return "0"
+        tuple_ = self.op(f"icmp eq i64 {v.t}, {TUPLE}")
+        empty = self.module.literal(()).p
+        return self.count(self.op(f"select i1 {tuple_}, i64 {v.p}, i64 {empty}"))
+
+    def total(self, parts):
+        """The item count of a virtual tuple's parts."""
+        spans = [part.t for part in parts if part.span]
+        total = str(len(parts) - len(spans))
+        for length in spans:
+            total = self.checked("add", total, length)
+        return total
+
+    def area(self, count):
+        """The bytes of a tuple of ``count`` items."""
+        return self.checked("add", self.checked("mul", count, 16), 8)
 
     # -- failures
 
@@ -336,8 +422,8 @@ class Body:
 
     def kind(self, tag):
         """The string cell naming a runtime tag."""
-        pointer = self.module.text(STR, KINDS[0]).p
-        for number, name in enumerate(KINDS[1:], 2):
+        pointer = self.module.text(STR, KINDS[NONE]).p
+        for number, name in list(KINDS.items())[1:]:
             same = self.op(f"icmp eq i64 {tag}, {number}")
             pointer = self.op(f"select i1 {same}, i64 {self.module.text(STR, name).p}, i64 {pointer}")
         return V("4", pointer, STR)
@@ -350,7 +436,6 @@ class Body:
     def require(self, node, v, tag, expected, operation):
         if v.tag == tag:
             return v
-        self.readable(node, v)
         if tag == INT and v.src and v.src[0] == "param":
             self.unit.ints |= v.deps  # harmless on the loop index, which stays an int
         else:
@@ -378,19 +463,43 @@ class Body:
             self.refuse(node, "the accumulator may only be extended, passed on or returned")
         if v.parts is None:
             return v
-        items = [self.cell(node, part) for part in v.parts]
-        size = 8 + 16 * len(items)
-        self.scratch(v.made or node, size)
+        if v.t != "1":  # a literal, already in the image
+            return replace(v, parts=None)
+        items = [part if part.span else self.cell(node, part) for part in v.parts]
+        spans = any(item.span for item in items)
+        opaque = any(item.opaque for item in items)
+        count = self.total(items)
+        size = self.area(count) if spans else str(8 + 16 * len(items))
+        deps = frozenset().union(*(item.deps for item in items))
+        unwritten = self.dry and (spans or opaque)
+        if not spans and not unwritten:
+            self.scratch(v.made or node, int(size))
+        if unwritten:  # only its size is known
+            self.store(self.checked("add", self.load("%total"), size), "%total")
+            return V("6", "0", TUPLE, v.length, fresh=True, opaque=True, deps=deps, count=count,
+                     made=v.made)
         base = self.load("%cursor", "ptr")
+        self.room(base, size)
         self.store(self.at(base, size), "%cursor", "ptr")
         if self.dry:
             self.store(self.checked("add", self.load("%total"), size), "%total")
-        self.store(len(items), base)
-        for index, item in enumerate(items):
-            self.store_cell(item, self.at(base, 8 + 16 * index))
-        return V("6", self.op(f"ptrtoint ptr {base} to i64"), TUPLE, len(items), fresh=True,
-                 opaque=any(item.opaque for item in items),
-                 deps=frozenset().union(*(item.deps for item in items)))
+        self.store(count, base)
+        self.write(items, self.at(base, 8))
+        return V("6", self.op(f"ptrtoint ptr {base} to i64"), TUPLE, v.length, fresh=True,
+                 opaque=opaque, deps=deps, made=v.made)
+
+    def write(self, items, target):
+        """Store cells and copy spans from ``target`` on, into checked room."""
+        for item in items:
+            size = 16
+            if item.span:
+                size = self.op(f"mul i64 {item.t}, 16")
+                source = self.at(self.op(f"inttoptr i64 {item.p} to ptr"), 8)
+                self.emit(f"call void @llvm.memcpy.p0.p0.i64(ptr {target}, ptr {source}, "
+                          f"i64 {size}, i1 false)")
+            else:
+                self.store_cell(item, target)
+            target = self.at(target, size)
 
     def scratch(self, node, size):
         self.used += size
@@ -399,21 +508,23 @@ class Body:
             self.refuse(node, "temporary tuples exceed the scratch limit")
 
     def read(self, node, v):
+        v = self.cell(node, v)
         self.readable(node, v)
-        return self.cell(node, v)
+        return v
 
     def elements(self, node, v):
-        """The cells of a tuple whose length is fixed."""
+        """The parts of a tuple: its cells if their number is fixed, else one span."""
         if v.parts is not None:
             return v.parts
         if v.src and v.src[0] == "items":
             return v.src[1]
-        if v.length is None:
-            self.refuse(node, "concatenates a tuple whose length is not fixed")
-        self.readable(node, v)
-        base = self.op(f"inttoptr i64 {v.p} to ptr")
-        return tuple(V(*self.load_cell(self.at(base, 8 + 16 * i)), fresh=v.fresh, deps=v.deps)
-                     for i in range(v.length))
+        if v.length is not None and not v.opaque:
+            base = self.op(f"inttoptr i64 {v.p} to ptr")
+            return tuple(V(*self.load_cell(self.at(base, 8 + 16 * i)), fresh=v.fresh, deps=v.deps)
+                         for i in range(v.length))
+        self.depends(v)
+        self.spans = True
+        return (V(self.length(v), v.p, span=True, fresh=v.fresh, opaque=v.opaque, deps=v.deps),)
 
     def merge(self, node, sides):
         """Join two ``(value, label, lines)`` branch results into one value.
@@ -422,40 +533,51 @@ class Body:
         """
         leaves = []
 
+        def alike(x, y):
+            return len(x) == len(y) and all(a.span == b.span for a, b in zip(x, y))
+
         def join(a, b):
             if a.pending is not None or b.pending is not None:
                 if (a.pending is None or b.pending is None or a.extended != b.extended
-                        or len(a.pending) != len(b.pending)):
+                        or not alike(a.pending, b.pending)):
                     self.refuse(node, "branches extend the accumulator differently")
                 pending = [join(x, y) for x, y in zip(a.pending, b.pending)]
                 base = join(replace(a, pending=None), replace(b, pending=None))
                 return lambda out: replace(base(out), extended=a.extended,
                                            pending=tuple(part(out) for part in pending))
-            if a.parts is not None and b.parts is not None and len(a.parts) == len(b.parts):
+            if a.parts is not None and b.parts is not None and alike(a.parts, b.parts):
                 parts = [join(x, y) for x, y in zip(a.parts, b.parts)]
-                return lambda out: V(tag=TUPLE, length=len(parts), made=a.made,
-                                     parts=tuple(part(out) for part in parts))
+                return lambda out: V(tag=TUPLE, length=a.length if a.length == b.length else None,
+                                     made=a.made, parts=tuple(part(out) for part in parts))
             leaves.append((a, b))
             index = len(leaves) - 1
             return lambda out: out[index]
 
         rebuild = join(sides[0][0], sides[1][0])
         cells, ends = [], []
-        for side, (_, label, lines) in enumerate(sides):
-            self.label, self.lines = label, lines
+        for side, (_, block) in enumerate(sides):
+            self.label, self.lines = block
             cells.append([self.cell(node, leaf[side]) for leaf in leaves])
             ends.append((self.label, self.lines))
+        unsized = [a.opaque or b.opaque for a, b in zip(*cells)]
+        for side, block in enumerate(ends):
+            self.label, self.lines = block
+            cells[side] = [replace(v, count=self.length(v)) if need and not v.span else v
+                           for v, need in zip(cells[side], unsized)]
         label = self.new_label()
         for _, lines in ends:
             lines.append(f"br label %{label}")
         self.open(label)
+
+        def phi(a, b):
+            return self.op(f"phi i64 [ {a}, %{ends[0][0]} ], [ {b}, %{ends[1][0]} ]")
+
         out = []
         for a, b in zip(*cells):
-            t, p = (self.op(f"phi i64 [ {getattr(a, f)}, %{ends[0][0]} ], "
-                            f"[ {getattr(b, f)}, %{ends[1][0]} ]") for f in "tp")
-            out.append(V(t, p, a.tag if a.tag == b.tag else None,
+            out.append(V(phi(a.t, b.t), phi(a.p, b.p), a.tag if a.tag == b.tag else None,
                 a.length if a.length == b.length else None, src=a.src if a.src == b.src else None,
-                fresh=a.fresh or b.fresh, opaque=a.opaque or b.opaque, deps=a.deps | b.deps))
+                fresh=a.fresh or b.fresh, opaque=a.opaque or b.opaque, deps=a.deps | b.deps,
+                span=a.span, count=None if a.count is None else phi(a.count, b.count)))
         return rebuild(out)
 
     # -- evaluation
@@ -467,23 +589,18 @@ class Body:
             if flag is None:
                 return None
             flag, src = flag
-            yes, no = self.new_label(), self.new_label()
-            self.cond(flag, yes, no)
-            before, sides, peaks = (self.used, self.variable), [], []
-            for label, kid, more in ((yes, node.kids[1], {src}), (no, node.kids[2], set())):
-                self.used, self.variable = before
-                self.open(label)
-                v = self.value(kid, env, guards | more, temp)
-                if v is not None:
-                    sides.append((v, self.label, self.lines))
-                    peaks.append((self.used, self.variable))
-            if not sides:
+            ends = self.split(flag,
+                lambda: self.value(node.kids[1], env, guards | {src}, temp),
+                lambda: self.value(node.kids[2], env, guards, temp))
+            live = [end for end in ends if end[0] is not None]
+            if not live:
                 return None
-            self.used = max(used for used, _ in peaks)
-            self.variable = any(variable for _, variable in peaks)
-            if len(sides) == 2:
-                return self.merge(node, sides)
-            v, self.label, self.lines = sides[0]
+            self.used = max(state[0] for _, state, _ in live)
+            self.variable = any(state[1] for _, state, _ in live)
+            self.facts = frozenset.intersection(*(state[2] for _, state, _ in live))
+            if len(live) == 2:
+                return self.merge(node, [(v, block) for v, _, block in live])
+            v, _, (self.label, self.lines) = live[0]
             return v
         if node.op == "let":
             env = self.bind(node, env, guards)
@@ -492,7 +609,7 @@ class Body:
             v = self.module.literal(_decode(node.data))
             if v is None:
                 self.refuse(node, "literal outside the supported domain")
-            return replace(v, parts=v.src[1], t="1", p="0") if temp and v.tag == TUPLE else v
+            return replace(v, parts=v.src[1]) if temp and v.tag == TUPLE else v
         if node.op == "arg":
             if node.data not in env:
                 self.refuse(node, "unknown name")
@@ -555,10 +672,15 @@ class Body:
             self.depends(index)
         self.unless(self.op(f"icmp ult i64 {index.p}, {count}"), lambda: self.error(
             node, "out_of_range", index=index, length=V("3", count, INT), operation="item"))
+        src = None
+        if v.src and v.src[0] == "param":
+            src = "child", v.src[1]
+            if index.src and index.src[0] == "param":
+                self.facts |= {(index.src[1], v.src[1])}
         offset = self.op(f"add i64 {self.op(f'mul i64 {index.p}, 16')}, 8")
         base = self.op(f"inttoptr i64 {v.p} to ptr")
         return V(*self.load_cell(self.at(base, offset)), fresh=v.fresh, opaque=v.opaque,
-                 deps=v.deps | index.deps)
+                 deps=v.deps | index.deps, src=src)
 
     def integers(self, node, kids):
         for v in kids:
@@ -620,7 +742,8 @@ class Body:
             return replace(left, pending=left.pending + self.elements(node, right),
                            extended=True, src=None)
         parts = self.elements(node, left) + self.elements(node, right)
-        v = V(tag=TUPLE, length=len(parts), parts=parts, made=node)
+        length = None if any(part.span for part in parts) else len(parts)
+        v = V(tag=TUPLE, length=length, parts=parts, made=node)
         return v if temp else self.cell(node, v)
 
     def op_call(self, node, kids, temp):
@@ -647,15 +770,18 @@ class Body:
         deps = frozenset().union(*(v.deps for v in args))
         if self.dry and callee.dynamic:
             self.below(node, callee.size_need)
-            self.status(f"@size{callee.number}(ptr %callargs, ptr %used, ptr %growth, ptr %err)")
+            self.status(f"@size{callee.number}"
+                        "(ptr %callargs, ptr %used, ptr %growth, ptr %callshape, ptr %err)")
             self.store(self.checked("add", self.load("%total"), self.load("%used")), "%total")
-            return V(fresh=fresh, opaque=True, deps=deps)
+            tag, length = self.load_cell("%callshape")
+            return V(tag, fresh=fresh, opaque=True, deps=deps, count=length)
         # The callee runs once, here, and reports how many bytes it took.
         self.below(node, callee.run_need)
         if not callee.dynamic:
             self.scratch(node, callee.peak)
         base = self.load("%cursor", "ptr")
-        self.status(f"@run{callee.number}(ptr %callargs, ptr {base}, ptr %callroot, ptr %err, ptr %used)")
+        self.status(f"@run{callee.number}"
+                    f"(ptr %callargs, ptr {base}, i64 %end, ptr %callroot, ptr %err, ptr %used)")
         taken = self.load("%used")
         self.store(self.at(base, taken), "%cursor", "ptr")
         if self.dry:
@@ -669,44 +795,64 @@ class Body:
     # -- tail position and the loop
 
     def tail(self, node, env, guards):
+        unit = self.unit
         if node.op == "if":
             flag = self.condition(node, env, guards)
             if flag is None:
                 return
             flag, src = flag
-            yes, no = self.new_label(), self.new_label()
-            self.cond(flag, yes, no)
-            before = self.used, self.variable
-            for label, kid, more in ((yes, node.kids[1], {src}), (no, node.kids[2], set())):
-                self.used, self.variable = before
-                self.open(label)
-                self.tail(kid, env, guards | more)
+            self.split(flag, lambda: self.tail(node.kids[1], env, guards | {src}),
+                       lambda: self.tail(node.kids[2], env, guards))
         elif node.op == "let":
             env = self.bind(node, env, guards)
             if env is not None:
                 self.tail(node.kids[1], env, guards)
-        elif node.op == "call" and node.data == self.unit.name:
-            args = []
-            for kid in node.kids:
-                args.append(self.value(kid, env, guards))
-                if args[-1] is None:
-                    return
-            self.again(node, args, guards)
+        elif unit.prefix and resumes(node, unit.name):
+            left = self.value(node.kids[0], env, guards)
+            if left is None:
+                return
+            if left.tag != TUPLE or left.pending is not None:
+                self.refuse(node, "a prefix recursion needs a tuple prefix")
+            self.step(node.kids[1].kids[0], env, guards, self.elements(node, left))
+        elif node.op == "call" and node.data == unit.name:
+            if unit.prefix:
+                self.refuse(node, "every self call of a prefix recursion must follow a prefix")
+            self.step(node, env, guards)
         else:
-            v = self.value(node, env, guards)
+            v = self.value(node, env, guards, unit.prefix)
             if v is not None:
                 self.leave(node, v)
+
+    def step(self, node, env, guards, prefix=None):
+        args = []
+        for kid in node.kids:
+            args.append(self.value(kid, env, guards))
+            if args[-1] is None:
+                return
+        self.again(node, args, guards, prefix)
+
+    def accumulator(self):
+        """The tuple that a loop extends, as it was on entry."""
+        if self.unit.prefix:
+            return self.module.literal(())
+        return self.parameters[self.unit.acc]
 
     def append(self, node, v):
         """Write the accumulator's pending cells and count them."""
         if not v.pending:
             return
+        items = [item if item.span else self.cell(node, item) for item in v.pending]
+        added = self.total(items)
         before = self.load("%appended")
-        after = self.op(f"add i64 {before}, {len(v.pending)}")
+        after = self.checked("add", before, added)
         if not self.dry:
-            items = [self.cell(node, item) for item in v.pending]
+            write, done = self.new_label(), self.new_label()
+            self.cond(self.op(f"icmp ne i64 {after}, 0"), write, done)  # else no area exists
+            self.open(write)
             source = self.op(f"inttoptr i64 {v.p} to ptr")
             length = self.load(source)
+            count = self.checked("add", length, after)
+            self.room("%store", self.area(count))
             first, rest = self.new_label(), self.new_label()
             self.cond(self.op(f"icmp eq i64 {before}, 0"), first, rest)
             self.open(first)
@@ -715,57 +861,64 @@ class Body:
             self.jump(rest)
             self.open(rest)
             end = self.op(f"add i64 {length}, {before}")
-            base = self.at("%store", self.op(f"add i64 {self.op(f'mul i64 {end}, 16')}, 8"))
-            for index, item in enumerate(items):
-                self.store_cell(item, self.at(base, 16 * index))
-            self.store(self.op(f"add i64 {length}, {after}"), "%store")
-        else:
-            for item in v.pending:
-                self.cell(node, item)
+            self.write(items, self.at("%store", self.op(f"add i64 {self.op(f'mul i64 {end}, 16')}, 8")))
+            self.store(count, "%store")
+            self.jump(done)
+            self.open(done)
         self.store(after, "%appended")
 
-    def again(self, node, args, guards):
-        """A self tail call: prove the step, extend the accumulator, loop."""
+    def again(self, node, args, guards, prefix):
+        """A self call: prove the step, extend the accumulator, loop."""
         unit = self.unit
         if self.rest:  # the bound has failed, so no step is left
             self.ret(2)
             return
         if len(args) != len(unit.params):
             self.refuse(node, "call with the wrong number of arguments")
-        if self.variable:
-            self.refuse(node, "a step builds a result whose size is not fixed")
-        acc = None if unit.acc is None else args[unit.acc]
-        if acc is None or acc.pending is None or not acc.extended:
-            self.refuse(node, "every step must extend one accumulator parameter")
-        proofs = set()
-        for i, name in enumerate(unit.params):
-            src = args[i].src
-            if src and src[0] == "advance" and src[1] == name:
-                for e, bound in enumerate(unit.params):
-                    if ("guard", name, bound) in guards and args[e].src == ("param", bound):
-                        proofs.add((i, e, src[2]))
-        if not proofs:
-            self.refuse(node, "no parameter advances by a positive literal up to the "
-                              "length of an unchanged parameter")
-        pairs = {(i, e) for i, e, _ in proofs}
-        unit.bounds = pairs if unit.bounds is None else unit.bounds & pairs
-        if not unit.bounds:
-            self.refuse(node, "self calls disagree about the loop bound")
+        unit.variable = unit.variable or self.variable
         for index, v in enumerate(args):
             if index != unit.acc and (v.fresh or v.opaque or v.pending is not None
                                       or v.parts is not None):
-                self.refuse(node, "a step passes on a value it built")
+                raise Refused(unit.name, (v.made or node).at, "a step passes on a value it built")
+        acc = None if unit.acc is None else args[unit.acc]
+        if unit.acc is not None and (acc.pending is None or not acc.extended):
+            self.refuse(node, "every step must extend one accumulator parameter")
+        proofs = {}  # what bounds the loop -> the literal step
+        for i, name in enumerate(unit.params):
+            src = args[i].src
+            if unit.descent:
+                if src == ("child", name):
+                    proofs[i] = None
+            elif src and src[0] == "advance" and src[1] == name:
+                for e, bound in enumerate(unit.params):
+                    proven = (name, bound) in self.facts if unit.prefix else (
+                        ("guard", name, bound) in guards)
+                    if proven and args[e].src == ("param", bound):
+                        proofs[i, e] = src[2]
+        if not proofs:
+            self.refuse(node, "no parameter is replaced by its own item" if unit.descent else
+                        "no parameter advances by a positive literal up to the "
+                        "length of an unchanged parameter")
+        unit.bounds = set(proofs) if unit.bounds is None else unit.bounds & set(proofs)
+        if not unit.bounds:
+            self.refuse(node, "self calls disagree about what ends the loop")
         unit.changed |= {index for index, v in enumerate(args)
                          if v.src != ("param", unit.params[index])}
-        i, e = min(unit.bounds)
-        step = next(s for a, b, s in proofs if (a, b) == (i, e))
-        unit.steps.add(step)
-        if self.dry and not self.closed:
-            self.estimate(acc, i, e, step)
-        self.append(node, acc)
-        args = [self.parameters[index] if index == unit.acc else v for index, v in enumerate(args)]
-        if self.closed:
-            args[i] = V("3", self.all_steps(acc, i, e, step), INT)
+        if unit.prefix:  # the hosted machine keeps each of these calls waiting
+            calls = self.checked("add", self.load("%calls"), 1)
+            self.unless(self.op(f"icmp ult i64 {calls}, {DEEPEST}"), lambda: self.ret(2))
+            self.store(calls, "%calls")
+            self.append(node, replace(self.accumulator(), pending=prefix))
+        elif not unit.descent:
+            i, e = min(unit.bounds)
+            unit.steps.add(proofs[i, e])
+            if self.dry and not self.closed:
+                self.estimate(acc, i, e, proofs[i, e])
+            self.append(node, acc)
+            args = [self.parameters[index] if index == unit.acc else v
+                    for index, v in enumerate(args)]
+            if self.closed:
+                args[i] = V("3", self.all_steps(i, e, proofs[i, e]), INT)
         self.arrive(args)
         self.jump("rest" if self.closed else "loop")
 
@@ -780,11 +933,11 @@ class Body:
         steps = self.op(f"udiv i64 {self.op(f'sub i64 {remaining}, 1')}, {step}")
         return self.op(f"add i64 {steps}, 1")
 
-    def all_steps(self, acc, i, e, step):
+    def all_steps(self, i, e, step):
         """Count every step from the first one; return the index after the last."""
         steps = self.steps_left(i, e, step)
         self.store(self.checked("mul", steps, self.load("%total")), "%total")
-        self.store(self.checked("mul", steps, len(acc.pending)), "%appended")
+        self.store(self.checked("mul", steps, self.load("%appended")), "%appended")
         before = self.op(f"mul i64 {self.op(f'sub i64 {steps}, 1')}, {step}")
         last = self.op(f"add i64 {self.parameters[i].p}, {before}")
         return self.checked("add", last, step, "s")
@@ -794,28 +947,48 @@ class Body:
         steps = self.steps_left(i, e, step)
         total = self.load("%total")
         each = self.op(f"sub i64 {total}, {self.load('%mark')}")
-        each = self.checked("add", each, 16 * len(acc.pending))
+        added = self.total(acc.pending)
+        each = self.checked("add", each, self.checked("mul", added, 16))
         size = self.checked("mul", steps, each)
         length = self.checked("add", self.count(acc.p), self.load("%appended"))
         size = self.checked("add", size, self.checked("mul", length, 16))
         self.checked("add", size, self.checked("add", total, 8))
 
     def leave(self, node, v):
+        if not self.unit.prefix:
+            self.finish(node, v)
+            return
+        if v.tag != TUPLE or v.pending is not None:
+            self.refuse(node, "a prefix recursion needs a tuple base")
+
+        def after_a_prefix():
+            self.finish(node, replace(self.accumulator(), pending=self.elements(node, v),
+                                      extended=True))
+
+        stepped = self.op(f"icmp ne i64 {self.load('%calls')}, 0")
+        self.split(stepped, after_a_prefix, lambda: self.finish(node, v))
+
+    def finish(self, node, v):
+        """Return ``v``; with pending cells, the accumulator with them appended."""
         returned = v.pending is not None
         if returned:
             self.append(node, v)
+        else:
+            v = self.cell(node, v)
+            if self.unit.loop:  # callers trust the reported kind and length
+                self.depends(v)
+        grows = self.unit.acc is not None or self.unit.prefix
         if self.dry:
             total = self.load("%total")
             appended = "0"
-            if self.unit.acc is not None:
+            if grows:
                 appended = self.load("%appended")
                 grown, done = self.new_label(), self.new_label()
                 plain = self.label
                 self.cond(self.op(f"icmp eq i64 {appended}, 0"), done, grown)
                 self.open(grown)
-                length = self.count(self.parameters[self.unit.acc].p)
-                length = self.checked("add", length, appended)
-                area = self.checked("add", self.checked("mul", length, 16), 8)
+                length = self.count(self.accumulator().p)
+                area = self.area(self.checked("add", length, appended))
                 more = self.checked("add", total, area)
                 last = self.label
                 self.jump(done)
@@ -823,19 +996,24 @@ class Body:
                 total = self.op(f"phi i64 [ {total}, %{plain} ], [ {more}, %{last} ]")
             self.store(total, "%bytes")
             self.store(appended, "%count")
+            if returned:
+                original = self.accumulator()
+                tag, length = original.t, self.op(f"add i64 {self.length(original)}, {appended}")
+            else:
+                tag, length = v.t, self.length(v)
+            self.store_cell(V(tag, length), "%shape")
             self.ret(0)
             return
         cursor = self.op(f"ptrtoint ptr {self.load('%cursor', 'ptr')} to i64")
         self.store(self.op(f"sub i64 {cursor}, {self.op('ptrtoint ptr %store to i64')}"), "%taken")
         if returned:
             # The stored copy exists only if some step appended to it.
-            original = self.parameters[self.unit.acc]
+            original = self.accumulator()
             stored = self.op("ptrtoint ptr %store to i64")
             none = self.op(f"icmp eq i64 {self.load('%appended')}, 0")
             pointer = self.op(f"select i1 {none}, i64 {original.p}, i64 {stored}")
-            self.store_cell(V(original.t, pointer), "%root")
-        else:
-            self.store_cell(self.cell(node, v), "%root")
+            v = V(original.t, pointer)
+        self.store_cell(v, "%root")
         self.ret(0)
 
     # -- routines
@@ -846,22 +1024,25 @@ class Body:
         self.parameters = [V(*self.load_cell(self.at("%args", 16 * i))) for i in range(count)]
         entry = list(self.parameters)
         for name, kind in (("cursor", "ptr"), ("total", "i64"), ("appended", "i64"), ("mark", "i64"),
-                           ("used", "i64"), ("growth", "i64"), ("need", "i64"),
-                           ("callroot", "[2 x i64]")):
+                           ("used", "i64"), ("growth", "i64"), ("need", "i64"), ("calls", "i64"),
+                           ("callroot", "[2 x i64]"), ("callshape", "[2 x i64]")):
             self.allocas.append(f"%{name} = alloca {kind}, align 8")
         self.store(0, "%total")
         self.store(0, "%appended")
+        self.store(0, "%calls")
         start = "%scratch"
         if not self.dry:
             start = "%store"
-            if unit.loop and unit.acc is not None:  # the heap follows the accumulator
-                self.status(f"@size{unit.number}(ptr %args, ptr %need, ptr %growth, ptr %err)")
+            if unit.acc is not None or unit.prefix:  # the heap follows the accumulator
+                self.status(f"@size{unit.number}"
+                            "(ptr %args, ptr %need, ptr %growth, ptr %callshape, ptr %err)")
                 grow = self.load("%growth")
                 grown, ready = self.new_label(), self.new_label()
                 plain = self.label
                 self.cond(self.op(f"icmp eq i64 {grow}, 0"), ready, grown)
                 self.open(grown)
-                length = self.op(f"add i64 {self.count(entry[unit.acc].p)}, {grow}")
+                original = self.module.literal(()) if unit.prefix else entry[unit.acc]
+                length = self.op(f"add i64 {self.count(original.p)}, {grow}")
                 after = self.at("%store", self.op(f"add i64 {self.op(f'mul i64 {length}, 16')}, 8"))
                 last = self.label
                 self.jump(ready)
@@ -885,12 +1066,14 @@ class Body:
             self.slots += 2 * count
         self.limit(self.deepest or Node("mk", unit.root))
         if self.dry:
-            self.allocas.append(f"%scratch = alloca [{unit.peak} x i8], align 8")
+            self.allocas += [f"%scratch = alloca [{unit.peak} x i8], align 8",
+                             "%base = ptrtoint ptr %scratch to i64",
+                             f"%end = add i64 %base, {unit.peak}"]
             head = (f"define internal i32 @size{unit.number}"
-                    "(ptr %args, ptr %bytes, ptr %count, ptr %err)")
+                    "(ptr %args, ptr %bytes, ptr %count, ptr %shape, ptr %err)")
         else:
             head = (f"define internal i32 @run{unit.number}"
-                    "(ptr %args, ptr %store, ptr %root, ptr %err, ptr %taken)")
+                    "(ptr %args, ptr %store, i64 %end, ptr %root, ptr %err, ptr %taken)")
         self.allocas.append(f"%callargs = alloca [{2 * self.widest} x i64], align 8")
         self.blocks[0][1][:0] = self.allocas
         return "\n".join([head + " {", *(
@@ -924,6 +1107,8 @@ class Unit:
         self.calls = [n for n in nodes if n.op == "call"]
         selves = [n for n in self.calls if n.data == name]
         self.loop, self.dynamic, self.peak, self.bounds = bool(selves), bool(selves), 0, None
+        self.prefix = any(resumes(n, name) for n in nodes)
+        self.variable = False  # a step calls a function of unfixed size
         # For uniformity: parameters that checks depend on, and what a loop changes.
         self.hard, self.ints, self.adds, self.pairs = set(), set(), set(), set()
         self.changed, self.steps, self.uniform = set(), set(), False
@@ -931,30 +1116,45 @@ class Unit:
         for n in nodes:
             if n.op == "let":
                 lets.setdefault(n.data, []).append(n.kids[0])
-        accumulators = [i for i, param in enumerate(self.params) if any(
+        accumulators = [] if self.prefix else [i for i, param in enumerate(self.params) if any(
             len(call.kids) == len(self.params) and extends(call.kids[i], param, lets)
             for call in selves)]
         if len(accumulators) > 1:
             raise Refused(name, selves[0].at, "more than one accumulator")
         self.acc = accumulators[0] if accumulators else None
+        self.descent = self.loop and not self.prefix and self.acc is None
 
 
 def ordered(units):
-    """Callees before callers; recursion other than on itself is refused."""
+    """Callees before callers; bound what can wait on what.
+
+    Recursion other than on itself is refused, and so are chains of more than
+    CHAIN calls and a prefix recursion that can reach another one.
+    """
     order, active = [], set()
 
     def visit(unit):
         if unit in order:
             return
         active.add(unit)
+        unit.depth, unit.waits = 0, unit.prefix
         for call in unit.calls:
             callee = units.get(call.data)
-            if callee is None or callee is unit:
+            if callee is unit:
                 continue
             if callee in active:
                 raise Refused(unit.name, call.at, "mutual recursion")
-            visit(callee)
-            unit.dynamic = unit.dynamic or callee.dynamic
+            if len(active) > CHAIN + 1:
+                raise Refused(unit.name, call.at, "calls nest too deeply")
+            if callee is not None:
+                visit(callee)
+                unit.dynamic = unit.dynamic or callee.dynamic
+                if unit.prefix and callee.waits:
+                    raise Refused(unit.name, call.at, "one prefix recursion can reach another")
+                unit.waits = unit.waits or callee.waits
+            unit.depth = max(unit.depth, 1 + (0 if callee is None else callee.depth))
+            if unit.depth > CHAIN:
+                raise Refused(unit.name, call.at, "calls nest too deeply")
         active.remove(unit)
         order.append(unit)
 
@@ -965,6 +1165,8 @@ def ordered(units):
 
 def uniform(unit):
     """Whether every step of a loop takes the same path and the same bytes."""
+    if unit.prefix or unit.descent or unit.variable:
+        return False
     if not unit.bounds:
         return True
     index = min(unit.bounds)[0]
@@ -979,6 +1181,7 @@ def routines(module, unit):
     """The internal size and run routines, bounding the stack each one needs."""
     body = Body(module, unit, False)
     run = body.build()
+    unit.dynamic = unit.dynamic or body.spans
     unit.sensitive = frozenset(range(len(unit.params)) if unit.loop else unit.hard)
     unit.run_need = body.need()
     last = body.deepest or Node("mk", unit.root)
@@ -988,12 +1191,14 @@ def routines(module, unit):
         size = sizer.build()
         unit.size_need = sizer.need()
     else:  # run it on a scratch buffer
-        size = f"""define internal i32 @size{unit.number}(ptr %args, ptr %bytes, ptr %count, ptr %err) {{
+        size = f"""define internal i32 @size{unit.number}(ptr %args, ptr %bytes, ptr %count, ptr %shape, ptr %err) {{
 entry:
   %scratch = alloca [{unit.peak} x i8], align 8
+  %base = ptrtoint ptr %scratch to i64
+  %end = add i64 %base, {unit.peak}
   %root = alloca [2 x i64], align 8
   store i64 0, ptr %count
-  %s = call i32 @run{unit.number}(ptr %args, ptr %scratch, ptr %root, ptr %err, ptr %bytes)
+  %s = call i32 @run{unit.number}(ptr %args, ptr %scratch, i64 %end, ptr %root, ptr %err, ptr %bytes)
   ret i32 %s
 }}"""
         unit.size_need = unit.peak + OVERHEAD + unit.run_need
@@ -1005,35 +1210,41 @@ entry:
 
 
 def public(unit):
+    """``size``, ``call`` and ``limited``; the last skips only the capacity comparison."""
     n, count = unit.number, len(unit.params)
     checks = [line for i in range(count) for line in (
         f"  %g{i} = getelementptr i8, ptr %args, i64 {16 * i}  %t{i} = load i64, ptr %g{i}",
         f"  %c{i} = icmp eq i64 %t{i}, {OTHER}  br i1 %c{i}, label %bad, label %k{i}", f"k{i}:")]
     bad = "bad:\n  ret i32 2" if count else ""
     enter = "\n".join(["entry:", "  %count = alloca i64, align 8",
-                       "  %bytes = alloca i64, align 8", *checks])
-    return f"""define i32 @native_size_{n}(ptr %args, ptr %out, ptr %err) {{
-{enter}
-  %s = call i32 @size{n}(ptr %args, ptr %out, ptr %count, ptr %err)
-  ret i32 %s
-{bad}
-}}
-define i32 @native_call_{n}(ptr %args, ptr %store, i64 %capacity, ptr %root, ptr %err) {{
-{enter}
-  %s = call i32 @size{n}(ptr %args, ptr %bytes, ptr %count, ptr %err)
-  %ok = icmp eq i32 %s, 0  br i1 %ok, label %sized, label %failed
-failed:
-  ret i32 %s
-sized:
-  %need = load i64, ptr %bytes  %fits = icmp ule i64 %need, %capacity
+                       "  %bytes = alloca i64, align 8",
+                       "  %shape = alloca [2 x i64], align 8", *checks])
+    size = f"call i32 @size{n}(ptr %args, ptr %bytes, ptr %count, ptr %shape, ptr %err)"
+    compare = """  %need = load i64, ptr %bytes  %fits = icmp ule i64 %need, %capacity
   br i1 %fits, label %go, label %full
 full:
   ret i32 4
 go:
-  %r = call i32 @run{n}(ptr %args, ptr %store, ptr %root, ptr %err, ptr %bytes)
+"""
+    calls = [f"""define i32 @native_{name}_{n}(ptr %args, ptr %store, i64 %capacity, ptr %root, ptr %err) {{
+{enter}
+  %s = {size}
+  %ok = icmp eq i32 %s, 0  br i1 %ok, label %sized, label %failed
+failed:
+  ret i32 %s
+sized:
+{compared}  %first = ptrtoint ptr %store to i64
+  %end = call i64 @llvm.uadd.sat.i64(i64 %first, i64 %capacity)
+  %r = call i32 @run{n}(ptr %args, ptr %store, i64 %end, ptr %root, ptr %err, ptr %bytes)
   ret i32 %r
 {bad}
-}}"""
+}}""" for name, compared in (("call", compare), ("limited", ""))]
+    return "\n".join([f"""define i32 @native_size_{n}(ptr %args, ptr %out, ptr %err) {{
+{enter}
+  %s = call i32 @size{n}(ptr %args, ptr %out, ptr %count, ptr %shape, ptr %err)
+  ret i32 %s
+{bad}
+}}""", *calls])
 
 
 # Structural equality with an explicit stack; 2 means nested too deeply.
@@ -1114,7 +1325,8 @@ def translate(functions):
     declarations = [f"declare {{ i64, i1 }} @llvm.{name}.with.overflow.i64(i64, i64)"
                     for name in ("uadd", "umul", "sadd", "ssub", "smul")]
     ir = "\n".join([f'@native_digest = constant [32 x i8] c"{embedded}", align 8', *module.constants,
-        *declarations, "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)",
+        *declarations, "declare i64 @llvm.uadd.sat.i64(i64, i64)", "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)",
         *([EQUAL] if module.uses_eq else []), *code, ""])
     return Image(ir, {name: (f"native_size_{u.number}", f"native_call_{u.number}")
-                      for name, u in units.items()}, sizing)
+                      for name, u in units.items()}, sizing,
+                 {name: f"native_limited_{u.number}" for name, u in units.items()})
