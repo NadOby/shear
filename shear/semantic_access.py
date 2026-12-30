@@ -13,7 +13,7 @@ from .canonical import CanonicalNode, SemanticRecord, _node, canonicalize
 from .cells import CellDeclaration
 from .constraints import (
     AllOf, AnyOf, Constraint, External, IntRange, IsKind, Length,
-    Not, OneOf, Role,
+    Not, OneOf, Part, Rest, Role,
 )
 from .identity import EntityID, StateID, VersionID
 from .relations import Relation
@@ -185,7 +185,7 @@ def _make_constraint(form: Any, args: tuple[Any, ...]) -> Constraint:
         raise TypeError("constraint form must be a string")
     if form in {"is_kind", "one_of", "all_of", "any_of", "not", "external"}:
         count = 1
-    elif form in {"int_range", "length", "role"}:
+    elif form in {"int_range", "length", "role", "part", "rest"}:
         count = 2
     else:
         raise ValueError(f"unknown constraint form: {form!r}")
@@ -207,6 +207,10 @@ def _make_constraint(form: Any, args: tuple[Any, ...]) -> Constraint:
         return Not(_constraint(args[0]))
     if form == "role":
         return Role(args[0], _constraint(args[1]))
+    if form == "part":
+        return Part(args[0], _constraint(args[1]))
+    if form == "rest":
+        return Rest(args[0], _constraint(args[1]))
     return External(args[0])
 
 

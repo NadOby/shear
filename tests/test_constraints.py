@@ -19,7 +19,9 @@ from shear import (
     Length,
     Not,
     OneOf,
+    Part,
     Relation,
+    Rest,
     Role,
     State,
     StateID,
@@ -661,6 +663,8 @@ ONE_OF_EACH = [
         IntRange(0),
     ),
     External("even"),
+    Part(1, IsKind("int")),
+    Rest(2, IsKind("str")),
 ]
 
 

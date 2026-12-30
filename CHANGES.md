@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-292. Add the constraints [`Part` and `Rest`](docs/constraint_model.md#20-current-implementation-status) for the parts of a tuple, in the reference model and in both evaluators written in SHEAR.
 - GH-290. [Describe the compiler's expressions as shapes stored as data](docs/experimental/GH-290.md), settle 65 of 67 undecided operations and all 6 undecided clauses without changing the program, and find every removed branch.
 - GH-287. Write [slices, `+=`, `and`, `or`, `not` and all integer comparisons](docs/syntax.md) in program text as shorter spellings of existing operations. `and`, `or` and `not` are now reserved.
 - GH-286. End a [lane run](docs/contributor_reference.md#testing) with every failed test and its lane.

@@ -292,6 +292,12 @@ class Constraint(SemanticRecord):
         if name == "role":
             return Role(payload[0], Constraint.from_content(payload[1]))
 
+        if name == "part":
+            return Part(payload[0], Constraint.from_content(payload[1]))
+
+        if name == "rest":
+            return Rest(payload[0], Constraint.from_content(payload[1]))
+
         if name == "external":
             return External(*payload)
 
@@ -674,3 +680,88 @@ class External(Constraint):
         except BaseException as exc:
             _record_host_failure(exc)
             raise
+
+
+def _check_position(value: Any, part: Any) -> None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError("a tuple position must be an integer")
+
+    if value < 0:
+        raise ValueError("a tuple position must not be negative")
+
+    if not isinstance(part, Constraint):
+        raise TypeError("component must be a semantic constraint")
+
+
+@dataclass(frozen=True, eq=False)
+class Part(Constraint):
+    """The part of a tuple at one position satisfies a constraint.
+
+    A subject that is not a tuple, or has no such part, violates the
+    constraint. Positions count from zero.
+    """
+
+    at: int
+    part: Constraint
+    _name = "part"
+
+    def __post_init__(self) -> None:
+        _check_position(self.at, self.part)
+
+    def _payload(self) -> tuple[Any, ...]:
+        return (self.at, self.part.canonical_node())
+
+    def _check(
+        self,
+        subject: Any,
+        evaluation: _Evaluation,
+    ) -> ConstraintResult:
+        if kind_of(subject) != "tuple" or self.at >= len(subject[2]):
+            return ConstraintResult.VIOLATED
+
+        return self.part._evaluate(subject[2][self.at], evaluation)
+
+
+@dataclass(frozen=True, eq=False)
+class Rest(Constraint):
+    """Every part of a tuple from one position on satisfies a constraint.
+
+    It is a conjunction over the parts, in order: the first violated part
+    decides. A tuple without such parts satisfies it, and a subject that is
+    not a tuple violates it.
+    """
+
+    start: int
+    part: Constraint
+    _name = "rest"
+
+    def __post_init__(self) -> None:
+        _check_position(self.start, self.part)
+
+    def _payload(self) -> tuple[Any, ...]:
+        return (self.start, self.part.canonical_node())
+
+    def _check(
+        self,
+        subject: Any,
+        evaluation: _Evaluation,
+    ) -> ConstraintResult:
+        if kind_of(subject) != "tuple":
+            return ConstraintResult.VIOLATED
+
+        unknown = False
+
+        for item in subject[2][self.start:]:
+            result = self.part._evaluate(item, evaluation)
+
+            if result is ConstraintResult.VIOLATED:
+                return result
+
+            if result is ConstraintResult.UNKNOWN:
+                unknown = True
+
+        return (
+            ConstraintResult.UNKNOWN
+            if unknown
+            else ConstraintResult.SATISFIED
+        )

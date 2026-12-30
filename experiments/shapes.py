@@ -1,7 +1,7 @@
-"""GH-290: constraints on the parts of a tuple, and names for constraints.
+"""GH-290: names for constraints, to build types from.
 
 See docs/experimental/GH-290-plan.md. A type is ordinary data: a disjunction of
-shapes made from these constraints. ``bind`` ties each name to one version of its
+shapes made from constraints on the parts of a tuple. ``bind`` ties each name to one version of its
 definition, so equal constraints always mean the same.
 """
 from __future__ import annotations
@@ -9,58 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from hashlib import sha256
 
-from shear import AllOf, AnyOf, ConstraintResult, Not
+from shear import AllOf, AnyOf, ConstraintResult, Not, Part, Rest
 from shear.canonical import canonical_serialize
-from shear.constraints import Constraint, Role, kind_of
+from shear.constraints import Constraint, Role
 
-SAT, VIO, UNK = ConstraintResult.SATISFIED, ConstraintResult.VIOLATED, ConstraintResult.UNKNOWN
 DEFINITIONS = {}  # (name, version) -> bound constraint; the version is made from the content
-
-
-def check_position(value):
-    if type(value) is not int or value < 0:
-        raise ValueError("a position must be a non-negative integer")
-
-
-@dataclass(frozen=True, eq=False)
-class Part(Constraint):
-    """The subject is a tuple with a part ``at`` that satisfies ``part``."""
-
-    at: int
-    part: Constraint
-    _name = "part"
-
-    def __post_init__(self):
-        check_position(self.at)
-
-    def _payload(self):
-        return self.at, self.part.canonical_node()
-
-    def _check(self, subject, evaluation):
-        if kind_of(subject) != "tuple" or len(subject[2]) <= self.at:
-            return VIO
-        return self.part._evaluate(subject[2][self.at], evaluation)
-
-
-@dataclass(frozen=True, eq=False)
-class Rest(Constraint):
-    """The subject is a tuple whose parts from ``start`` on all satisfy ``part``."""
-
-    start: int
-    part: Constraint
-    _name = "rest"
-
-    def __post_init__(self):
-        check_position(self.start)
-
-    def _payload(self):
-        return self.start, self.part.canonical_node()
-
-    def _check(self, subject, evaluation):
-        if kind_of(subject) != "tuple":
-            return VIO
-        results = {self.part._evaluate(part, evaluation) for part in subject[2][self.start:]}
-        return VIO if VIO in results else UNK if UNK in results else SAT
 
 
 @dataclass(frozen=True, eq=False)
@@ -79,7 +32,7 @@ class Named(Constraint):
         return DEFINITIONS[self.name, self.version]
 
     def _check(self, subject, evaluation):
-        return UNK if self.version is None else self.definition._evaluate(subject, evaluation)
+        return ConstraintResult.UNKNOWN if self.version is None else self.definition._evaluate(subject, evaluation)
 
 
 def inner(constraint):

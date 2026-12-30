@@ -94,7 +94,7 @@ rules remain unchanged.
 
     record("constraint", (form, arguments))
 
-`form` must be one of the nine existing constraint forms.
+`form` must be one of the eleven existing constraint forms.
 
 `arguments` follows the exact approved schema:
 
@@ -108,6 +108,8 @@ rules remain unchanged.
 | any_of | `(parts,)` |
 | not | `(part,)` |
 | role | `(role_name, part)` |
+| part | `(at, part)` |
+| rest | `(start, part)` |
 | external | `(name,)` |
 
 The outer arguments tuple must not flatten nested values

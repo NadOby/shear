@@ -35,6 +35,9 @@ EVAL_ALL = EntityID("constraint.eval.all")
 EVAL_ANY = EntityID("constraint.eval.any")
 EVAL_ROLE = EntityID("constraint.eval.role")
 FIND_ROLE = EntityID("constraint.eval.find_role")
+EVAL_PART = EntityID("constraint.eval.part")
+EVAL_REST = EntityID("constraint.eval.rest")
+REST_SCAN = EntityID("constraint.eval.rest_scan")
 BOUND_ENTRY = EntityID("constraint.eval.bound")
 
 
@@ -353,6 +356,12 @@ def _eval_node() -> tuple:
         ("role", (
             "call", "role", subject, at(0), at(1), remaining,
         )),
+        ("part", (
+            "call", "part", subject, at(0), at(1), remaining,
+        )),
+        ("rest", (
+            "call", "rest", subject, at(0), at(1), remaining,
+        )),
         # Registered External callbacks require a later continuation.
         ("external", _outcome(_lit(UNKNOWN), remaining)),
     )
@@ -449,6 +458,75 @@ def _find_role() -> tuple:
     )
 
 
+def _eval_part() -> tuple:
+    subject = _arg("subject")
+    remaining = _arg("remaining")
+    violated = _outcome(_lit(VIOLATED), remaining)
+    return (
+        "if",
+        _eq(_kind(subject), "tuple"),
+        (
+            "if",
+            ("lt", _arg("at"), ("len", subject)),
+            (
+                "call", "evaluate", ("item", subject, _arg("at")),
+                _arg("part"), remaining,
+            ),
+            violated,
+        ),
+        violated,
+    )
+
+
+def _eval_rest() -> tuple:
+    subject = _arg("subject")
+    remaining = _arg("remaining")
+    return (
+        "if",
+        _eq(_kind(subject), "tuple"),
+        (
+            "call", "scan", subject, _arg("start"), _arg("part"),
+            remaining, _lit(False),
+        ),
+        _outcome(_lit(VIOLATED), remaining),
+    )
+
+
+def _rest_scan() -> tuple:
+    """A conjunction over the parts from ``index`` on."""
+    subject = _arg("subject")
+    index = _arg("index")
+    remaining = _arg("remaining")
+    seen_unknown = _arg("seen_unknown")
+    child = _arg("child")
+    verdict = ("item", child, _lit(0))
+    return (
+        "if",
+        ("lt", index, ("len", subject)),
+        (
+            "let", "child",
+            (
+                "call", "evaluate", ("item", subject, index),
+                _arg("part"), remaining,
+            ),
+            (
+                "if",
+                _eq(verdict, VIOLATED),
+                child,
+                (
+                    "call", "next", subject, ("add", index, _lit(1)),
+                    _arg("part"), ("item", child, _lit(1)),
+                    ("if", _eq(verdict, UNKNOWN), _lit(True), seen_unknown),
+                ),
+            ),
+        ),
+        _outcome(
+            ("if", seen_unknown, _lit(UNKNOWN), _lit(SATISFIED)),
+            remaining,
+        ),
+    )
+
+
 def evaluator_entities() -> dict[EntityID, Function | Relation]:
     """Pure SHEAR definitions and explicit static recursive call links."""
     return {
@@ -488,6 +566,25 @@ def evaluator_entities() -> dict[EntityID, Function | Relation]:
             ("subject", "name", "part", "index", "remaining"),
             _find_role(),
         ),
+        EVAL_PART: Function(
+            ("subject", "at", "part", "remaining"), _eval_part(),
+        ),
+        EVAL_REST: Function(
+            ("subject", "start", "part", "remaining"), _eval_rest(),
+        ),
+        REST_SCAN: Function(
+            ("subject", "index", "part", "remaining", "seen_unknown"),
+            _rest_scan(),
+        ),
+        EntityID(f"{EVAL_PART.value}.links"): links(
+            EVAL_PART, evaluate=EVALUATE,
+        ),
+        EntityID(f"{EVAL_REST.value}.links"): links(
+            EVAL_REST, scan=REST_SCAN,
+        ),
+        EntityID(f"{REST_SCAN.value}.links"): links(
+            REST_SCAN, evaluate=EVALUATE, next=REST_SCAN,
+        ),
         EntityID(f"{ONE_OF.value}.links"): links(ONE_OF, scan=ONE_OF_SCAN),
         EntityID(f"{ONE_OF_SCAN.value}.links"): links(
             ONE_OF_SCAN, equal=VALUE_EQUAL, next=ONE_OF_SCAN,
@@ -512,6 +609,8 @@ def evaluator_entities() -> dict[EntityID, Function | Relation]:
             all_parts=EVAL_ALL,
             any_parts=EVAL_ANY,
             role=EVAL_ROLE,
+            part=EVAL_PART,
+            rest=EVAL_REST,
         ),
         EntityID(f"{EVAL_ALL.value}.links"): links(
             EVAL_ALL, evaluate=EVALUATE, next=EVAL_ALL,
