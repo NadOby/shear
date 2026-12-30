@@ -91,7 +91,7 @@ jobs:
             "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM/$name.tar.zst"
           echo "$LLVM_SHA256  llvm.tar.zst" | sha256sum -c -
           mkdir -p ~/llvm
-          tar --zstd -xf llvm.tar.zst -C ~/llvm --strip-components 1 --wildcards \
+          tar -I "zstd --long=30" -xf llvm.tar.zst -C ~/llvm --strip-components 1 --wildcards \
             "$name/bin/clang" "$name/bin/clang-[0-9]*" "$name/bin/opt" "$name/bin/llc" \
             "$name/bin/llvm-as" "$name/bin/llvm-dis" "$name/bin/llvm-link" "$name/bin/llvm-nm" \
             "$name/bin/llvm-readelf" "$name/bin/llvm-readobj" "$name/lib/clang/*/include/*"
