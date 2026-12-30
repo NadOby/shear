@@ -12,7 +12,7 @@ from shear.lang import load
 from shear.syntax import SourceError, parse, render, render_program
 from tests.test_types_in_text import EDGE, TREE, Writer, code
 
-LIMIT = 100
+LIMIT, SMALL, DEEP = 100, 8, 76
 
 
 def everything(state):
@@ -65,11 +65,18 @@ class ReadTests(unittest.TestCase):
                 ("fn f(a):\n    a(1,)\n", "fn f(a):\n    a(1)\n"),
                 ("fn f(a):\n    closure(x,) captures(a,): 1\n", "fn f(a):\n    closure(x) captures(a): 1\n"),
                 ("fn f():\n    len((1,),)\n", "fn f():\n    len((1,))\n"),
+                ("fn f(a):\n    (catch(a,), catch(a, \"k\",), label(m, a,))\n",
+                 "fn f(a):\n    (catch(a), catch(a, \"k\"), label(m, a))\n"),
+                ("fn f(a):\n    (quote(f(1, unquote(a,)),), quote(literal(a,),), raw((\"lit\", 1),))\n",
+                 "fn f(a):\n    (quote(f(1, unquote(a))), quote(literal(a)), raw((\"lit\", 1)))\n"),
+                ("fn f(a):\n    (ref(f,), code(f,), linksof(f,), trial(f(1), f = 1,), trial(f(1), f = 1, f = 2,))\n",
+                 "fn f(a):\n    (ref(f), code(f), linksof(f), trial(f(1), f = 1), trial(f(1), f = 1, f = 2))\n"),
                 ("fn f():\n    activate(f = ref(f),)\n", "fn f():\n    activate(f = ref(f))\n")):
             with self.subTest(text=with_comma):
                 self.assertEqual(everything(parse(with_comma)), everything(parse(without)))
         for text in ("fn f(,):\n    1\n", "fn f():\n    f(,)\n", "fn f():\n    f(1,,)\n", "record R(,)\n",
-                     "fn f():\n    activate(,)\n"):
+                     "fn f():\n    activate(,)\n", "fn f():\n    ref(f,,)\n", "fn f():\n    catch(1,,)\n",
+                     "fn f():\n    catch(,)\n", "fn f():\n    trial(f(),,)\n"):
             with self.subTest(text=text), self.assertRaises(SourceError):
                 parse(text)
 
@@ -82,6 +89,7 @@ class ReadTests(unittest.TestCase):
         self.assertError("fn f():\n    (1,\n     g(2))\n", "", 3, 6)
         self.assertError("fn f():\n    (1,\n\t2)\n", "tabs are not allowed", 3, 1)
         self.assertError("fn f():\n    f(1, (2, 3)\nfn g():\n    1\n", "never closed", 2, 6)
+        self.assertError("fn f(a):\n    a +\n    1\n", "newline", 2, 8)
         self.assertError("fn f(\n", "never closed", 1, 5)
         self.assertError("fn f():\n    1)\n    2\n", "unexpected", 2, 6)
 
@@ -144,6 +152,38 @@ class PrintTests(unittest.TestCase):
             self.assertPrints(render_program(load(parse(f"fn f(a, b):\n    {text}\n"))))
         self.assertLess(perf_counter() - start, 20)
 
+    def test_parts_on_one_line(self):
+        """They stay together as long as they fit."""
+        for size, broken in ((LIMIT, False), (LIMIT + 1, True)):
+            word = "x" * (size - 8 - len('"", 1'))
+            inside = f'"{word}",\n        1,' if broken else f'"{word}", 1'
+            with self.subTest(size=size):
+                self.assertPrints(f"fn f(x):\n    x[1] == (\n        {inside}\n    )\n")
+
+    def test_every_kind_of_call_has_no_last_comma(self):
+        a, b = "a" * 60, "b" * 60
+        for name in ("f", "f_", "`f(`", "f1", "ff"):
+            with self.subTest(name=name):
+                self.assertPrints(f'fn {name}(x):\n    {name}(\n        "{a}",\n        "{b}"\n    )\n')
+        self.assertPrints(f'fn f(x):\n    x == (\n        "{a}",\n        "{b}",\n    )\n')
+
+    def test_a_small_group_stays_closed(self):
+        a = "a" * 100
+        for inside, opens in (("1234567", False), ("12345678", True)):
+            text = f"(\n        {inside}\n    )" if opens else f"({inside})"
+            with self.subTest(inside=inside):
+                self.assertPrints(f'fn f(x):\n    "{a}" ++ x{text}\n')
+
+    def test_deep_data_grows_no_faster_than_its_depth(self):
+        for depth in (18, 19, 30, 100):
+            text = "1" + "2" * 100
+            for _ in range(depth):
+                text = f"({text},)"
+            printed = render_program(load(parse(f"cell c: tuple = {text}\n")))
+            with self.subTest(depth=depth):
+                self.assertEqual(printed.count("(\n"), min(depth, 20))
+                self.assertEqual(render_program(load(parse(printed))), printed)
+
     def test_text_that_looks_like_parentheses(self):
         self.assertPrints(f'fn f():\n    (\n        "{"(,)" * 20}",\n        "{"a" * 40}",\n    )\n')
         self.assertPrints(f'fn f(`{"(,)" * 20}`):\n    (\n        `{"(,)" * 20}`,\n        "{"a" * 40}",\n    )\n')
@@ -176,7 +216,8 @@ class GeneratedTests(unittest.TestCase):
         for line in text.splitlines():
             if len(line) > LIMIT and not line.startswith("#"):
                 bare = re.sub(r'"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`', "_", line)
-                self.assertIsNone(re.search(r"\([^()]+\)", bare), line)
+                found = [] if len(line) - len(line.lstrip()) > DEEP else re.findall(r"\(([^()]*)\)", bare)
+                self.assertLess(max(map(len, found), default=0), SMALL, line)
         return text.count("(\n")
 
     def test_generated_programs(self):

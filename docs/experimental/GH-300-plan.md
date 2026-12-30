@@ -32,7 +32,10 @@ is left:
 - A tuple with one part for each line has a comma after the last one. Nothing else gets
   a comma, so a single expression in parentheses stays one.
 - A part that is still too long is opened by the same rule.
-- A line without parentheses to open stays long.
+- A line without parentheses to open stays long. A group with less than 8 characters
+  inside stays closed, and so does every group in a line that starts right of column 77.
+  Otherwise the review showed very deep data growing with the square of its depth, and
+  `f(x)` breaking into three lines without gain.
 
 This holds for every line: statements, function lines, types and cells.
 

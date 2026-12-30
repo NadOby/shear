@@ -127,6 +127,17 @@ class _Parser:
 
         return False
 
+    def more(self) -> bool:
+        """Whether a comma and another part follow; the last part may have a comma too."""
+
+        return self.accept_op(",") and not self.is_op(")")
+
+    def close(self) -> None:
+        """The end of parentheses after the last part."""
+
+        self.accept_op(",")
+        self.expect_op(")")
+
     def expect_op(self, value: str) -> Token:
         if not self.is_op(value):
             raise self.error(f"expected {value!r}")
@@ -327,7 +338,7 @@ class _Parser:
 
             found += (new,)
 
-            if self.accept_op(",") and not self.is_op(")"):
+            if self.more():
                 continue
 
             self.expect_op(")")
@@ -515,7 +526,7 @@ class _Parser:
             if types is not None and self.accept_op(":"):
                 types[token.value] = self.type_expr()
 
-            if self.accept_op(",") and not self.is_op(")"):
+            if self.more():
                 continue
 
             self.expect_op(")")
@@ -998,7 +1009,7 @@ class _Parser:
         while True:
             args.append(self.expr())
 
-            if self.accept_op(",") and not self.is_op(")"):
+            if self.more():
                 continue
 
             self.expect_op(")")
@@ -1113,13 +1124,9 @@ class _Parser:
             self.expect_op("(")
             body = self.expr()
 
-            if self.accept_op(")"):
-                return ("catch", body)
-
-            self.expect_op(",")
             kinds: list[str] = []
 
-            while True:
+            while self.more():
                 kind = self.next()
 
                 if kind.kind != "string":
@@ -1130,17 +1137,13 @@ class _Parser:
 
                 kinds.append(kind.value)
 
-                if self.accept_op(")"):
-                    break
-
-                self.expect_op(",")
-
-            return ("catch", body, tuple(kinds))
+            self.expect_op(")")
+            return ("catch", body, tuple(kinds)) if kinds else ("catch", body)
 
         if name in ("ref", "code", "linksof"):
             self.expect_op("(")
             target = self.global_function(self.next())
-            self.expect_op(")")
+            self.close()
             return (name, target)
 
         if name == "fn":
@@ -1155,7 +1158,7 @@ class _Parser:
 
             self.expect_op("(")
             template = self.in_mode(_HOLES, self.expr)
-            self.expect_op(")")
+            self.close()
             return ("quote", template)
 
         if name in ("unquote", "literal"):
@@ -1164,7 +1167,7 @@ class _Parser:
 
             self.expect_op("(")
             inner = self.in_mode(_ORDINARY, self.expr)
-            self.expect_op(")")
+            self.close()
             return (
                 ("unquote", inner)
                 if name == "unquote"
@@ -1182,7 +1185,7 @@ class _Parser:
 
             self.expect_op(",")
             inner = self.expr()
-            self.expect_op(")")
+            self.close()
             return ("label", label.value, inner)
 
         if name == "activate":
@@ -1195,7 +1198,7 @@ class _Parser:
         if name == "raw":
             self.expect_op("(")
             data = self.data()
-            self.expect_op(")")
+            self.close()
             # Raw data is code as data: its names are names of the code built.
             return self.in_mode(_HOLES, lambda: _map_links(data, self.use_raw))
 
@@ -1309,7 +1312,7 @@ class _Parser:
         while True:
             items.extend(pair())
 
-            if self.accept_op(",") and not self.is_op(")"):
+            if self.more():
                 continue
 
             self.expect_op(")")
@@ -1321,7 +1324,7 @@ class _Parser:
         call = ("call", callee, *self.call_args())
         items: list[Any] = []
 
-        while self.accept_op(","):
+        while self.more():
             items.extend(self.target_pair())
 
         self.expect_op(")")

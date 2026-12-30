@@ -88,7 +88,7 @@ Indentation is by spaces, consistent within a block; tabs are rejected.
 Between `(` and its `)` a line may end anywhere. The indentation of the next
 lines, blank lines and comments mean nothing there. The last part of a list in
 parentheses may have a comma after it. A `(` without its `)` is an error at
-that `(`.
+that `(`, reported before any other error in the text.
 
 ### Decimal conversion
 
@@ -387,7 +387,9 @@ else one for each line:
     )
 
 Such a tuple has a comma after its last part. A part that is still too long
-opens in the same way. A line without a group to open stays long.
+opens in the same way. Some lines stay long: a line without a group that has
+at least 8 characters inside, a line that starts right of column 77, a comment
+and a line with a leaf that the syntax cannot write.
 
 Rendering never fails: anything the syntax cannot express, such as an
 `invalid` node, a record in a literal, or a quote template that is not code,
@@ -459,9 +461,9 @@ tuples that behave the same):
         with .line and .column (1-based)
 
 Package `shear/syntax` (`lexer`, `parser`, `printer`, `layout` for line breaks,
-`types` for type
-descriptions and what is known about names, and `forms` for input-form helpers;
-both sides use the last two), built on `shear.lang`.
+`types` for type descriptions and what is known about names, and `forms` for
+input-form helpers; parser and printer both use the last two), built on
+`shear.lang`.
 
 ## 8. Implementation notes
 

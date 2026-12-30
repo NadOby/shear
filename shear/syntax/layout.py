@@ -7,7 +7,9 @@ from bisect import bisect_left
 from .lexer import SourceError, tokenize
 
 
-WIDTH = 100
+WIDTH = 100  # longer lines break
+SMALL = 8  # a group with less inside stays closed: opening it gains almost nothing
+DEEP = 76  # lines that start further right stay as they are
 
 
 class _Line:
@@ -33,8 +35,8 @@ class _Line:
             elif token.value == "," and opened:
                 self.commas[opened[-1]].append(at)
 
-        # Each "(" with something inside, in the order of the text.
-        self.groups = [at for at in self.commas if self.close[at] > at + 1]
+        # The groups that may open, in the order of the text.
+        self.groups = [at for at in self.commas if self.close[at] - at > SMALL]
 
     def longest(self, start: int, end: int) -> int | None:
         """The longest group between two places."""
@@ -58,7 +60,7 @@ class _Line:
         while todo:
             start, end, indent, after = todo.pop()
             size = indent + end - start + len(after)
-            at = self.longest(start, end) if size > WIDTH else None
+            at = self.longest(start, end) if size > WIDTH and indent <= DEEP else None
 
             if at is None:
                 lines.append(" " * indent + self.text[start:end] + after)
@@ -83,7 +85,7 @@ class _Line:
 
         # A comma that ends the group ("(a,)") belongs to the part before it.
         ends = commas if commas and commas[-1] == end - 1 else [*commas, end]
-        call = at > 0 and (self.text[at - 1].isalnum() or self.text[at - 1] in "_`)]")
+        call = self.text[at - 1].isalnum() or self.text[at - 1] in "_`"  # f(a, b), not a tuple
         return [
             (low, high, indent, "," if high < end or commas and not call else "")
             for low, high in zip([start, *(comma + 2 for comma in commas)], ends)
