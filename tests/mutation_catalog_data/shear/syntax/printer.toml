@@ -1,4 +1,4 @@
-source_blob = "3b01aa232da71b8e7813e6fce0a5ac8ae8953520"
+source_blob = "ab54e537f59ddc8bfa9d89dee2b706826bcc906f"
 
 [[survivor]]
 kind = "constant"
@@ -336,4 +336,44 @@ reason = """
 This raises the reported precedence of a field from 4 to 5. No caller requires
 more than 4, so the comparison never adds or removes parentheses and the text
 is the same.
+"""
+
+[[survivor]]
+kind = "constant"
+source = ") + \"]\", 4"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The number says how tightly the text holds together. Nothing asks for more than
+4, so 5 gives the same text.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return f\"apply({target}, {operand(('tuple', *rest[1:]))})\", 4"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The number says how tightly the text holds together. Nothing asks for more than
+4, so 5 gives the same text.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return _name(shape.name) + (\"\" if bare else f\"({args})\"), 4"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The number says how tightly the text holds together. Nothing asks for more than
+4, so 5 gives the same text.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return \"[\" + \", \".join(map(operand, rest)) + \"]\", 4"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The number says how tightly the text holds together. Nothing asks for more than
+4, so 5 gives the same text.
 """

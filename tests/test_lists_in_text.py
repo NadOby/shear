@@ -80,7 +80,8 @@ class ListTests(unittest.TestCase):
                 ("[a", "never closed"), ("[a)", "'\\[' is never closed"), ("(a]", "'\\(' is never closed"), ("[...]", "unexpected ']'"),
                 ("[...a]", "a list of one spread value is that value"), ("[..a]", "unexpected '..'"),
                 ("...a", "unexpected '..'"), ("[.. .a]", "unexpected '..'"), ("a(...b)", "unexpected '..'"),
-                ("(...a, b)", "unexpected '..'"), ("raw([...a])", "expected a data literal")):
+                ("(...a, b)", "unexpected '..'"), ("raw([...a])", "expected a data literal"),
+                ("raw(+)", "expected a data literal"), ("raw(`[`)", "expected a data literal")):
             with self.subTest(text=text), self.assertRaisesRegex(SourceError, message):
                 body(text)
         with self.assertRaises(SourceError) as caught:
@@ -195,6 +196,16 @@ class CapitalTests(unittest.TestCase):
         self.assertEqual(printed(("tuple", lit("nil")), ("POP",), CODE), "Nil")
         self.assertEqual(printed(("tuple", lit("nil"), lit("POP")), ("POP",), CODE), '["nil", "POP"]')
 
+    def test_a_record_with_the_name_of_a_shape(self):
+        """The name builds the record, so the shape prints as a list."""
+        types = "type U = int\n\ntype T =\n    Both(x)\n    U\n\nrecord Both(y)\n\n"
+        self.assertEqual(body("Both(1)", types=types), body("[1]"))
+        self.assertEqual(printed(("tuple", lit("both"), lit(1)), types=types), '["both", 1]')
+        self.assertEqual(printed(("arg", "Both"), ("Both",), types), 'raw(["arg", "Both"])')
+        # The name of a union means nothing in code.
+        union = types.replace("    U\n", "")
+        self.assertEqual(printed(("arg", "U"), ("U",), union), "U")
+
     def test_a_cell_or_function_with_the_name_of_a_shape_still_prints(self):
         for more, use, text in (("cell POP: int = 1\n", ("read", "POP"), 'raw(["read", "POP"])'),
                                 ("fn POP():\n    1\n", ("call", "POP"), 'raw(["call", "POP"])'),
@@ -236,6 +247,7 @@ class ConditionTests(unittest.TestCase):
 
     def test_each_part_prints_on_its_own_line(self):
         for lines in (("requires: a < b",), ("requires: a < b", "requires: b < 5", "requires: a == 1 or b == 1"),
+                      ("requires: a < b", "requires: a", "requires: b"),
                       ("requires: true", "requires: a < b", "guarantees: result == 1", "guarantees: a < b",
                        "on_unknown: check")):
             with self.subTest(lines=lines):

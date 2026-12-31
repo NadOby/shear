@@ -76,3 +76,13 @@ uses the result only for truth testing, for which False and None are
 indistinguishable. No syntax result or diagnostic exposes the returned
 value.
 """
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 1
+classification = "equivalent"
+reason = """
+The false result of private _Parser.accept_dots. Its callers only test whether
+it is true, for which False and None are the same.
+"""

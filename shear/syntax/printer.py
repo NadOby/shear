@@ -889,7 +889,7 @@ class _Renderer:
 
             if _tup(value):
                 _data_text(value)
-                return self.quoted(value, locs) or self.expr(_built(value), locs, 0, True)[0]
+                return self.quoted(value, locs) or self.expr(_built(value), locs)[0]
 
             raise _NoSyntax
 
