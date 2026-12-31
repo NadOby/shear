@@ -1,0 +1,110 @@
+source_blob = "89cbf2f5aad98e6c40a17c11230472bc455d28fa"
+
+[[survivor]]
+kind = "constant"
+source = "ROWS = 200  # kept at a time; the others are forgotten"
+occurrence = 0
+classification = "unspecified"
+reason = """
+The exact limit is not specified. That there is one, and that what is beyond it is
+Unknown, is specified.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "STEPS = 10_000  # rows made for one answer"
+occurrence = 0
+classification = "unspecified"
+reason = """
+The exact limit is not specified. That there is one, and that what is beyond it is
+Unknown, is specified.
+"""
+
+[[survivor]]
+kind = "compare"
+source = "side = above if factor > 0 else below"
+occurrence = 0
+classification = "equivalent"
+reason = """
+This only chooses which integer is eliminated first. Every order is correct, and the
+order only affects how many steps are used.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "side = above if factor > 0 else below"
+occurrence = 0
+classification = "equivalent"
+reason = """
+This only chooses which integer is eliminated first. Every order is correct, and the
+order only affects how many steps are used.
+"""
+
+[[survivor]]
+kind = "arithmetic"
+source = "side[name] = side.get(name, 0) + 1"
+occurrence = 0
+classification = "equivalent"
+reason = """
+This only chooses which integer is eliminated first. Every order is correct, and the
+order only affects how many steps are used.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "side[name] = side.get(name, 0) + 1"
+occurrence = 0
+classification = "equivalent"
+reason = """
+This only chooses which integer is eliminated first. Every order is correct, and the
+order only affects how many steps are used.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "side[name] = side.get(name, 0) + 1"
+occurrence = 1
+classification = "equivalent"
+reason = """
+This only chooses which integer is eliminated first. Every order is correct, and the
+order only affects how many steps are used.
+"""
+
+[[survivor]]
+kind = "arithmetic"
+source = "chosen = min(dict.fromkeys((*above, *below)), key=lambda name: above.get(name, 0) * below.get(name, 0))"
+occurrence = 0
+classification = "equivalent"
+reason = """
+This only chooses which integer is eliminated first. Every order is correct, and the
+order only affects how many steps are used.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "chosen = min(dict.fromkeys((*above, *below)), key=lambda name: above.get(name, 0) * below.get(name, 0))"
+occurrence = 0
+classification = "equivalent"
+reason = """
+This only chooses which integer is eliminated first. Every order is correct, and the
+order only affects how many steps are used.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "chosen = min(dict.fromkeys((*above, *below)), key=lambda name: above.get(name, 0) * below.get(name, 0))"
+occurrence = 1
+classification = "equivalent"
+reason = """
+This only chooses which integer is eliminated first. Every order is correct, and the
+order only affects how many steps are used.
+"""
+
+[[survivor]]
+kind = "compare"
+source = "(up if factor > 0 else down).append((abs(factor), Form(terms, constant)))"
+occurrence = 0
+classification = "equivalent"
+reason = """
+Both lists change places. Each row of one is still added to each row of the other.
+"""

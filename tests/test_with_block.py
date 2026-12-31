@@ -293,6 +293,9 @@ class KnowledgeTests(Case):
             ("(x < y and x < z) or x == 9", "a; b; c", "a < b and a < c", "satisfied"),
             ("x < y if y < x else false", "a; b", "true", "violated"),
             ("false if y < x + 1 else y < x", "a; b", "true", "violated"),
+            ("x < y if y < x else x != x", "a; b", "true", "violated"),
+            ("x != x if y < x else x < y", "a; b", "b <= a", "violated"),
+            ("x < y or false", "a; b", "b <= a", "violated"),
             # Ranges of products.
             ("0 < x", "a * b", "0 < a and 0 < b", "satisfied"),
             ("0 < x", "a * a", "0 < a", "satisfied"),

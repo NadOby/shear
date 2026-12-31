@@ -1,4 +1,4 @@
-source_blob = "2df082bbee84d205e1dc8e800eaae53b08d0ec1e"
+source_blob = "fe21bddd1f0fbe79e6af8a405f662cea3252ca8b"
 
 [[survivor]]
 kind = "constant"
@@ -11,12 +11,200 @@ Only integers of more than 100 bits get here, so the number is never 0.
 
 [[survivor]]
 kind = "compare"
-source = "(params, entity in self.signatures, *map(self.types.mark, (*needs, result))),"
+source = "(params, entity in self.signatures, *map(self.types.mark, (*needs, result)),"
 occurrence = 0
 classification = "equivalent"
 reason = """
 The key is only compared with other keys, and the opposite flag tells the same
 cases apart.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "RELATED = 64  # relations kept in one store"
+occurrence = 0
+classification = "unspecified"
+reason = """
+The exact limit is not specified. That there is one, and that what is beyond it is
+Unknown, is specified.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "EQUALS = -2  # the key for pairs of terms that were found equal or different"
+occurrence = 0
+classification = "equivalent"
+reason = """
+Any negative number that is not RELATIONS separates the key from the symbols, which
+are not negative.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "DESCRIBED = 4  # tuples inside tuples whose parts are described"
+occurrence = 0
+classification = "unspecified"
+reason = """
+The exact limit is not specified. That there is one, and that what is beyond it is
+Unknown, is specified.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 3
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 0
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return False"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The failure was already added, so the program is refused. The calls that need a
+check are only read from programs that run.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 4
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""
+
+[[survivor]]
+kind = "boolean"
+source = "if self.quiet or store is None or not result or all(one.clauses.guarantees is None for one in ways):"
+occurrence = 0
+classification = "equivalent"
+reason = """
+This only avoids work. Without a promise, a value or a store, following the empty
+promise gives the same result.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return ()"
+occurrence = 2
+classification = "equivalent"
+reason = """
+A fact without values is only tested for being empty, as None is.
+"""
+
+[[survivor]]
+kind = "boolean"
+source = "if store is None or not found:"
+occurrence = 0
+classification = "equivalent"
+reason = """
+Without anything new the store is copied with the same content. A store that is
+None never comes with a promise.
+"""
+
+[[survivor]]
+kind = "arithmetic"
+source = "self.describe((symbol, (*path, at)), item, scope, store, deeper - 1)"
+occurrence = 0
+classification = "unspecified"
+reason = """
+The exact limit is not specified. That there is one, and that what is beyond it is
+Unknown, is specified.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "self.describe((symbol, (*path, at)), item, scope, store, deeper - 1)"
+occurrence = 0
+classification = "unspecified"
+reason = """
+The exact limit is not specified. That there is one, and that what is beyond it is
+Unknown, is specified.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "for end in range(len(path), -1, -1):"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The extra step looks up a shorter path that was looked up before.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 6
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 7
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 5
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 8
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""
+
+[[survivor]]
+kind = "arithmetic"
+source = "way = self.learn(roles[\"cond\"], role == \"then\", scope, store, depth + 1, known)"
+occurrence = 0
+classification = "unspecified"
+reason = """
+The exact limit is not specified. That there is one, and that what is beyond it is
+Unknown, is specified.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "way = self.learn(roles[\"cond\"], role == \"then\", scope, store, depth + 1, known)"
+occurrence = 0
+classification = "unspecified"
+reason = """
+The exact limit is not specified. That there is one, and that what is beyond it is
+Unknown, is specified.
 """
 
 [[survivor]]
@@ -57,4 +245,14 @@ classification = "unspecified"
 reason = """
 How many answers are kept, and which go first, only affects time. An answer is
 used only after everything it depended on was compared.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 1
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
 """
