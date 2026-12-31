@@ -352,7 +352,7 @@ def meet(a: Fact, b: Fact, deeper: int = OPENED) -> Fact:
             elif isinstance(one, Range):
                 shared = _overlap(one, two)
                 found.append(() if shared is None else (shared,))
-            elif isinstance(one, Tuple) and isinstance(two, Tuple):
+            elif isinstance(one, Tuple):
                 found.append(_meet_tuples(one, two, deeper))
 
     return union(*found)

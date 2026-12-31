@@ -1,0 +1,149 @@
+source_blob = "a7a81368f5bc2c7c47aee975ce8b9c7b7505c427"
+
+[[survivor]]
+kind = "constant"
+source = "STEPS = 60_000  # of one judgement before it answers Unknown"
+occurrence = 0
+classification = "unspecified"
+reason = """
+The exact number of steps is not specified. A judgement must end, and that it
+counts every step is tested with a small limit.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "value: Any = field(compare=False)"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The key is the canonical form of the value, so values are equal exactly when
+their keys are.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "@dataclass(frozen=True, eq=False)"
+occurrence = 1
+classification = "equivalent"
+reason = """
+Tuple defines its own equality and hash, and dataclass never replaces methods
+that a class defines.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "for one in sorted(ranges, key=lambda one: (one.low is not None, one.low or 0)):"
+occurrence = 0
+classification = "equivalent"
+reason = """
+Only ranges that begin at 0 and at 1 can change places. They touch, so they
+become one range in either order.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "found += [part_at((one,), 0)] if whole is None else [*whole.items, whole.rest]"
+occurrence = 0
+classification = "equivalent"
+reason = """
+A value that is not a tuple gives the same fact for each position.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "self.depth = 0"
+occurrence = 0
+classification = "equivalent"
+reason = """
+Depths are only compared with each other, so where they start does not matter.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "self.depth += 1"
+occurrence = 0
+classification = "equivalent"
+reason = """
+Depths are only compared with each other. Each part entered still lies deeper
+than the value around it.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 0
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return UNKNOWN"
+occurrence = 1
+classification = "equivalent"
+reason = """
+The answer is only compared with SATISFIED and VIOLATED, so None counts as not
+known too.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 2
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 3
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "if self.depth >= self.proven.get(claim, self.depth + 1):"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The default stands for a claim that is not proven. Any depth below the current
+one gives the same answer.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 4
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 5
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 1
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""

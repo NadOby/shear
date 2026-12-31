@@ -222,6 +222,9 @@ TABLE = [
     ('a', 'if inspect(a)[2] == 1:\n        a\n    else:\n        9', 'nothing'),
     ('a: P, i: int', 'a ++ slice(a, 0, i)', "('pair', .., str, *.. | str<6)"),
     ('a: P, i: int', 'let x = slice(a, 0, i)\n    slice(x, 1, len(x))', '(*.. | str<2)'),
+    ('a: P', 'if a[1] == 5:\n        a' + ELSE_FAILS, "('pair', 5, str)"),
+    ('a: tuple', 'let y = a[1]\n    a', '(any, any, *any)'),
+    ('a: tuple', 'let y = a[40]\n    a', 'tuple'),
     ('a: O, i: int in 2..33', 'a[i]', 'nothing'),
     ('a: O, i: int in 2..34', 'a[i]', "'one' | 0..9"),
 ]

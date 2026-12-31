@@ -6,6 +6,7 @@ the reading of names with the module.
 
 import random
 import unittest
+from unittest import mock
 
 from shear import EntityID, State, Value, canonicalize
 from shear import facts
@@ -239,6 +240,78 @@ class FactTests(unittest.TestCase):
             self.assertEqual(facts.meet(one, deep) == (), known)
             self.assertEqual(facts.meet(deep, one) == (), known)
         self.assertEqual(facts.meet(one, other), facts.tuple_of((facts.tuple_of((one,)),)))
+
+    def test_a_mark_covers_all_that_a_type_uses(self):
+        def mark(last):
+            return facts.Types(state(A=Rest(0, Named(B)), B=Rest(0, Named(C)), C=last)).mark(Named(A))
+
+        self.assertEqual(mark(IsKind("int")), mark(IsKind("int")))
+        self.assertNotEqual(mark(IsKind("int")), mark(IsKind("str")))
+        self.assertEqual(facts.Types(state()).mark(None), "")
+
+    def test_what_is_ruled_out(self):
+        types = facts.Types(state(A=AnyOf(IsKind("int"), IsKind("bool"))))
+        named, small, text = types.fact(Named(A)), (facts.Range(0, 5),), facts.of_kind("str")
+        pair = facts.tuple_of((facts.INT, text))
+        for fact, constraint, expected in (
+            (small, IntRange(9), VIO), (small, IntRange(5), UNK), (text, IntRange(9), VIO),
+            (small, OneOf("a", 9), VIO), (small, OneOf("a", 5), UNK), (small, Length(1), VIO), (text, Length(1), UNK),
+            (pair, Length(3), VIO), (pair, Rest(1, IsKind("int")), VIO), (pair, Rest(2, IsKind("int")), SAT),
+            (facts.of_kind("tuple"), Rest(1, IsKind("int")), UNK), (small, Rest(0, IsKind("int")), VIO),
+            (small, Role("a", IsKind("int")), VIO), (facts.of_kind("map"), Role("a", IsKind("int")), UNK),
+            (named, IsKind("str"), VIO), (named, IsKind("int"), UNK), (named, Not(IsKind("str")), SAT),
+            (small, Not(IsKind("int")), VIO), (small, Not(IntRange(9)), SAT), (small, Not(IntRange(5)), UNK),
+        ):
+            with self.subTest(fact=fact, constraint=constraint):
+                self.assertIs(facts.judge(fact, constraint, types), expected)
+
+    def test_a_type_inside_itself_rules_nothing_out(self):
+        types = facts.Types(state(A=AnyOf(Named(A), IsKind("int"))))
+        text = facts.of_kind("str")
+        self.assertIs(facts.judge(text, Named(A), types), UNK)
+        self.assertIs(facts.judge(text, Not(Named(A)), types), UNK)
+
+    def test_what_fails_under_an_assumption_may_hold(self):
+        types = facts.Types(state(A=AnyOf(Named(B), IsKind("int")), B=AnyOf(Named(A), IsKind("str"))))
+        self.assertIs(facts.judge(facts.INT, AllOf(Named(A), Named(B)), types), SAT)
+        types = facts.Types(state(A=AllOf(Named(B), IsKind("str")), B=IsKind("int")))
+        self.assertIs(facts.judge(facts.INT, AnyOf(Named(A), Named(B)), types), SAT)
+
+    def test_a_tuple_is_split_by_its_first_part(self):
+        def pair(first, second):
+            return AllOf(IsKind("tuple"), Length(2, 2), Part(0, OneOf(first)), Part(1, second))
+
+        types = facts.Types(state())
+        fact = facts.tuple_of(((facts.Range(0, 1),), facts.INT))
+        self.assertIs(facts.judge(fact, AnyOf(pair(0, IsKind("int")), pair(1, IsKind("int"))), types), SAT)
+        self.assertIs(facts.judge(fact, AnyOf(pair(0, IsKind("int")), pair(1, IsKind("str"))), types), UNK)
+
+    def test_steps_are_counted(self):
+        types = facts.Types(state())
+        for steps, expected in ((0, UNK), (1, SAT)):
+            with mock.patch("shear.facts.STEPS", steps):
+                self.assertIs(facts.judge(facts.INT, IsKind("int"), types), expected)
+
+    def test_facts_of_constraints(self):
+        types = facts.Types(state(A=OneOf(1, 2)))
+        for far in (Part(40, IsKind("int")), Rest(40, IsKind("int"))):
+            self.assertEqual(types.fact(far), facts.of_kind("tuple"))
+        self.assertEqual(types.fact(Named(C)), facts.ANY)
+        self.assertEqual(facts.without(types.fact(Named(A)), facts.Range(1, 1)), facts.value(2))
+        name = types.fact(Named(A))
+        self.assertEqual(name, facts.Types(state(A=OneOf(1, 2))).fact(Named(A)))
+        self.assertNotIn("types", repr(name))
+        text = facts.value("a")
+        self.assertIs(facts.opened(text), text)
+
+    def test_sizes(self):
+        self.assertEqual(facts.tuple_of((facts.INT,), facts.value("x"))[0].size, 3)
+        shapes = facts.union(*(facts.tuple_of((facts.value(f"{at}"),)) for at in range(400)))
+        large = facts.union(*(facts.tuple_of((shapes, facts.value(at))) for at in (1, 3, 5)))
+        (small,) = facts.tuple_of((facts.INT,), large)
+        self.assertEqual((small.rest, small.size), (facts.of_kind("tuple"), 3))
+        whole = facts.as_tuple(facts.Kind("tuple"))
+        self.assertEqual((whole.size, hash(whole)), (1 + len(facts.ANY), 0))
 
     def test_the_part_that_fails(self):
         types = facts.Types(state(A=AllOf(IsKind("tuple"), Length(2, 2), Part(0, IsKind("int")))))
