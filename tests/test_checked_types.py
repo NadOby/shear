@@ -379,8 +379,9 @@ class ReviewTests(Case):
         self.assertEqual(len(error.failures), 8)
         self.assertEqual(str(error).count("needs int"), 5)
         self.assertIn("and 3 more", str(error))
-        error = self.refuse(NEED + "fn main():\n    (" + ", ".join(['need("a")'] * 5) + ")\n")
-        self.assertNotIn("more", str(error))
+        for count, more in ((5, False), (6, True)):
+            error = self.refuse(NEED + "fn main():\n    (" + ", ".join(['need("a")'] * count) + ")\n")
+            self.assertEqual("; and 1 more" in str(error), more)
 
     def test_conditions_grouped_to_the_left(self):
         test = "x == 0"

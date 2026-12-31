@@ -194,6 +194,8 @@ class FactTests(unittest.TestCase):
         small = AnyOf(IntRange(None, 10), IntRange(11, None))
         self.assertIs(facts.judge((facts.Range(0, 64),), small, types), SAT)
         self.assertIs(facts.judge((facts.Range(0, 65),), small, types), UNK)
+        far = AnyOf(IntRange(None, 110), IntRange(111, None))
+        self.assertIs(facts.judge((facts.Range(100, 164),), far, types), SAT)
         pair = facts.tuple_of((facts.BOOL, facts.INT))
         self.assertEqual(pair[0].size, 4)
         inner = [facts.union(*(facts.tuple_of((facts.value(f"{at}"),)) for at in range(count))) for count in (499, 500)]
@@ -223,6 +225,20 @@ class FactTests(unittest.TestCase):
             both = facts.tuple_of((part, part))
             self.assertIs(facts.judge(both, AnyOf(Part(0, Named(A)), Part(1, Named(A))), types), holding)
             self.assertIs(facts.judge(both, AllOf(Part(0, Named(A)), Part(1, Named(A))), types), holding)
+
+    def test_how_far_names_are_opened(self):
+        def inside(name, kind):
+            return AnyOf(IsKind(kind), AllOf(IsKind("tuple"), Length(1, 1), Part(0, Named(name))))
+
+        types = facts.Types(state(A=inside(A, "int"), B=inside(B, "str")))
+        one, other = types.fact(Named(A)), types.fact(Named(B))
+        for count, known in ((5, True), (6, False)):
+            deep = facts.value("x")
+            for _ in range(count):
+                deep = facts.tuple_of((deep,))
+            self.assertEqual(facts.meet(one, deep) == (), known)
+            self.assertEqual(facts.meet(deep, one) == (), known)
+        self.assertEqual(facts.meet(one, other), facts.tuple_of((facts.tuple_of((one,)),)))
 
     def test_the_part_that_fails(self):
         types = facts.Types(state(A=AllOf(IsKind("tuple"), Length(2, 2), Part(0, IsKind("int")))))

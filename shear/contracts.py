@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
+from itertools import count
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping
 
@@ -309,7 +310,7 @@ class _Walk:
         self.used: dict[tuple[str, EntityID], Any] = {}  # what the answer depends on
         self.links: dict[int, Place] = {}
         self.tests: dict[int, tuple[EntityID, Scope]] = {}  # names that hold a condition
-        self.symbols = 0
+        self.symbols = count()
         self.quiet = 0  # above 0 while a condition is looked at again
         self.closed = 0  # above 0 inside a closure
 
@@ -326,8 +327,7 @@ class _Walk:
         return tuple(self.failures)
 
     def symbol(self) -> int:
-        self.symbols += 1
-        return self.symbols
+        return next(self.symbols)
 
     def callee(self, entity: EntityID) -> Callee:
         found = self.interface.callee(entity)
@@ -403,9 +403,11 @@ class _Walk:
 
             of = self.node(relation.roles["tuple"])
 
-            if of.kind == "inspect" and at.payload < 2:
-                found = self.place(of.roles["value"], scope)
-                step = ("kind",) if at.payload == 0 else ()
+            if of.kind == "inspect":
+                found, step = self.place(of.roles["value"], scope), {0: ("kind",), 1: ()}.get(at.payload)
+
+                if step is None:
+                    return None
             else:
                 found, step = self.place(relation.roles["tuple"], scope), (at.payload,)
 
@@ -583,14 +585,12 @@ class _Walk:
     def slice(self, roles: Mapping[str, Any], found: Mapping[str, Fact], scope: Scope) -> Fact:
         start, stop = facts.bounds(found["start"]), facts.bounds(found["stop"])
 
-        if start is None or stop is None:
-            return ()
+        for bound in (start, stop):
+            if bound is None or bound.high is not None and bound.high < 0:
+                return ()  # the machine does not count from the end
 
-        if any(bound.high is not None and bound.high < 0 for bound in (start, stop)):
-            return ()  # the machine does not count from the end
-
-        first = start.low if start.low is not None and start.low == start.high else None
-        last = stop.low if stop.low is not None and stop.low == stop.high else None
+        first = start.low if start.low == start.high else None
+        last = stop.low if stop.low == stop.high else None
         whole = self.place(roles["tuple"], scope)
         to_end = whole is not None and self.place(roles["stop"], scope) == (whole[0], (*whole[1], "len"))
         parts: list[Fact] = []
@@ -866,10 +866,6 @@ def check_running(old: State, new: State, running: Iterable[EntityID]) -> tuple[
     """What fails if ``running`` functions of ``old`` continue and call the code of ``new``."""
 
     before, after = program_of(old), program_of(new)
-
-    if not before.signatures and not after.signatures:
-        return ()
-
     interface = _During(before, after)
     return tuple(
         replace(failure, running=True) for entity in sorted(set(running))

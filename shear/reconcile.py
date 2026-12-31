@@ -285,10 +285,7 @@ def _with_types(
             EntityMapping(state.id, entity, kept.get(entity, ()))
             for entity in sorted(state.values)
         ),
-        relation_rewrites=tuple(
-            rewrite for rewrite in result.relation_rewrites
-            if rewrite.relation not in changes
-        ),
+        relation_rewrites=result.relation_rewrites,
     )
 
 
