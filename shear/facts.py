@@ -845,11 +845,8 @@ def _points(one: Any) -> tuple | None:
     return tuple(Range(at, at) for at in range(one.low, one.high + 1))
 
 
-def judge(fact: Fact, constraint: Constraint | None, types: Types) -> ConstraintResult:
+def judge(fact: Fact, constraint: Constraint, types: Types) -> ConstraintResult:
     """Satisfied if every value of ``fact`` satisfies ``constraint``, Violated if none does."""
-
-    if constraint is None or not fact:
-        return SATISFIED
 
     prover = _Prover(types)
 

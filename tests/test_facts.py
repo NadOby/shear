@@ -180,6 +180,66 @@ class FactTests(unittest.TestCase):
         self.assertTrue(holds(wide, canonicalize((1,) * 100), types))
         self.assertFalse(holds(wide, canonicalize((1,) * 101), types))
 
+    def test_exact_limits(self):
+        def shapes(count):
+            return facts.union(*(facts.tuple_of((facts.value(f"t{at}"),)) for at in range(count)))
+        self.assertEqual(len(shapes(512)), 512)
+        self.assertEqual(shapes(513), facts.of_kind("tuple"))
+        self.assertEqual(len(facts.union(*(facts.value(3 * at) for at in range(8)))), 8)
+        self.assertEqual(facts.union(*(facts.value(3 * at) for at in range(9))), (facts.Range(0, 24),))
+        self.assertEqual(len(facts.tuple_of([facts.INT] * 32)[0].items), 32)
+        (wide,) = facts.tuple_of([facts.INT] * 32 + [facts.BOOL])
+        self.assertEqual((len(wide.items), wide.rest, wide.top), (32, facts.BOOL, 33))
+        types = facts.Types(state())
+        small = AnyOf(IntRange(None, 10), IntRange(11, None))
+        self.assertIs(facts.judge((facts.Range(0, 64),), small, types), SAT)
+        self.assertIs(facts.judge((facts.Range(0, 65),), small, types), UNK)
+        pair = facts.tuple_of((facts.BOOL, facts.INT))
+        self.assertEqual(pair[0].size, 4)
+        inner = [facts.union(*(facts.tuple_of((facts.value(f"{at}"),)) for at in range(count))) for count in (499, 500)]
+        self.assertEqual([one[0].size for one in map(lambda one: facts.tuple_of((one, one)), inner)], [1997, 3])
+
+    def test_small_operations(self):
+        types = facts.Types(state(A=TREE))
+        self.assertIs(facts.judge((facts.Range(0, 2),), OneOf(0, 1, 2), types), SAT)
+        self.assertIs(facts.judge((facts.Range(0, 3),), OneOf(0, 1, 2), types), UNK)
+        short, long = facts.tuple_of((), facts.INT, 1), facts.tuple_of((facts.INT, facts.INT))
+        self.assertEqual(facts.meet(short, long), ())
+        self.assertEqual(facts.meet(long, short), ())
+        self.assertEqual(facts.meet(facts.tuple_of((facts.value("a"),)), facts.tuple_of((facts.value("b"),))), ())
+        self.assertEqual(facts.every_part(facts.tuple_of((facts.BOOL, facts.INT), facts.value("x"))),
+                         facts.union(facts.BOOL, facts.INT, facts.value("x")))
+        self.assertEqual(facts.every_part(facts.of_kind("str")), facts.of_kind("str"))
+        closed = types.fact(Named(A))
+        more = facts.union(closed, facts.INT)
+        self.assertEqual((facts.meet(closed, more), facts.meet(more, closed)), (closed, closed))
+
+    def test_an_answer_that_is_used_twice(self):
+        defined = {"A": AnyOf(shape("leaf", IsKind("int")), shape("node", Named(A), Named(A))),
+                   "B": shape("leaf", AnyOf(IsKind("int"), IsKind("str"))), "C": shape("leaf", IntRange(0))}
+        types = facts.Types(state(**defined))
+        for name, holding in ((B, UNK), (C, SAT)):
+            part = types.fact(Named(name))
+            both = facts.tuple_of((part, part))
+            self.assertIs(facts.judge(both, AnyOf(Part(0, Named(A)), Part(1, Named(A))), types), holding)
+            self.assertIs(facts.judge(both, AllOf(Part(0, Named(A)), Part(1, Named(A))), types), holding)
+
+    def test_the_part_that_fails(self):
+        types = facts.Types(state(A=AllOf(IsKind("tuple"), Length(2, 2), Part(0, IsKind("int")))))
+        three = facts.tuple_of((facts.INT,) * 3)
+        self.assertEqual(facts.failing(three, Named(A), types), Length(2, 2))
+        self.assertEqual(facts.failing(facts.tuple_of((facts.ANY, facts.INT)), Named(A), types), Part(0, IsKind("int")))
+        self.assertEqual(facts.failing(facts.INT, IsKind("str"), types), IsKind("str"))
+
+    def test_facts_are_kept_and_never_change(self):
+        types = facts.Types(state(A=TREE))
+        self.assertIs(types.opened(A), types.opened(A))
+        (pair,) = facts.tuple_of((facts.INT, facts.INT))
+        with self.assertRaises(AttributeError):
+            pair.top = 3
+        self.assertEqual(facts.with_length(pair, facts.Range(5, None)), ())
+        self.assertIs(facts.judge((), IsKind("int"), types), SAT)
+
     def test_a_judgement_ends(self):
         parts = [AnyOf(IsKind("int"), IsKind("str"))] * 30
         types = facts.Types(state())

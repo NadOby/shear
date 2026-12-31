@@ -337,7 +337,7 @@ class _Walk:
     # -- claims
 
     def judge(self, clause: str, contract: EntityID, node: EntityID, parameter: str | None,
-              constraint: Constraint | None, fact: Fact, types: Types, must_fix: str) -> None:
+              constraint: Constraint, fact: Fact, types: Types, must_fix: str) -> None:
         result = facts.judge(fact, constraint, types)
 
         if result is SATISFIED or self.closed and result is not VIOLATED:
