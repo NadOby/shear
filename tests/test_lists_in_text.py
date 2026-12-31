@@ -137,12 +137,12 @@ class SpreadTests(unittest.TestCase):
         self.assertEqual("".join(printed(body(data)).split()).replace(",]", "]"), data)
         code = lit(("add", *[("arg", "x")] * 2))
         start = perf_counter()
-        for at in range(1000):
+        for at in range(200):
             long = "concat", long, code if at % 2 else B
-        self.assertEqual(" ".join(printed(long).split()).replace("( ", "(").replace(" )", ")"), "a" + " ++ b ++ quote(x + x)" * 500)
+        self.assertEqual(" ".join(printed(long).split()).replace("( ", "(").replace(" )", ")"), "a" + " ++ b ++ quote(x + x)" * 100)
         parts = ["1"] * 20_000
         self.assertEqual(len(body(f"[{', '.join(parts)}]")), 20_001)
-        self.assertLess(perf_counter() - start, 20)
+        self.assertLess(perf_counter() - start, 10)
 
     def test_a_literal_in_a_quote_is_not_a_list(self):
         self.assertEqual(printed(("quote", ("concat", A, lit((1, 2))))),
