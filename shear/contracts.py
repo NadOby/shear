@@ -879,9 +879,8 @@ class _Walk:
             parts, others = ([(linear.atom(atom), factor) for atom, factor in form.terms]
                              + [(None, form.constant)] * bool(form.constant)
                              for form in map(self.flat, (left, right)))
-            plain = len(parts) == len(others) == 1 and parts[0][1] == others[0][1] == 1
 
-            if not plain and len(parts) * len(others) <= PRODUCTS:
+            if len(parts) * len(others) <= PRODUCTS:
                 found = linear.NOTHING
 
                 for (one, factor), (other, times) in product(parts, others):

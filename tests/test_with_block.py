@@ -438,6 +438,15 @@ class KnowledgeTests(Case):
         for test, expected in (("x < 0", "satisfied"), ("0 < x + 65", "satisfied"), ("0 < x + 64", "unknown"), ("x < 0 - 1", "unknown")):
             self.assertEqual(self.verdict(test, "a * b", types=types), expected, test)
 
+    def test_a_product_has_at_most_16_parts(self):
+        names = [f"n{at}" for at in range(17)]
+        types = ", ".join(f"{name}: int" for name in ("k", *names))
+        for left, right in ((["k"], names[:16]), (["k"], names), (names[:4], names[4:8]), (names[:4], names[4:9])):
+            parts = [f"{one} * {other}" for one in left for other in right]
+            args = f"({' + '.join(left)}) * ({' + '.join(right)}); {' + '.join(parts)}"
+            expected = "satisfied" if len(parts) <= 16 else "unknown"
+            self.assertEqual(self.verdict("x == y", args, types=types), expected, len(parts))
+
     def test_long_products_take_little_time(self):
         """Squares of squares: the factors double their length and the parts multiply."""
         for first in ("a + a", "a + b", "a + 7", "a + b + c + 1"):
