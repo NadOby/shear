@@ -18,12 +18,13 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
+from hashlib import sha256
 from itertools import count
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping
 
 from . import conditions, facts, linear
-from .canonical import canonicalize, canonical_serialize
+from .canonical import CanonicalNode, canonicalize, canonical_serialize
 from .cells import cell_declaration
 from .conditions import CHECK, NO_CLAUSES, RESULT, Clauses, Code, code_of
 from .constraints import Constraint, ConstraintResult, IntRange, Named, kind_of
@@ -184,6 +185,7 @@ class Program:
         self._callees: dict[EntityID, Callee] = {}
         self.newest = self  # the version that new calls enter
         self._unproven: dict[EntityID, frozenset[EntityID] | None] = {}
+        self._fitting: dict[tuple, None] = {}  # arguments that fit, the oldest first
 
         for entity, value in state.values.items():
             relation = relation_of(value)
@@ -262,6 +264,31 @@ class Program:
         checks = self._unproven[function]
         return checks is None or node in checks
 
+    def fitting(self, entity: EntityID, name: str, arg: CanonicalNode,
+                check: Callable[[], ConstraintResult]) -> ConstraintResult:
+        """The result of a check, which is done once for the same content.
+
+        The names in a type have one meaning in a state, so nothing gets out of date.
+        """
+
+        try:
+            key = entity, name, sha256(repr(arg).encode("utf-8", "surrogatepass")).digest()
+        except (ValueError, RecursionError):  # Python does not print very large integers
+            return check()
+
+        if key in self._fitting:
+            return SATISFIED
+
+        result = check()
+
+        if result is SATISFIED:
+            if len(self._fitting) >= REMEMBERED:
+                del self._fitting[next(iter(self._fitting))]
+
+            self._fitting[key] = None
+
+        return result
+
     def cell(self, entity: EntityID) -> tuple[Fact, Any]:
         """What reading a cell gives, and its key."""
 
@@ -329,6 +356,7 @@ def program_of(state: State) -> Program:
 Place = tuple[int, tuple]
 Scope = Mapping[str, int]
 Store = Mapping[int, Any]
+REMEMBERED = 1024  # arguments that are known to fit, for one program
 LEARNING = 12  # nested conditions that are looked into
 RELATIONS = -1  # the key in a store for what is known between integers
 RELATED = 64  # relations kept in one store
@@ -1744,8 +1772,12 @@ def refused_argument(
     args: Iterable[Any],
     where: Where,
     evaluate: Callable[[Constraint, Any], ConstraintResult],
+    lasting: bool,
 ) -> Failure | None:
-    """What a call does not establish: the type of an argument, or the condition on them."""
+    """What a call does not establish: the type of an argument, or the condition on them.
+
+    ``lasting`` says that ``evaluate`` always gives the same answer about the same content.
+    """
 
     program = program_of(state)
     callee = program.callee(entity)
@@ -1762,7 +1794,11 @@ def refused_argument(
 
         try:
             arg = canonicalize(arg)
-            result = evaluate(constraint, arg)
+
+            if lasting and isinstance(arg, CanonicalNode):
+                result = program.fitting(entity, name, arg, lambda: evaluate(constraint, arg))
+            else:
+                result = evaluate(constraint, arg)
 
             if result is SATISFIED:
                 continue

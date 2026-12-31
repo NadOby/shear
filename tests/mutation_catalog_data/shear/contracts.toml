@@ -1,4 +1,4 @@
-source_blob = "694b3d2882635033aac12663cdc48f6fb78ba376"
+source_blob = "29834ddf0711947a5fe708418ea5b8495dcf84ef"
 
 [[survivor]]
 kind = "constant"
@@ -265,4 +265,14 @@ classification = "equivalent"
 reason = """
 A name that is not in scope has no value. The code after it is not followed, so nobody
 asks for its place.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "REMEMBERED = 1024  # arguments that are known to fit, for one program"
+occurrence = 0
+classification = "unspecified"
+reason = """
+The exact limit is not specified. That there is one, and that the oldest argument is
+forgotten, is specified.
 """
