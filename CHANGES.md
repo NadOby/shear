@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-312. Give the machine written in SHEAR [its types and conditions](docs/experimental/GH-312.md): it only runs lists of known instructions, and every parameter gets a value. A wrong chunk is refused before it runs.
 - GH-310. Prove [guarantees that say something else in each case](docs/checked_types.md), and give the constraint evaluator written in SHEAR [its types and conditions](docs/experimental/GH-310.md): every verdict is one of the three and no function leaves more budget than it got. A call with `on_unknown: check` is now also refused if an earlier call guarantees the opposite of what it needs.
 - GH-306. Write lists as [`[a, ...b, c]`](docs/syntax.md) in program text, instructions as `EVAL(x)` and `POP`, and several `requires` and `guarantees` lines in a `with` block. The graph of every program stays the same and the old spelling can be read. The functions of the example compiler are [proven to return lists of instructions](docs/experimental/GH-306.md).
 - GH-296. Test the operations on semantic values and both evaluators written in SHEAR [directly](docs/contributor_reference.md#testing), and close 93 of the 96 mutation gaps found in GH-292. The other three cannot be observed.
