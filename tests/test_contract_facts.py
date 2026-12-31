@@ -7,11 +7,13 @@ from unittest import mock
 
 from shear import ContractRejected, EntityID, Runtime, facts
 from shear.constraints import IntRange, IsKind
-from shear.contracts import (Failure, Program, _definition_of, _During, _fact_text, _type_text, _Walk, check_running,
-                             check_state)
+from shear.contracts import (Failure, Program, _definition_of, _During, _fact_text, _type_text, _Walk, _check,
+                             check_running, check_state)
 from shear.lang import Function, define, load, run
 from shear.reconcile import reconcile
+from shear.relations import Relation, relation_of
 from shear.syntax import parse, render_program
+from shear.transforms import transform_with_mapping
 
 TYPES = """\
 type P =
@@ -218,6 +220,8 @@ TABLE = [
     ('a: tuple', 'if a[1] == 1:\n        a' + ELSE_FAILS, '(any, 1, *any)'),
     ('a', 'if inspect(a)[1] == 1:\n        a' + ELSE_FAILS, '1'),
     ('a', 'if inspect(a)[2] == 1:\n        a\n    else:\n        9', 'nothing'),
+    ('a: P, i: int', 'a ++ slice(a, 0, i)', "('pair', .., str, *.. | str<6)"),
+    ('a: P, i: int', 'let x = slice(a, 0, i)\n    slice(x, 1, len(x))', '(*.. | str<2)'),
     ('a: O, i: int in 2..33', 'a[i]', 'nothing'),
     ('a: O, i: int in 2..34', 'a[i]', "'one' | 0..9"),
 ]
@@ -230,7 +234,8 @@ class TableTests(unittest.TestCase):
                 self.assertEqual(show(fact_of(params, body)), expected)
 
     def test_code_that_only_the_host_can_make(self):
-        for body in (("arg", "other"), ("let", "n", ("lit", 1), ("arg", "n"))):
+        for body in (("arg", "other"), ("let", "n", ("lit", 1), ("arg", "n")),
+                     ("let", "y", ("arg", "other"), ("lit", 1))):
             state = define(load(parse(TYPES)), {EntityID("f"): Function(("n",), body)}).destination
             self.assertEqual(result_of(Program(state)), ())
 
@@ -286,6 +291,22 @@ class WalkTests(unittest.TestCase):
         program = Program(parse(TYPES))
         self.assertEqual((program.signatures, program.malformed), ({}, []))
         self.assertEqual(program.cell(EntityID("nothing")), ((), None))
+
+    def test_types_of_something_that_is_no_function(self):
+        state = load(parse(TYPES))
+        entity = EntityID("typed.signature")
+        held = relation_of(state.values[entity])
+        broken = Relation(held.kind, {"function": EntityID("c")}, held.payload)
+        state = transform_with_mapping(state, {entity: broken}, {one: one for one in state.values}).destination
+        self.assertEqual([one.note for one in check_state(state)], ["has types and is not a function"])
+
+    def test_answers_are_kept(self):
+        program = Program(load(parse("cell c: int = 1\nfn need(n: str):\n    n\nfn f():\n    need(c)\n")))
+        first = _check(program, program, EntityID("f"))
+        self.assertEqual(len(first), 1)
+        self.assertIs(_check(program, program, EntityID("f")), first)
+        with self.assertRaises(AttributeError):
+            program.callee(EntityID("f")).typed = True
 
     def test_answers_follow_what_they_used(self):
         caller = "fn f():\n    need(1)\n"
