@@ -2,13 +2,18 @@
 (docs/experimental/GH-302-plan.md)."""
 
 import random
+import time
 import unittest
 
 from shear import ActivationRejected, ContractRejected, EntityID, Runtime
-from shear.constraints import IntRange, IsKind
-from shear.lang import Function, LanguageError, define, load, run
-from shear.reconcile import reconcile
+from shear import facts
+from shear.constraints import AllOf, IntRange, IsKind, Length, Named, Rest
+from shear.contracts import check_state
+from shear.lang import Function, LanguageError, define, links, load, run
+from shear.reconcile import ReconcileError, reconcile
+from shear.relations import Relation, relation_of
 from shear.syntax import parse, render_program
+from shear.transforms import transform_with_mapping
 
 TREE = """\
 type Tree =
@@ -27,6 +32,10 @@ def E(name):
 
 def program(text):
     return load(parse(text))
+
+
+def changed(state, contents):
+    return transform_with_mapping(state, contents, {entity: entity for entity in state.values}).destination
 
 
 class Case(unittest.TestCase):
@@ -299,6 +308,124 @@ class TextTests(Case):
 
 
 # -- generated programs ----------------------------------------------------------
+
+
+class ReviewTests(Case):
+    """What the independent review found."""
+
+    def within(self, seconds, action):
+        began = time.perf_counter()
+        action()
+        self.assertLess(time.perf_counter() - began, seconds)
+
+    def test_calls_count_and_not_the_link_table(self):
+        state = load(parse(NEED + "fn main(x):\n    need(x)\n"))
+        hidden = define(state, {E("main.links"): links(E("main"))}).destination
+        with self.assertRaises(ContractRejected):
+            Runtime(hidden)
+
+    def test_a_deep_path_into_an_unknown_value(self):
+        self.within(2, lambda: self.accept("fn f(x) -> int:\n    if x" + "[0]" * 12 + " == 1:\n        1\n    else:\n        2\n"))
+        lines = "".join(f"    let x{at} = x{at - 1}[0]\n" for at in range(1, 13))
+        self.within(4, lambda: self.accept(f"fn f(x0: tuple) -> int:\n{lines}    1\n"))
+
+    def test_slice_bounds_below_zero(self):
+        for bounds in ("(1, 2), -3, 1", "(1, 2), 0, -1", "(1, 2), -3, -1"):
+            text = f"fn f() -> int:\n    let r = catch(slice({bounds}))\n    len(r)\n"
+            self.assertEqual(run(self.accept(text), E("f")), 2)
+            self.accept(f"fn f() -> int:\n    slice({bounds})\n")
+
+    def test_a_value_too_deep_to_check(self):
+        text = ("type L =\n    Nil()\n    Cons(h: int, t: L)\nfn f(l: L) -> int:\n    1\n"
+                "fn main(l):\n    catch(apply(ref(f), (l,)))\n")
+        deep = ("nil",)
+        for at in range(300):
+            deep = ("cons", at, deep)
+        runtime = self.accept(text)
+        self.assertEqual(run(runtime, E("main"), ("cons", 1, ("nil",))), ("ok", 1))
+        self.assertFails(runtime, "f", deep, result="unknown", got=("tuple",), parameter="l")
+        self.assertEqual(run(runtime, E("main"), deep)[0], "failed")
+
+    def test_types_that_never_meet_the_same_name(self):
+        b, c = (AllOf(IsKind("tuple"), Length(1), Rest(0, Rest(0, Named(E(name))))) for name in "BC")
+        state = parse("type B = int\ntype C = int\ntype X = int\nfn g() -> X:\n    raise(\"a\", 1)\nfn main():\n    g()\n")
+        both = AllOf(Named(E("B")), Rest(0, Named(E("C"))))
+        state = changed(state, {E("B"): b, E("C"): c, E("X"): both})
+        Runtime(load(state))
+        types = facts.Types(state)
+        self.assertTrue(facts.meet(types.fact(Named(E("B"))), types.fact(Rest(0, Named(E("C"))))))
+
+    def test_very_large_integers(self):
+        large = "9" * 3000
+        error = self.refuse(f"fn f() -> str:\n    {large} * {large}\n", clause="guarantees", got=("int",))
+        self.assertIn("returns 2**19931", str(error))
+        error = self.refuse(f"fn f() -> str:\n    0 - {large} * {large}\n")
+        self.assertIn("returns -2**19931", str(error))
+        runtime = self.accept(f"fn f(s: str) -> str:\n    s\nfn main():\n    catch(apply(ref(f), ({large} * {large},)))\n")
+        self.assertEqual(run(runtime, E("main"))[0], "failed")
+
+    def test_a_type_of_many_shapes(self):
+        def many(count, wrong=""):
+            shapes = "".join(f"    S{at}(v: T, w?: int)\n" for at in range(count))
+            cases = "".join(f"        S{at}:\n            e.v\n" for at in range(count))
+            return f"type T =\n    Leaf(v: int)\n{shapes}fn f(e: T) -> T:\n    match e:\n        Leaf:\n            {wrong or 'e'}\n{cases}"
+
+        self.within(5, lambda: self.accept(many(120)))
+        self.within(5, lambda: self.refuse(many(120, "none"), clause="guarantees"))
+
+    def test_only_the_first_failures_are_printed(self):
+        calls = ", ".join(['need("a")'] * 8)
+        error = self.refuse(NEED + f"fn main():\n    ({calls})\n")
+        self.assertEqual(len(error.failures), 8)
+        self.assertEqual(str(error).count("needs int"), 5)
+        self.assertIn("and 3 more", str(error))
+        error = self.refuse(NEED + "fn main():\n    (" + ", ".join(['need("a")'] * 5) + ")\n")
+        self.assertNotIn("more", str(error))
+
+    def test_conditions_grouped_to_the_left(self):
+        test = "x == 0"
+        for at in range(1, 12):
+            test = f"({test} or x == {at})"
+        text = f"fn f(x) -> int:\n    if {test}:\n        x\n    else:\n        0\n"
+        self.within(2, lambda: self.accept(text))
+        self.refuse(text.replace("        0\n", "        x\n"), result="unknown")
+
+    def test_function_lines_that_name_no_function(self):
+        state = parse(NEED)
+        entity = next(one for one in state.values if one.value == "need.signature")
+        held = relation_of(state.values[entity])
+        broken = Relation(held.kind, {"function": (E("need"),)}, held.payload)
+        failures = check_state(changed(state, {entity: broken}))
+        self.assertEqual([(one.clause, one.where) for one in failures], [("signature", (entity, entity))])
+
+    def test_a_type_cannot_become_a_function(self):
+        state = program("type a = int\nfn main():\n    1\n")
+        with self.assertRaisesRegex(ReconcileError, "a is a type"):
+            reconcile(state, "fn a():\n    1\nfn main():\n    1\n")
+        state = program("fn a():\n    1\nfn main():\n    1\n")
+        text = render_program(parse("type a = int\nfn main():\n    1\n"))
+        self.assertEqual(render_program(reconcile(state, text).destination), text)
+
+    def test_a_condition_kept_in_a_name(self):
+        self.accept('fn f(x) -> int:\n    let ok = inspect(x)[0] == "int"\n    if ok:\n        x\n    else:\n        0\n')
+        self.accept("fn f(n: int) -> int in 0..:\n    let low = n < 0\n    if not low:\n        n\n    else:\n        0\n")
+        self.refuse('fn f(x) -> int:\n    let ok = inspect(x)[0] == "int"\n    if ok:\n        0\n    else:\n        x\n')
+        # A cell may have changed since it was tested.
+        self.refuse(NEED + "cell c: int | str = 1\nfn f() -> int:\n    let ok = c == 1\n    if ok:\n        c\n    else:\n        0\n")
+
+    def test_a_name_with_a_new_meaning(self):
+        runtime = self.accept("type T = int\nfn need(n: T) -> T:\n    n\nfn main(n: T) -> T:\n    let r = need(n)\n    r\n")
+        text = render_program(runtime.active.state)
+        self.assertIn("type T = int\n", text)
+        update = reconcile(runtime.active.state, text.replace("type T = int\n", "type T = str\n"))
+        frame = runtime.enter(E("main"))
+        with self.assertRaises(ContractRejected) as caught:
+            runtime.activate(update)
+        self.assertIn("n of need needs the new T and gets the old T", str(caught.exception))
+        self.assertIn("main promises the old T and returns the new T", str(caught.exception))
+        frame.release()
+        runtime.activate(update)
+        self.assertEqual(run(runtime, E("main"), "a"), "a")
 
 
 class GeneratedTests(unittest.TestCase):

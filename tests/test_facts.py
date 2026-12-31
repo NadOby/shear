@@ -167,8 +167,8 @@ class FactTests(unittest.TestCase):
 
     def test_large_facts_stay_small(self):
         types = facts.Types(state())
-        many = facts.union(*(facts.tuple_of((facts.value(f"t{at}"),)) for at in range(200)))
-        self.assertLess(len(many), 70)
+        many = facts.union(*(facts.tuple_of((facts.value(f"t{at}"),)) for at in range(2 * facts.ALTERNATIVES)))
+        self.assertLess(len(many), facts.ALTERNATIVES)
         self.assertTrue(holds(many, canonicalize(("t150",)), types))
         numbers = facts.union(*(facts.value(3 * at) for at in range(50)))
         self.assertEqual(numbers, (facts.Range(0, 147),))

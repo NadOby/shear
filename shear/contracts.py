@@ -71,10 +71,18 @@ class Failure:
         function, node = self.where
         name = self.contract.value
 
+        wanted, given = _type_text(self.constraint), self.note
+
+        if self.running and wanted == given:  # an update gave the name another meaning
+            wanted, given = (
+                (f"the new {wanted}", f"the old {given}") if self.clause == "requires"
+                else (f"the old {wanted}", f"the new {given}")
+            )
+
         if self.clause == "requires":
-            text = f"{self.parameter} of {name} needs {_type_text(self.constraint)} and gets {self.note}"
+            text = f"{self.parameter} of {name} needs {wanted} and gets {given}"
         elif self.clause == "guarantees":
-            text = f"{name} promises {_type_text(self.constraint)} and returns {self.note}"
+            text = f"{name} promises {wanted} and returns {given}"
         elif self.clause == "removed":
             text = f"{name} is gone"
         else:
@@ -91,8 +99,21 @@ def _type_text(constraint: Constraint | None) -> str:
         def __contains__(self, name: object) -> bool:
             return True
 
-    text = type_text(constraint, Every(), str)
-    return repr(constraint) if text is None else text
+    try:
+        text = type_text(constraint, Every(), str)
+        return repr(constraint) if text is None else text
+    except ValueError:  # Python does not print very large integers
+        return "its type"
+
+
+def _int_text(number: int | None) -> str:
+    if number is None:
+        return ""
+
+    if number.bit_length() <= 100:
+        return str(number)
+
+    return f"{'-' if number < 0 else ''}2**{number.bit_length() - 1}"
 
 
 def _fact_text(fact: Fact) -> str:
@@ -104,7 +125,7 @@ def _fact_text(fact: Fact) -> str:
             if one == Range():
                 return "int"
 
-            low, high = ("" if bound is None else str(bound) for bound in (one.low, one.high))
+            low, high = map(_int_text, (one.low, one.high))
             return low if low and low == high else f"int in {low}..{high}"
 
         if isinstance(one, Exact) and one.kind in ("none", "bool"):
@@ -159,6 +180,10 @@ class Program:
 
                 if isinstance(target, EntityID):
                     self._read(entity, target, relation.payload)
+                else:
+                    self.malformed.append(Failure(
+                        "signature", entity, (entity, entity), VIOLATED, "function",
+                        note="does not name one function"))
 
     def _read(self, entity: EntityID, target: EntityID, payload: Any) -> None:
         held = self.state.values[target]
@@ -215,12 +240,18 @@ class Program:
     def concerned(self, entity: EntityID, *others: "Program") -> bool:
         """Whether a function has types or can call one that has."""
 
-        definition = _definition_of(self.state.values[entity])
-
-        if definition is None:
+        if _definition_of(self.state.values[entity]) is None:
             return False
 
-        targets = {entity, *(one for one in definition.links.values() if isinstance(one, EntityID))}
+        # The machine follows the call nodes. The link table need not agree with them.
+        targets = {entity}
+
+        for node in self.state.owned_children(entity):
+            relation = relation_of(self.state.values[node])
+
+            if relation is not None and relation.kind == "call":
+                targets.add(relation.roles.get("target"))
+
         return any(not targets.isdisjoint(program.signatures) for program in (self, *others))
 
 
@@ -277,6 +308,7 @@ class _Walk:
         self.failures: list[Failure] = []
         self.used: dict[tuple[str, EntityID], Any] = {}  # what the answer depends on
         self.links: dict[int, Place] = {}
+        self.tests: dict[int, tuple[EntityID, Scope]] = {}  # names that hold a condition
         self.symbols = 0
         self.quiet = 0  # above 0 while a condition is looked at again
         self.closed = 0  # above 0 inside a closure
@@ -426,6 +458,8 @@ class _Walk:
                 if place is not None:
                     store = self.teach(store, place, lambda old: old)
                     self.links[symbol] = place
+                elif self.node(roles["value"]).kind in ("if", "eq", "lt"):
+                    self.tests[symbol] = roles["value"], scope
 
                 scope, node = {**scope, name: symbol}, roles["body"]
             elif kind == "seq":
@@ -552,6 +586,9 @@ class _Walk:
         if start is None or stop is None:
             return ()
 
+        if any(bound.high is not None and bound.high < 0 for bound in (start, stop)):
+            return ()  # the machine does not count from the end
+
         first = start.low if start.low is not None and start.low == start.high else None
         last = stop.low if stop.low is not None and stop.low == stop.high else None
         whole = self.place(roles["tuple"], scope)
@@ -604,12 +641,27 @@ class _Walk:
         finally:
             self.quiet -= 1
 
-    def learn(self, node: EntityID, truth: bool, scope: Scope, store: Store | None, depth: int = 0) -> Store | None:
-        """The store where a condition has been ``truth``, or None if it cannot be."""
+    def learn(self, node: EntityID, truth: bool, scope: Scope, store: Store | None, depth: int = 0,
+              known: dict | None = None) -> Store | None:
+        """The store where a condition has been ``truth``, or None if it cannot be.
+
+        ``known`` keeps the answers of one question. Both ways through a condition ask
+        about the same parts, which would double the work at each level.
+        """
 
         if store is None or depth > LEARNING:
             return store
 
+        known = {} if known is None else known
+        question = node, truth, id(store)
+
+        if question not in known:
+            known[question] = store, self.learned(node, truth, scope, store, depth, known)
+
+        return known[question][1]
+
+    def learned(self, node: EntityID, truth: bool, scope: Scope, store: Store, depth: int,
+                known: dict) -> Store | None:
         relation = self.node(node)
         kind, roles = relation.kind, relation.roles
 
@@ -617,8 +669,8 @@ class _Walk:
             ways = []
 
             for role, first in (("then", True), ("else", False)):
-                way = self.learn(roles["cond"], first, scope, store, depth + 1)
-                ways.append(self.learn(roles[role], truth, scope, way, depth + 1))
+                way = self.learn(roles["cond"], first, scope, store, depth + 1, known)
+                ways.append(self.learn(roles[role], truth, scope, way, depth + 1, known))
 
             ways = [way for way in ways if way is not None]
 
@@ -631,7 +683,14 @@ class _Walk:
             if not facts.meet(self.again(node, scope, store), facts.value(truth)):
                 return None
 
-            return self.teach(store, self.place(node, scope), lambda old: facts.meet(old, facts.value(truth)))
+            place = self.place(node, scope)
+            store = self.teach(store, place, lambda old: facts.meet(old, facts.value(truth)))
+
+            if place is not None and not place[1] and place[0] in self.tests:
+                node, scope = self.tests[place[0]]
+                return self.learn(node, truth, scope, store, depth + 1, known)
+
+            return store
 
         sides = [self.again(roles[role], scope, store) for role in ("left", "right")]
 
@@ -757,6 +816,15 @@ _KEPT, _KEPT_EACH = 2000, 4
 def _check(program: Program, interface: Any, entity: EntityID) -> tuple[Failure, ...]:
     """What fails in one function of ``program``, whose calls meet ``interface``."""
 
+    try:
+        return _answer(program, interface, entity)
+    except RecursionError:
+        body = _definition_of(program.state.values[entity]).body
+        return (Failure("signature", entity, (entity, body), ConstraintResult.UNKNOWN, "function",
+                        note="is nested too deeply to check"),)
+
+
+def _answer(program: Program, interface: Any, entity: EntityID) -> tuple[Failure, ...]:
     state = program.state
     owned = state.owned_children(entity)
     code = (state.values[entity].version_id, tuple(state.values[node].version_id for node in owned),
@@ -770,14 +838,7 @@ def _check(program: Program, interface: Any, entity: EntityID) -> tuple[Failure,
             return failures
 
     walk = _Walk(program, interface, entity)
-
-    try:
-        failures = walk.run()
-    except RecursionError:
-        body = _definition_of(state.values[entity]).body
-        return (Failure("signature", entity, (entity, body), ConstraintResult.UNKNOWN, "function",
-                        note="is nested too deeply to check"),)
-
+    failures = walk.run()
     answers.append((walk.used, failures))
     del answers[:-_KEPT_EACH]
 
@@ -832,14 +893,24 @@ def refused_argument(
         return None
 
     for name, constraint, arg in zip(callee.params, callee.needs, args):
-        if constraint is not None:
+        if constraint is None:
+            continue
+
+        failed, note = constraint, "a value that is nested too deeply to check"
+
+        try:
             arg = canonicalize(arg)
             result = evaluate(constraint, arg)
 
-            if result is not SATISFIED:
-                fact = facts.value(arg)
-                return Failure(
-                    "requires", entity, where, result, "caller", name, constraint,
-                    facts.failing(fact, constraint, callee.types), (kind_of(arg),), note=_fact_text(fact))
+            if result is SATISFIED:
+                continue
+
+            fact = facts.value(arg)
+            failed, note = facts.failing(fact, constraint, callee.types), _fact_text(fact)
+        except RecursionError:
+            result = ConstraintResult.UNKNOWN
+
+        return Failure(
+            "requires", entity, where, result, "caller", name, constraint, failed, (kind_of(arg),), note=note)
 
     return None

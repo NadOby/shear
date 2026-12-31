@@ -38,7 +38,9 @@ ALL_KINDS = tuple(sorted(KINDS | {"function"}))
 SIZED = frozenset({"str", "bytes", "tuple", "list", "map"})  # what Length measures
 INDEXABLE = SIZED | {"cell", "constraint", "relation"}  # what len, item and slice take
 
-ALTERNATIVES = 64  # kept in one fact before it is widened
+ALTERNATIVES = 512  # kept in one fact before it is widened
+POINTS = 64  # integers of a range that are looked at one by one
+OPENED = 6  # how far meet opens names; names on both sides count as three
 RANGES = 8  # separate ranges of integers kept in one fact
 PARTS = 32  # parts of a tuple described one by one
 SIZE = 2000  # alternatives inside one tuple, at any depth
@@ -298,15 +300,22 @@ def _meet_tuples(a: Tuple, b: Tuple, deeper: int) -> Fact:
     if top is not None and top < count:
         return ()
 
-    return tuple_of(
-        [meet(a.part(at), b.part(at), deeper) for at in range(count)], meet(a.rest, b.rest, deeper), top)
+    items = []
+
+    for at in range(count):
+        items.append(meet(a.part(at), b.part(at), deeper))
+
+        if not items[-1]:
+            return ()
+
+    return tuple_of(items, meet(a.rest, b.rest, deeper), top)
 
 
-def meet(a: Fact, b: Fact, deeper: int = 2) -> Fact:
+def meet(a: Fact, b: Fact, deeper: int = OPENED) -> Fact:
     """Every value that both facts allow, and perhaps more.
 
-    Two types that contain themselves could be opened forever. ``deeper`` says how many
-    times names on both sides are opened; below that ``a`` stands for what they share.
+    Types that contain themselves could be opened forever. ``deeper`` limits how often
+    names are opened; below that ``a`` stands for what both share.
     """
 
     if a == b or b == ANY:
@@ -323,11 +332,10 @@ def meet(a: Fact, b: Fact, deeper: int = 2) -> Fact:
         if not (set(b) - set(a)):
             return b
 
-        if all(any(isinstance(one, Name) for one in fact) for fact in (a, b)):
-            if not deeper:
-                return a
+        deeper -= 3 if all(any(isinstance(one, Name) for one in fact) for fact in (a, b)) else 1
 
-            deeper -= 1
+        if deeper < 0:
+            return a
 
     a, b = opened(a), opened(b)
     found: list[Fact] = []
@@ -444,6 +452,13 @@ def teach(fact: Fact, path: tuple, lesson: Lesson) -> Fact:
     step, below = path[0], path[1:]
     before = opened(fact)
     found: list[Fact] = []
+    learned: dict[Fact, Fact] = {}  # many alternatives have the same part
+
+    def taught(part: Fact) -> Fact:
+        if part not in learned:
+            learned[part] = teach(part, below, lesson)
+
+        return learned[part]
 
     for one in before:
         if step == "kind":
@@ -454,7 +469,7 @@ def teach(fact: Fact, path: tuple, lesson: Lesson) -> Fact:
             found.append(() if left is None else with_length(one, left))
         elif (whole := as_tuple(one)) is not None:
             old = whole.part(step)
-            new = teach(old, below, lesson)
+            new = taught(old)
 
             if not new:
                 continue
@@ -467,7 +482,7 @@ def teach(fact: Fact, path: tuple, lesson: Lesson) -> Fact:
             items[step] = new
             found.append(tuple_of(items, whole.rest, whole.top))
         else:
-            found.append((one,) if teach(part_at((one,), step), below, lesson) else ())
+            found.append((one,) if taught(part_at((one,), step)) else ())
 
     after = tuple(dict.fromkeys(one for part in found for one in part))
     return fact if after == before else union(after)
@@ -824,7 +839,7 @@ class _Prover:
 def _points(one: Any) -> tuple | None:
     """The values of a small range, each as a range of its own."""
 
-    if not isinstance(one, Range) or one.low is None or one.high is None or one.high - one.low > ALTERNATIVES:
+    if not isinstance(one, Range) or one.low is None or one.high is None or one.high - one.low > POINTS:
         return None
 
     return tuple(Range(at, at) for at in range(one.low, one.high + 1))

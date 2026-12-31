@@ -219,7 +219,12 @@ class ContractRejected(ActivationRejected):
     """
 
     def __init__(self, failures: tuple["Failure", ...]) -> None:
-        super().__init__("; ".join(map(str, failures)), result=failures[0].result)
+        text = "; ".join(map(str, failures[:5]))
+
+        if len(failures) > 5:
+            text += f"; and {len(failures) - 5} more"
+
+        super().__init__(text, result=failures[0].result)
         self.failures = failures
 
 

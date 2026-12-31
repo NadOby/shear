@@ -28,7 +28,8 @@ before a program runs. This is the *requires* and *guarantees* part of the
 | `removed` | a function with types that running code calls still exists | `caller` |
 | `signature` | the types belong to a function with these parameters | `function` |
 
-The checker looks at functions that have types or link to one that has. Programs without
+The checker looks at functions that have types or call one that has. It reads the calls in
+the code, since a link table that was edited apart need not list them. Programs without
 types on function lines are not looked at.
 
 ## 2. How a claim is proven
@@ -55,15 +56,19 @@ about the names in it and their parts:
 | `inspect(x)[0] == "int"` | the kind of `x` |
 | `a and b`, `a or b`, `not a` | what follows from the parts |
 
-The same holds after `let op = e[0]` and `let kind = inspect(x)[0]`. A value that was read
+The same holds after `let op = e[0]`, `let kind = inspect(x)[0]` and
+`let ok = inspect(x)[0] == "int"`. A value that was read
 from a cell twice may have changed, so testing a cell teaches nothing. Bind it with `let`.
 
 A call of a function without a result type can return anything. Relations between two
 names, such as `i < len(t)`, are not kept.
 
 A type that contains itself is compared with another by assuming the claim for the parts of
-a value while proving it for the whole. Values are finite, so this is sound. Large facts are
-simplified, and a judgement that takes too many steps is Unknown.
+a value while proving it for the whole. Values are finite, so this is sound.
+
+Large facts are simplified, and a judgement that takes too many steps is Unknown. A fact
+holds up to 512 shapes. A shape with an optional field counts twice. Beyond that only the
+kinds are kept, so a `match` on a larger type learns nothing and its branches are refused.
 
 ## 3. Values from outside
 
@@ -84,6 +89,9 @@ for a check at run time with
 
 Writing to a cell with a type is the other way.
 
+A value nested too deeply for the evaluator is Unknown and refused. For a list built from
+pairs that is about a hundred levels. Cells have the same limit (#295).
+
 ## 4. Updates while code runs
 
 **Decided:**
@@ -96,7 +104,7 @@ hold with both the old and the new results, since a call may already have return
 If that fails the update is refused with `running` in the facts. The old version stays
 active and the same update can be tried again after those functions have finished. The
 check does not know how far a function has come, so a call that is already over can still
-block. A function whose calls keep their types never blocks.
+block. A function never blocks if its calls and the cells it reads keep their types.
 
 One version can be superseded at a time, so running code always belongs to the version
 that is being replaced.

@@ -398,6 +398,13 @@ def reconcile(state: State, text: str) -> TransformResult:
         parsed_links,
     )
 
+    types = {EntityID(name) for name in constraint_entities(state.values)}
+
+    for name in sorted(types & set(after)):
+        raise ReconcileError(
+            f"{name.value} is a type and cannot become a function; remove the type first"
+        )
+
     code = _define_edits(state, edited, edits)
     changes, removed = _type_edits(state, edited)
 
