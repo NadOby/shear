@@ -1,0 +1,60 @@
+source_blob = "2df082bbee84d205e1dc8e800eaae53b08d0ec1e"
+
+[[survivor]]
+kind = "constant"
+source = "return f\"{'-' if number < 0 else ''}2**{number.bit_length() - 1}\""
+occurrence = 1
+classification = "equivalent"
+reason = """
+Only integers of more than 100 bits get here, so the number is never 0.
+"""
+
+[[survivor]]
+kind = "compare"
+source = "(params, entity in self.signatures, *map(self.types.mark, (*needs, result))),"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The key is only compared with other keys, and the opposite flag tells the same
+cases apart.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "if at.low is not None and at.high is not None and at.high - max(at.low, 0) < facts.PARTS:"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The bound changes only for an index from 0 to 32. Both ways then join all the
+parts that a fact describes.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "_KEPT, _KEPT_EACH = 2000, 4"
+occurrence = 0
+classification = "unspecified"
+reason = """
+How many answers are kept, and which go first, only affects time. An answer is
+used only after everything it depended on was compared.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "_KEPT, _KEPT_EACH = 2000, 4"
+occurrence = 1
+classification = "unspecified"
+reason = """
+How many answers are kept, and which go first, only affects time. An answer is
+used only after everything it depended on was compared.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "_ANSWERS.popitem(last=False)"
+occurrence = 0
+classification = "unspecified"
+reason = """
+How many answers are kept, and which go first, only affects time. An answer is
+used only after everything it depended on was compared.
+"""

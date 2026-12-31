@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextvars import ContextVar
 from typing import Any, Callable, Mapping
 
-from . import bytecode, machine_semantics
+from . import bytecode, contracts, machine_semantics
 from .canonical import CanonicalNode, canonical_serialize, canonicalize
 from .closures import Closure
 from .constraints import _HOST_FAILURES, _is_host_failure, kind_of
@@ -23,7 +23,7 @@ from .machine_errors import (
 from .machine_runtime import _activation_pairs, _define_for_operation
 from .runtime import (
     ActivationRejected, CellContentRejected, CellError,
-    RelationConstraintRejected, Runtime,
+    RelationConstraintRejected, Runtime, _evaluate_admission_constraint,
 )
 from .values import Value
 
@@ -82,12 +82,13 @@ def _chunk_for(
 
 
 class _Activation:
-    __slots__ = ("entity", "hold", "values")
+    __slots__ = ("entity", "hold", "values", "closure")
 
     def __init__(self, entity: EntityID, hold: Any) -> None:
         self.entity = entity
         self.hold = hold
         self.values: Mapping[EntityID, Value] = {}
+        self.closure = False
 
 
 class _Handler:
@@ -175,16 +176,49 @@ def _child_chunk(
         raise
 
 
+def _check_arguments(
+    activation: _Activation,
+    args: list[Any],
+    context: Any,
+    where: tuple[EntityID, EntityID],
+) -> None:
+    """Hold a call that nothing has proven to the types of its function."""
+
+    state = activation.hold.version.state
+    failure = contracts.refused_argument(
+        state,
+        activation.entity,
+        args,
+        where,
+        lambda constraint, value: _evaluate_admission_constraint(
+            constraint, value, context, state,
+        ),
+    )
+
+    if failure is not None:
+        raise _attach(
+            LanguageError(str(failure)),
+            "runtime",
+            "contract_rejected",
+            _detail(**dict(failure.facts()), failures=1),
+            *where,
+        )
+
+
 def _open(
     activation: _Activation,
     args: list[Any],
     where: tuple[EntityID, EntityID] | None = None,
     operation: str = "call",
+    unproven: Any = None,
 ) -> tuple[
     bytecode.Chunk,
     dict[str, Any],
     EntityID,
 ]:
+    """Start a function. ``unproven`` is the context to check its arguments
+    in, for a call that no proof covers."""
+
     entity = activation.entity
     state = activation.hold.version.state
     activation.values = state.values
@@ -240,6 +274,9 @@ def _open(
             ),
             *failure_where,
         )
+
+    if unproven is not None:
+        _check_arguments(activation, args, unproven, failure_where)
 
     try:
         chunk = _chunk_for(
@@ -416,6 +453,7 @@ def _execute(
         chunk, env, current_node = _open(
             activation,
             args,
+            unproven=runtime.context,
         )
         current_function = entry
         pc = 0
@@ -604,6 +642,9 @@ def _execute(
                     "APPLYV",
                 ):
                     closure = None
+                    # The code of functions is proven before it runs. Who
+                    # applies a value, and what a closure gets, is not known.
+                    proven = op == "CALL" and not activation.closure
                     call_function = current_function
                     call_node = current_node
                     operation = (
@@ -700,6 +741,8 @@ def _execute(
                             )
                         )
 
+                    activation.closure = closure is not None
+
                     if closure is None:
                         (
                             chunk,
@@ -713,6 +756,7 @@ def _execute(
                                 call_node,
                             ),
                             operation,
+                            None if proven else runtime.context,
                         )
                         current_function = (
                             target_entity

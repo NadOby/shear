@@ -12,7 +12,7 @@ from shear.relations import Relation, relation_of
 from shear.syntax import SourceError, parse, render, render_program
 from shear.syntax.types import (Described, Field, Known, Shape, Signature, Type, named_type, read, signature_relation,
                                 tag_test, type_relation, type_text)
-from tests.test_types_in_text import EDGE, NOTE, TREE, code
+from tests.test_types_in_text import EDGE, TREE, code
 
 F = EntityID("f")
 
@@ -139,7 +139,7 @@ class DescriptionTests(unittest.TestCase):
                 self.assertEqual(render_program(parse(program)), program)
 
     def test_a_function_may_have_the_name_of_a_built_in_type(self):
-        text = NOTE + "\nfn int(a: int):\n    a\n"
+        text = "fn int(a: int):\n    a\n"
         self.assertEqual(render_program(load(parse(text))), text)
 
     def test_a_name_must_follow_the_word(self):
@@ -202,7 +202,7 @@ class StoredTests(unittest.TestCase):
         base = parse(self.TEXT + "fn g() -> Edge:\n    ()\n")
         renamed = parse("record Edge(target: str, tier: int in 0.., score: int)\n", base)
         self.assertEqual(len(self.names(renamed)), 1)
-        self.assertEqual(render(load(renamed), F), NOTE + "\nfn f(e: Edge):\n    e.target\n")
+        self.assertEqual(render(load(renamed), F), "fn f(e: Edge):\n    e.target\n")
         plain = parse("fn f(e):\n    e[0]\n", base)
         self.assertEqual(render(load(plain), F), "fn f(e):\n    e[0]\n")
         self.assertEqual(len(self.names(plain, "signature")), 1)  # that of g

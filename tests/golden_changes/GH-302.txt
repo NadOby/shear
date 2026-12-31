@@ -1,0 +1,3 @@
+# GH-302: ContractRejected is a new public name, for programs whose types on
+# function lines are not established.
+api/shear

@@ -17,7 +17,7 @@ does not infer continuity with an existing graph. Editing an existing program
 uses `reconcile(state, text)`, specified in `name_resolution.md`: it resolves
 the edited text and expresses the change through `lang.define`, so task 13's
 continuity inference applies. Cell declaration edits remain outside the
-current reconciler. Neither do edits of types and signatures.
+current reconciler.
 
 ## 1. Programs
 
@@ -79,8 +79,8 @@ the entity `f.signature`, a `signature` relation with the types of its
 parameters and result. Both are ordinary data that `load` keeps. The parser
 and the printer ignore names that do not fit the constraint or the parameters.
 
-**Not checked yet:** types of parameters and results. The runtime checks the
-types of cells.
+Types of parameters and results are proven before the program is activated
+([checked_types.md](checked_types.md)). The runtime checks the types of cells.
 
 Indentation is by spaces, consistent within a block; tabs are rejected.
 `#` starts a comment to the end of the line.
@@ -367,9 +367,7 @@ every type as a `type` or `record` declaration, then every cell as a `cell`
 declaration, one per line, then every function, each in `EntityID` order,
 separated by one blank line. A cell or type that the syntax cannot write is a
 comment; so is a type whose stored names do not fit its constraint. The parts
-of a union print in a fixed order, with type names last. The comment
-`# not checked yet: types of parameters and results` stands above the first
-function that has such types. Bodies are indented by
+of a union print in a fixed order, with type names last. Bodies are indented by
 four spaces. Names are printed as the current target entity names, so
 renaming a function shows in the text of its callers. A name that is not an
 identifier, or is reserved, is printed in backquotes, `` `name.x` ``, which

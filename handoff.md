@@ -14,11 +14,12 @@ GH-290 described the compiler's expressions as types stored as data. Its
 code unchanged and approved the constraints they need. GH-292 added the constraints on
 the parts of a tuple and GH-293 lets a constraint name another one, so a type can
 contain itself. GH-298 added the text form: `type`, `record`, fields, `match` and
-types on the function line. Types in text are read and printed but not checked yet.
+types on the function line.
 [lower_op.shear](experiments/lower_op.shear) shows a compiler function in this style.
 The owner accepted the style and keeps `e.field` in the cases of a `match`. GH-300 breaks
-long lines inside parentheses. Contracts that are checked at activation come next. Ask
-the owner before starting them.
+long lines inside parentheses. GH-302 proves the [types on function lines](docs/checked_types.md)
+before activation. The owner approved this part. Conditions in `with { ... }` and a verbose
+mode that prints all contracts come next.
 
 Program text has [shorter spellings](docs/syntax.md) since GH-284 and GH-287.
 

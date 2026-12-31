@@ -8,8 +8,8 @@ inference across the complete edit.
 Task 15 deliberately keeps this layer small. Version 0 has one program
 namespace and supports function creation, removal, body edits and link-table
 edits. Cell declaration edits are rejected until cell migration semantics
-are specified, and so are type and signature edits until they are checked
-(docs/name_resolution.md).
+are specified (docs/name_resolution.md). Types and function lines may change:
+activation proves that the whole program keeps them (docs/checked_types.md).
 """
 
 from __future__ import annotations
@@ -31,8 +31,10 @@ from .lang import (
 from .relations import Endpoint, Relation, relation_of
 from .state import State
 from .syntax import parse
-from .syntax.types import read
-from .transforms import TransformResult
+from .syntax.types import (
+    SIGNATURE_KIND, SIGNATURE_ROLE, TYPE_KIND, TYPE_ROLE, constraint_entities, read,
+)
+from .transforms import EntityMapping, TransformResult, transform_with_mapping
 
 
 __all__ = ["ReconcileError", "reconcile"]
@@ -181,29 +183,110 @@ def _check_cells(current: State, edited: State) -> None:
     )
 
 
-def _check_types(current: State, edited: State) -> None:
-    """Reject adding, removing or changing types and signatures."""
+def _described(state: State) -> dict[tuple[str, EntityID], EntityID]:
+    """The relations that hold names of types and types of functions, by
+    their kind and what they describe."""
 
-    before, after = read(current), read(edited)
-    parts: list[str] = []
+    found: dict[tuple[str, EntityID], EntityID] = {}
 
-    for what, old, new, kept in (
-        ("type", before.types, after.types, before.stored),
-        ("signature of", before.signatures, after.signatures, before.signatures),
-    ):
-        for word, names in (
-            ("added", set(new) - set(old)),
-            # A constraint without stored names is left alone when the text omits it.
-            ("removed", set(kept) & set(old) - set(new)),
-            ("changed", {name for name in set(old) & set(new) if old[name] != new[name]}),
+    for entity in sorted(state.values):
+        relation = relation_of(state.values[entity])
+
+        for kind, role in (
+            (TYPE_KIND, TYPE_ROLE),
+            (SIGNATURE_KIND, SIGNATURE_ROLE),
         ):
-            for name in sorted(names):
-                parts.append(f"{word} {what} {getattr(name, 'value', name)}")
+            if relation is not None and relation.kind == kind:
+                target = relation.roles.get(role)
 
-    if parts:
-        raise ReconcileError(
-            "type and signature edits are not supported yet: " + "; ".join(parts)
-        )
+                if isinstance(target, EntityID):
+                    found.setdefault((kind, target), entity)
+
+    return found
+
+
+def _type_edits(state: State, edited: State) -> tuple[dict[EntityID, Any], set[EntityID]]:
+    """New content for types and function lines, and the entities to remove.
+
+    A constraint without stored names is left alone when the text omits it,
+    because the text cannot always show it.
+    """
+
+    before, after = _described(state), _described(edited)
+    known = read(state)
+    changes: dict[EntityID, Any] = {}
+    removed: set[EntityID] = set()
+
+    def change(entity: EntityID, value: Any) -> None:
+        held = state.values.get(entity)
+
+        if held is None or held.content != value.content:
+            changes[entity] = value.content
+
+    for name in constraint_entities(edited.values):
+        change(EntityID(name), edited.values[EntityID(name)])
+
+    for key, entity in after.items():
+        change(before.get(key, entity), edited.values[entity])
+
+    for (kind, target), entity in before.items():
+        if (kind, target) in after:
+            continue
+
+        if kind == SIGNATURE_KIND:
+            removed.add(entity)
+        elif target.value in known.types:
+            removed |= {entity, target}
+
+            if target in edited.values:
+                removed.discard(target)
+
+    return changes, removed
+
+
+def _with_types(
+    state: State,
+    edits: dict[EntityID, Any],
+    changes: dict[EntityID, Any],
+    removed: set[EntityID],
+) -> TransformResult:
+    """The function edits together with those of types, as one transformation.
+
+    A relation cannot outlive what it describes, nor come before it. So what
+    is removed from relations goes first and what is new comes last.
+    """
+
+    def without(source: State, gone: set[EntityID], new: dict[EntityID, Any]) -> State:
+        return transform_with_mapping(
+            source,
+            new,
+            {
+                entity: () if entity in gone else entity
+                for entity in source.values
+            },
+        ).destination
+
+    relations = {
+        entity for entity in removed
+        if relation_of(state.values[entity]) is not None
+    }
+    result = define(without(state, relations, {}), edits)
+    destination = without(result.destination, removed - relations, changes)
+    kept = {
+        mapping.source_entity: mapping.destination_entities
+        for mapping in result.mappings
+        if mapping.source_entity not in removed
+    }
+
+    return TransformResult(
+        source=state,
+        destination=destination,
+        mappings=tuple(
+            EntityMapping(state.id, entity, kept.get(entity, ()))
+            for entity in sorted(state.values)
+        ),
+        relation_rewrites=result.relation_rewrites,
+    )
 
 
 def _function_edits(
@@ -294,13 +377,12 @@ def reconcile(state: State, text: str) -> TransformResult:
     body nodes may nevertheless retain identity when task 13's matcher finds
     unambiguous continuity across the complete edit.
 
-    Cell declarations, types and signatures must currently be identical to
-    the graph's.
+    Edits of types and function lines become part of the same transformation.
+    Cell declarations must currently be identical to the graph's.
     """
 
     edited = parse(text)
     _check_cells(state, edited)
-    _check_types(state, edited)
 
     before = _graph_functions(state)
     after = _input_functions(edited)
@@ -313,7 +395,17 @@ def reconcile(state: State, text: str) -> TransformResult:
         parsed_links,
     )
 
-    return define(
-        state,
-        _define_edits(state, edited, edits),
-    )
+    types = {EntityID(name) for name in constraint_entities(state.values)}
+
+    for name in sorted(types & set(after)):
+        raise ReconcileError(
+            f"{name.value} is a type and cannot become a function; remove the type first"
+        )
+
+    code = _define_edits(state, edited, edits)
+    changes, removed = _type_edits(state, edited)
+
+    if not changes and not removed:
+        return define(state, code)
+
+    return _with_types(state, code, changes, removed)

@@ -49,6 +49,9 @@ LANES: dict[str, tuple[str, ...]] = {
     "language-runtime": (
         "test_activation",
         "test_update_contract",
+        "test_checked_types",
+        "test_contract_facts",
+        "test_facts",
         "test_bytecode",
         "test_bytecode_regressions",
         "test_closures",

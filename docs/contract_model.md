@@ -624,10 +624,12 @@ from defining the contract.
 
 ## 30. Current implementation status
 
-The current Python reference model does not yet implement a complete contract
-system.
+The Python reference model implements the first part: the types of parameters
+and results are requirements and guarantees of a function's calls. They are
+constraints in a `signature` relation, and a program is activated only if they
+are Satisfied for every call and result ([checked_types.md](checked_types.md)).
 
-The following remain future work:
+The following remain future work beyond that part:
 
 - concrete contract representation;
 - contract identity;

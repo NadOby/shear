@@ -24,6 +24,7 @@ KINDS: dict[str, str] = {
     "relation_rejected": "runtime",
     "activation_rejected": "runtime",
     "activation_conflict": "runtime",
+    "contract_rejected": "runtime",
     "no_capability": "runtime",
     "depth_limit": "limit",
 }

@@ -35,7 +35,7 @@ import contextlib
 from contextvars import ContextVar
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Callable, Iterator, Mapping, Protocol
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping, Protocol
 
 from .canonical import canonicalize
 from .cells import CellDeclaration, cells_of
@@ -56,6 +56,10 @@ from .transforms import (
     rebase,
     transfer_reference,
 )
+
+
+if TYPE_CHECKING:
+    from .contracts import Failure
 
 
 class VersionListener(Protocol):
@@ -207,6 +211,40 @@ class ActivationConflict(ActivationRejected, TransformationConflict):
     """
 
 
+class ContractRejected(ActivationRejected):
+    """The types on function lines are not established (checked_types.md).
+
+    Raised when a program is loaded, activated or tried; ``failures`` holds
+    every claim that failed.
+    """
+
+    def __init__(self, failures: tuple["Failure", ...]) -> None:
+        text = "; ".join(map(str, failures[:5]))
+
+        if len(failures) > 5:
+            text += f"; and {len(failures) - 5} more"
+
+        super().__init__(text, result=failures[0].result)
+        self.failures = failures
+
+
+def _check_contracts(state: State, active: "Version | None" = None) -> None:
+    """Prove the types of ``state``, also for the code of ``active`` that is
+    still running and will call it."""
+
+    # Checking reads graph form, which is built on this module.
+    from .contracts import check_running, check_state
+
+    failures = check_state(state)
+
+    if active is not None:
+        running = [hold.entity for hold in active._holds if isinstance(hold, Frame)]
+        failures += check_running(active.state, state, running)
+
+    if failures:
+        raise ContractRejected(failures)
+
+
 def _failed_constraint_relation(
     state: State,
     cells: Mapping[EntityID, Any],
@@ -352,6 +390,8 @@ class Version:
 
         if failure is not None:
             raise RelationConstraintRejected(*failure, "load")
+
+        _check_contracts(state)
 
         return Version(state, contents)
 
@@ -619,6 +659,7 @@ class Runtime:
 
             contents = self._stage_cells(result, available, self._context)
             self._check_staged_relations(result, contents, self._context)
+            _check_contracts(result.destination, active)
             references = self._stage_references(
                 result,
                 reject_untransferable_references,
@@ -672,6 +713,7 @@ class Runtime:
         ):
             contents = self._stage_cells(result, available, trial_context)
             self._check_staged_relations(result, contents, trial_context)
+            _check_contracts(result.destination, self._active)
 
             isolated = self._isolated(
                 result.destination,

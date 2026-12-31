@@ -3,13 +3,15 @@
     python3 -m tests.types_text_acceptance
 
 ``experiments/lower_op.shear`` replaces the function in today's compiler. Both versions
-compile every recorded input and plausible inputs of every kind, in both modes. In mode
-0 a child must be a whole expression; for other children both must fail in the same way.
+compile every recorded input and plausible inputs of every kind, in both modes. The
+functions that call it have types too, and all are proven when the program loads. In mode
+0 a child must be a whole expression; for other children both must fail.
 """
 
 import random
 import re
 import sys
+import time
 from pathlib import Path
 
 from shear import EntityID, Runtime, canonicalize
@@ -41,6 +43,9 @@ def whole(rng, shapes, depth=3):
     parts = [shape.tag]
     for field in shape.fields:
         for _ in range({"": 1, "?": rng.randrange(2), "...": rng.randrange(4)}[field.mark]):
+            if field.constraint == Named(EntityID("Children")):
+                parts.append(tuple(whole(rng, shapes, depth - 1) for _ in range(rng.randrange(3))))
+                continue
             child = isinstance(field.constraint, Named)
             parts.append(whole(rng, shapes, depth - 1) if child else
                          ("x", "y")[:rng.randrange(3)] if field.constraint else rng.choice((1, "n", None)))
@@ -50,12 +55,18 @@ def whole(rng, shapes, depth=3):
 def main():
     source = native.compiler_source_state()
     today, typed = functions(render_program(source)), SOURCE.read_text()
-    new = load(parse(typed + "\n" + "\n".join(part for name, part in today.items() if name != "lower_op")))
+    written = functions(typed)
+    new = load(parse(typed + "\n" + "\n".join(part for name, part in today.items() if name not in written)))
     printed = render_program(new)
     assert render_program(load(parse(printed))) == printed, "the text does not survive printing"
     assert "e[" not in functions(printed)["lower_op"] + functions(printed)["lower_node"], "a part has no name"
     assert all(line in printed for line in typed.splitlines() if line and not line.startswith("#")), "a line changed"
-    old_runtime, new_runtime = Runtime(source), Runtime(new)
+    started = time.perf_counter()
+    old_runtime = Runtime(source)
+    between = time.perf_counter()
+    new_runtime = Runtime(new)
+    slower = time.perf_counter() - between - (between - started)
+    assert slower < 2, f"checking the types takes {slower:.2f} seconds"
     expr = Constraint.from_content(new.values[EXPR].content)
 
     inputs = [row[1][0] for row in native.seed_descriptors(source)]
@@ -71,7 +82,8 @@ def main():
         if fit:
             for mode in (0, 1):
                 results = [outcome(runtime, e, mode) for runtime in (old_runtime, new_runtime)]
-                assert results[0] == results[1], (e, mode, results)
+                # A child that is no expression fails where the types say so, with another message.
+                assert results[0] == results[1] or {one[0] for one in results} == {"failed"}, (e, mode, results)
                 compared += results[0][0] != "failed"
                 failed += results[0][0] == "failed"
     print(f"GH-298 lower_op: {recorded} recorded and {fits - recorded} other inputs, "

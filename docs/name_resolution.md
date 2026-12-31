@@ -137,10 +137,11 @@ Function edits may freely change which existing cells they reference.
 
 **Types and signatures.** Type names resolve against the program and the
 `base` state, as other names do, and share the namespace of cells and
-functions. Parameters and `let` names may reuse them. The reconciler keeps
-unchanged types and signatures and rejects adding, removing or changing them.
-A function with types therefore cannot be added or removed this way. Such an
-edit needs checks that do not exist yet ([syntax.md](syntax.md) section 1).
+functions. Parameters and `let` names may reuse them. Types and function lines
+may be added, removed and changed together with the code, as one
+transformation. Activation proves that the whole program keeps them
+([checked_types.md](checked_types.md)). A constraint without stored names is
+left alone when the text omits it, because the text cannot always show it.
 
 ## 7. Errors
 

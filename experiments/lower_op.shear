@@ -1,4 +1,5 @@
-# The node compiler's lower_op with types and match (GH-298).
+# The node compiler's lower_op with types and match (GH-298), and the functions that
+# call it (GH-302). Every type here is proven before the program is activated.
 # tests/types_text_acceptance.py compares it with shear/examples/compiler_source.py.
 
 type Expr =
@@ -30,8 +31,8 @@ type Expr =
     Quote(template, holes: Child...)
     Unquote(code: Child)
     Function(params: Child, body: Child)
-    Activate(links: tuple, targets: tuple, values: tuple)
-    Trial(links: tuple, targets: tuple, problem, target, args: tuple, values: tuple)
+    Activate(links: tuple, targets: tuple, values: Children)
+    Trial(links: tuple, targets: tuple, problem, target, args: Children, values: Children)
     Invalid(problem)
     Add(left: Child, right: Child)
     Sub(left: Child, right: Child)
@@ -41,6 +42,10 @@ type Expr =
 type Child = entity | Expr
 
 type Mode = 0 | 1
+
+record Children(parts: Child...)
+
+record Descriptor(e: Expr, origin: tuple)
 
 fn lower_op(e: Expr, mode: Mode) -> tuple:
     match e:
@@ -60,7 +65,7 @@ fn lower_op(e: Expr, mode: Mode) -> tuple:
             if len(e.steps) == 0:
                 failure("seq needs at least one expression")
             else:
-                seq_code(e, 1, mode) ++ (("END",),)
+                seq_code(e.steps, 0, mode) ++ (("END",),)
         Call:
             evals(e.args, 0, (), mode) ++ (("CALL", e.target, len(e.args)), ("END",))
         Tuple:
@@ -189,3 +194,38 @@ fn arithmetic(name, instruction, left: Child, right: Child, mode: Mode) -> tuple
 
 fn failure(problem) -> tuple:
     (("RAISE", problem), ("END",))
+
+fn lower(e: Expr) -> tuple:
+    lower_op(e, 0)
+
+fn compile_node(d: Descriptor) -> tuple:
+    lower_op(d.e, 1)
+
+# In mode 0 a child must be a whole expression. Nothing in the types says so, so apply
+# asks for a check when it happens.
+fn child(x: Child, mode: Mode):
+    if mode == 0:
+        apply(ref(lower), (x,))
+    else:
+        x
+
+fn evals(e: Children, i: int in 0.., acc: tuple, mode: Mode) -> tuple:
+    if i < len(e):
+        evals(e, i + 1, acc ++ (("EVAL", child(e[i], mode)),), mode)
+    else:
+        acc
+
+fn seq_code(e: Children, i: int in 0.., mode: Mode) -> tuple:
+    if i == len(e) - 1:
+        (("GOTO", child(e[i], mode)),)
+    else:
+        (("EVAL", child(e[i], mode)), ("POP",)) ++ seq_code(e, i + 1, mode)
+
+fn named_tail(e: Expr, mode: Mode) -> tuple:
+    if mode == 0:
+        ()
+    else:
+        (e[2],)
+
+fn self_lower():
+    apply(ref(lower), (code(lower)[1],))
