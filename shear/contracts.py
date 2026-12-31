@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
-from itertools import count
+from itertools import count, product
 from threading import Lock
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping
@@ -402,6 +402,7 @@ _REMEMBERING = Lock()
 REMEMBERED = 1024  # arguments that are known to fit, for one program
 LEARNING = 12  # nested conditions that are looked into
 RELATIONS = -1  # the key in a store for what is known between integers
+PRODUCTS = 16  # of the parts of two sums, for one product that is multiplied out
 RELATED = 64  # relations kept in one store
 EQUALS = -2  # the key for pairs of terms that were found equal or different
 DESCRIBED = 4  # tuples inside tuples whose parts are described
@@ -439,6 +440,7 @@ class _Walk:
         self.terms: dict[Place, Any] = {}  # what a place was made of
         self.names: dict[tuple, int] = {}
         self.factors: dict[Any, frozenset[Form]] = {}  # of the atoms that are products
+        self.expanded: dict[Any, Form] = {}  # the same product, multiplied out
         self.promises: dict[int, tuple] = {}  # relations that hold if a symbol has a value
         self.guarantees: dict[int, tuple[Code, Scope, Store]] = {}  # the condition behind them, and its arguments
         self.asked: dict[Any, tuple] | None = None  # the answers about one claim
@@ -862,12 +864,45 @@ class _Walk:
             if not left.terms or not right.terms:
                 return left.times(right.constant) if not right.terms else right.times(left.constant)
 
-            name = self.interned("mul", frozenset({left, right}))
-            self.factors[name] = frozenset({left, right})
-            return linear.atom(name)
+            return self.product(left, right)
 
         place = self.place(node, scope)
         return None if place is None else self.sum_at(place, store)
+
+    def product(self, left: Form, right: Form) -> Form:
+        """Two sums multiplied: an atom, which also equals the sum of the products of their parts."""
+
+        name = self.interned("mul", frozenset({left, right}))
+
+        if name not in self.factors:
+            self.factors[name] = frozenset({left, right})
+            parts, others = ([(linear.atom(atom), factor) for atom, factor in form.terms]
+                             + [(None, form.constant)] * bool(form.constant)
+                             for form in map(self.flat, (left, right)))
+            plain = len(parts) == len(others) == 1 and parts[0][1] == others[0][1] == 1
+
+            if not plain and len(parts) * len(others) <= PRODUCTS:
+                found = linear.NOTHING
+
+                for (one, factor), (other, times) in product(parts, others):
+                    both = one or other or linear.number(1)
+                    both = both if one is None or other is None else self.product(one, other)
+                    found += both.times(factor * times)
+
+                if all(factor.bit_length() <= linear.BITS for _, factor in found.terms):
+                    self.expanded[name] = found
+
+        return linear.atom(name)
+
+    def flat(self, form: Form) -> Form:
+        """A sum in which the products are multiplied out."""
+
+        found = linear.number(form.constant)
+
+        for atom, factor in form.terms:
+            found += self.expanded.get(atom, linear.atom(atom)).times(factor)
+
+        return found
 
     def size(self, node: Any, scope: Scope, store: Store) -> Form | None:
         """The length of the value of an expression that has one."""
@@ -961,6 +996,10 @@ class _Walk:
 
             if name in self.factors:
                 todo += [one for form in self.factors[name] for one in form.atoms()]
+
+                if name in self.expanded:
+                    found += linear.equal(linear.atom(name), self.expanded[name])
+                    todo += self.expanded[name].atoms()
             elif name[0] in self.promises:
                 found += self.promises[name[0]]
                 todo += [one for _, form in self.promises[name[0]] for one in form.atoms()]

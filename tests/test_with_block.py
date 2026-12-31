@@ -334,6 +334,17 @@ class KnowledgeTests(Case):
             ("x == y", "a + b; b + a", "true", "satisfied"),
             ("x == y", "a * b; b * a", "true", "satisfied"),
             ("x < y", "a * b; c", "a * b < c", "satisfied"),
+            # Products of sums are multiplied out.
+            ("x == y", "a * (b + c); a * b + a * c", "true", "satisfied"),
+            ("x == y", "(a + 2) * (b - 3); a * b - 3 * a + 2 * b - 6", "true", "satisfied"),
+            ("x == y", "(a + 2) * (b - 3); a * b - 3 * a + 2 * b - 5", "true", "violated"),
+            ("x == y", "2 * a * (3 * b); 6 * (a * b)", "true", "satisfied"),
+            ("x == y", "2 * a * (3 * b); 5 * (a * b)", "true", "unknown"),
+            ("x == y", "a * (b + b); 2 * c", "c == a * b", "satisfied"),
+            ("x == y", "(a + b) * (a - b); a * a - b * b", "true", "satisfied"),
+            ("x == y", "a * (b + 1) * c; a * b * c + a * c", "true", "satisfied"),
+            ("x < y", "a * (b + 1); a * b", "a < 0", "satisfied"),
+            ("x < y", "a * (b + 1); a * b", "a < 1", "unknown"),
             ("x * 2 < y", "a; b", "a + a < b", "satisfied"),
             ("x + x == y", "a; 2 * a", "true", "satisfied"),
             ("x + x == y", "a; b", "true", "unknown"),
@@ -426,6 +437,16 @@ class KnowledgeTests(Case):
         types = "a: int in 1..8, b: int in -8..-1"
         for test, expected in (("x < 0", "satisfied"), ("0 < x + 65", "satisfied"), ("0 < x + 64", "unknown"), ("x < 0 - 1", "unknown")):
             self.assertEqual(self.verdict(test, "a * b", types=types), expected, test)
+
+    def test_long_products_take_little_time(self):
+        """Squares of squares: the factors double their length and the parts multiply."""
+        for first in ("a + a", "a + b", "a + 7", "a + b + c + 1"):
+            lets = f"    let v0 = {first}\n" + "".join(
+                f"    let v{n + 1} = (v{n} + v{n}) * (v{n} + 1)\n" for n in range(40))
+            need = block("need(x)", "requires: x != none")
+            start = time.process_time()
+            self.accept(need + f"fn main(a: int, b: int, c: int):\n{lets}    need(v40)\n")
+            self.assertLess(time.process_time() - start, 5, first)
 
     def test_names_for_values_and_conditions(self):
         for body in ("let ok = a < b\n    if ok:\n        {}\n    else:\n        0",

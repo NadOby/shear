@@ -70,7 +70,7 @@ Comparisons of integers also leave a *relation* between sums, such as
 products of two unknown numbers. The length of a tuple that is built, joined or sliced is a
 sum too. A claim about integers holds if its opposite contradicts the relations, the ranges
 and the promises of the calls that are involved. So after `a < b`, the value `b - a` is an
-`int in 1..`.
+`int in 1..`. Products of sums are multiplied out, up to 16 parts.
 
 A guarantee may say something else in each case, as `result == none if x == none else result <= x`.
 Each case may hold several conditions, joined with `and`.

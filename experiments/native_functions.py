@@ -1183,6 +1183,11 @@ def routines(module, unit):
     """The internal size and run routines, bounding the stack each one needs."""
     body = Body(module, unit, False)
     run = body.build()
+    if unit.endless:  # a loop that takes no storage has a result of fixed size
+        loose = unit.loop and (not unit.descent or unit.peak > 0)
+        unit.dynamic = loose or any(
+            unit.units[call.data].dynamic for call in unit.calls
+            if call.data != unit.name and call.data in unit.units)
     unit.dynamic = unit.dynamic or body.spans
     unit.sensitive = frozenset(range(len(unit.params)) if unit.loop else unit.hard)
     unit.run_need = body.need()

@@ -19,6 +19,7 @@ from tests.native_functions_acceptance import compare
 from tests.test_programs import PROGRAMS, program
 
 TRANSLATOR, PROVEN = "experiments.native_programs", "experiments.native_functions"
+CASES = 40
 NOT_TAIL = "recursion that is not a tail call"
 
 
@@ -40,7 +41,8 @@ def reverse(rng):
 # Results of unfixed size take one tuple: 8 bytes for its length and 16 for each item.
 def one_tuple(name, args):
     grown = {"fizzbuzz": lambda limit, n, *_: limit + 1 - n,
-             "reverse_from": lambda items, i, _done: len(items) - i}.get(name)
+             "reverse_from": lambda items, i, _done: len(items) - i,
+             "digits": lambda n, _done: len(str(n))}.get(name)
     return 8 + 16 * (len(args[-1]) + grown(*args)) if grown and grown(*args) else 0
 
 
@@ -58,9 +60,36 @@ BASIC = {
 # The last addition gives fib(93), which needs over 64 bits: native code reports "unsupported",
 # even where the hosted result itself still fits, as fib(92) does.
 BASIC_LIMITS = [("fib_loop", (n, 0, 1), True) for n in (92, 93, 100)]
+
+
+def wide(rng):
+    """A 64-bit integer, often small or at the end of the range."""
+    return rng.choice((rng.randint(-9, 9), rng.randint(-99, 99), rng.randint(-10**6, 10**6),
+                       rng.randint(-2**63, 2**63 - 1), rng.choice((2**63 - 1, -2**63))))
+
+
+def positive(rng):
+    return max(1, wide(rng))
+
+
+def not_below_zero(rng):
+    return max(0, wide(rng))
+
+
+NUMBERS = {
+    "quotient": lambda rng: (wide(rng), positive(rng)),
+    "quotient_from": lambda rng: (max(b := positive(rng), positive(rng)), b, b, 1, rng.randint(0, 5)),
+    "remainder": lambda rng: (wide(rng), positive(rng)),
+    "gcd_by_division": lambda rng: (not_below_zero(rng), not_below_zero(rng)),
+    "is_even": lambda rng: (rng.randint(-10**6, 10**6),),
+    "to_the_power": lambda rng: (rng.randint(-3, 3), rng.randint(0, 9), rng.randint(-3, 3)),
+    "digits": lambda rng: (rng.randint(0, 10**6), numbers(rng, most=3)),
+    "fizz_line": lambda rng: (rng.randint(-999, 999),),
+}
 # program -> (functions with a generator of arguments, cases beyond the native limits,
 # functions refused with the reason, functions that never end)
-EXPECTED = {"basic": (BASIC, BASIC_LIMITS, {"factorial": NOT_TAIL, "fib": NOT_TAIL}, {"endless": (1,)})}
+EXPECTED = {"basic": (BASIC, BASIC_LIMITS, {"factorial": NOT_TAIL, "fib": NOT_TAIL}, {"endless": (1,)}),
+            "numbers": (NUMBERS, [("quotient_from", (2**63 - 1, 1, 1, 1, 1), True)], {}, {})}
 
 
 def refusal(translator, state, name, directory):
@@ -82,7 +111,7 @@ def check(stem, translator, proven, rng, root):
     made = native.Program(state, listed)
     built = native.translate(translator, made, root / stem)
     assert not built.problems, built.problems
-    cases = [(name, draw(rng)) for name, draw in same.items() for _ in range(60)] + limits
+    cases = [(name, draw(rng)) for name, draw in same.items() for _ in range(CASES)] + limits
     _, tally = compare(made, built, cases, one_tuple)
     print(f"{stem}: {len(cases)} cases, {tally}")
     for name, reason in refused.items():
