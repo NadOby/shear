@@ -7,7 +7,8 @@ from unittest import mock
 
 from shear import ContractRejected, EntityID, Runtime, State
 from shear.examples import vm
-from shear.lang import LanguageError, load, run
+from shear.examples._support import program
+from shear.lang import LanguageError, function_at, load, run
 from shear.relations import relation_of
 from shear.syntax import parse, render_program
 from shear.syntax.types import read
@@ -43,8 +44,8 @@ class SameTests(unittest.TestCase):
         self.assertEqual(ours.replace(": Code", "").replace("params: tuple, captures: tuple", "params, captures"), theirs)
 
 
-class TypedMachineTests(test_vm.InterpreterTests):
-    """The tests of the machine, with the one that has types."""
+class TypedMachine:
+    """Runs the tests of a class with the machine that has types."""
 
     def setUp(self):
         for patch in (mock.patch.object(test_vm, "load", with_types), mock.patch.object(test_vm, "_BASE", None)):
@@ -55,6 +56,27 @@ class TypedMachineTests(test_vm.InterpreterTests):
     def assertTypes(self):
         if test_vm._BASE is not None:
             self.assertIn(vm.RUN, read(test_vm._BASE).signatures)
+
+
+class TypedMachineTests(TypedMachine, test_vm.InterpreterTests):
+    pass
+
+
+class TypedMachinePropertyTests(TypedMachine, test_vm.InterpreterPropertyTests):
+    pass
+
+
+class TypedBootstrapTests(unittest.TestCase):
+    """Compiled code that is written into the program as a literal."""
+
+    def test_a_function_of_the_compiler_runs_on_the_machine(self):
+        for name, expression in (("upper", ("add", ("lit", 1), ("arg", "x"))), ("lower_op", ("arg", "x"))):
+            with self.subTest(function=name):
+                runtime = Runtime(with_types(program(vm.bootstrap_entities())))
+                before = run(runtime, vm.LOWER, expression)
+                run(runtime, vm._swap_name(name), may_activate=True)
+                self.assertEqual(function_at(runtime.active.state, EntityID(name)).body[:2], ("call", "vm"))
+                self.assertEqual(run(runtime, vm.LOWER, expression), before)
 
 
 class TypedClosureTests(test_closure_self_hosting.ClosureSelfHostingTests):

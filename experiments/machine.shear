@@ -1,9 +1,9 @@
-# The machine of shear/examples/vm.py with types and contracts (GH-312). The code is the same.
-# It is proven that the machine only ever runs lists of known instructions, that its tables hold
-# pairs, and that every parameter gets a value.
+# The machine of shear/examples/vm.py with types and contracts (GH-312). The code has the
+# same meaning. It is proven that the machine only ever runs lists of known instructions, that its
+# tables hold pairs, and that vm_bind adds one pair for each parameter.
 #
 # The stack may hold anything. So vm_apply checks the function and the arguments that it takes
-# from there when it is called.
+# from there when it is called. vm does the same for a chunk that is too large to be proven.
 
 # All instructions of the compiler, as in lower_op.shear, and the code inside them is code. The
 # machine does not run all of them. It fails when it reaches one that it does not know.
@@ -68,6 +68,7 @@ record Table(pairs: Pair...)
 fn vm(chunk: Code, params: tuple, args: tuple, links: Table):
     with {
         requires: len(params) <= len(args),
+        on_unknown: check,
     }
     let token = closure() captures(): none
     vm_run(chunk, 0, [], vm_bind(params, args, 0, []), links, token)
