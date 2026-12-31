@@ -86,6 +86,13 @@ written in SHEAR, which does not learn these checks. The checker is written in P
 the rest of the reference model. A checker generated as an ordinary SHEAR function comes with
 the contract block, where programs can add their own clauses.
 
+## Amendments
+
+- A result is judged at each place where the function ends, not for the function as a
+  whole. The first acceptance test of a wrong result expected `unknown` and now expects
+  `violated`, with the node at fault.
+- The random programs make more mistakes, so that enough of them are refused.
+
 ## Acceptance
 
 1. The acceptance tests pass, including refused updates that later succeed.

@@ -16,6 +16,7 @@ from .runtime import (
     ActivationConflict,
     ActivationRejected,
     CellContentRejected,
+    ContractRejected,
     RelationConstraintRejected,
 )
 
@@ -94,6 +95,16 @@ def _attach_runtime(
             _detail(reason=exc.reason),
             function,
             node,
+        )
+
+    if isinstance(exc, ContractRejected):
+        first = exc.failures[0]
+        return _attach(
+            exc,
+            "runtime",
+            "contract_rejected",
+            _detail(**dict(first.facts()), failures=len(exc.failures)),
+            *first.where,
         )
 
     if isinstance(exc, ActivationRejected):

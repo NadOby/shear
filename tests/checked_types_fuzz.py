@@ -171,12 +171,16 @@ def fits(constraint, value, state):
     return constraint is None or constraint.evaluate(value, EvaluationContext(), state) is ConstraintResult.SATISFIED
 
 
+class Enough(Exception):
+    """A run that would not end by itself."""
+
+
 class Fuzz:
     def __init__(self):
         self.accepted = self.refused = self.calls = self.updates = self.blocked = self.results = 0
 
     def program(self, rng):
-        writer = Writer(rng, rng.randrange(2, 5), rng.choice((0, 0, 0.02, 0.1)))
+        writer = Writer(rng, rng.randrange(2, 5), rng.choice((0, 0.02, 0.1, 0.25)))
         parts = {name: writer.function(name) for name in writer.lines}
         text = HEAD + "".join(parts.values())
         try:
@@ -191,11 +195,13 @@ class Fuzz:
             self.refused += 1
             return
         self.accepted += 1
+        updates = [self.newer(rng, writer, parts, state) for _ in range(2)]
         for name in writer.lines:
-            for _ in range(6):
-                args = [rng.choice(VALUES) for _ in writer.lines[name][0]]
-                newer = self.newer(rng, writer, parts, state) if rng.random() < 0.5 else None
-                self.observed(rng, text, state, name, args, newer)
+            types = signature(state, EntityID(name))[0].values() or [None] * len(writer.lines[name][0])
+            pools = [[one for one in VALUES if fits(kind, one, state)] for kind in types]
+            for turn in range(9):
+                args = [rng.choice(pool if turn else VALUES) for pool in pools]
+                self.observed(rng, text, state, name, args, (None, *updates)[turn % 3])
         assert runtime.active.state is state
 
     def newer(self, rng, writer, parts, state):
@@ -206,7 +212,8 @@ class Fuzz:
                 params, result = writer.lines[name]
                 changed = tuple(writer.type() if rng.random() < 0.4 else one for one in params)
                 writer.lines[name] = changed, rng.choice(TYPES) if rng.random() < 0.4 else result
-        new = {name: writer.function(name) if writer.lines[name] != old_lines[name] or rng.random() < 0.3 else part
+        others = rng.choice((0.2, 1))  # callers have to follow a changed line
+        new = {name: writer.function(name) if writer.lines[name] != old_lines[name] or rng.random() < others else part
                for name, part in parts.items()}
         writer.lines = old_lines
         head = HEAD
@@ -222,15 +229,17 @@ class Fuzz:
 
     def observed(self, rng, text, state, name, args, newer):
         runtime = Runtime(state)
-        at, seen, original = rng.randrange(1, 6), [0], machine._open
+        at, seen, original = rng.randrange(1, 5), [0], machine._open
 
-        def opened(activation, values, *more):
-            result = original(activation, values, *more)
+        def opened(activation, values, *more, **others):
+            result = original(activation, values, *more, **others)
             version, entity = activation.hold.version, activation.entity
             for (parameter, constraint), value in zip(signature(version.state, entity)[0].items(), values):
                 assert fits(constraint, value, version.state), (
                     f"{entity.value} got {value!r} for {parameter} of {constraint}", name, args, text)
             seen[0] += 1
+            if seen[0] > 150:
+                raise Enough
             self.calls += 1
             if newer is not None and seen[0] == at:
                 try:
@@ -243,6 +252,8 @@ class Fuzz:
         with mock.patch.object(machine, "_open", opened):
             try:
                 answer = run(runtime, EntityID(name), *args, call_depth_limit=25)
+            except (Enough, RecursionError):  # data that nests too deeply for the host (#295)
+                return
             except (LanguageError, ValueError) as error:
                 assert hasattr(error, "error"), (text, name, args, error)
                 return

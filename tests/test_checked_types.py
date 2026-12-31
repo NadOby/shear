@@ -67,7 +67,7 @@ class ClaimTests(Case):
 
     def test_a_wrong_result_is_the_functions_fault(self):
         self.refuse('fn f(n: int) -> int:\n    if n == 0:\n        "zero"\n    else:\n        n\n', clause="guarantees",
-                    contract=E("f"), parameter=None, must_fix="function", result="unknown")
+                    contract=E("f"), parameter=None, must_fix="function", result="violated", got=("str",))
         self.refuse("fn f() -> int:\n    true\n", result="violated", got=("bool",))
 
     def test_what_is_not_known_is_refused(self):

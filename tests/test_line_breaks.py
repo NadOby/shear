@@ -135,8 +135,7 @@ class PrintTests(unittest.TestCase):
         lines = ",\n    ".join(types)
         self.assertPrints(f"record R(\n    {lines}\n)\n")
         self.assertPrints(f"type T =\n    A(\n        {lines.replace(chr(10), chr(10) + '    ')}\n    )\n    B(x)\n")
-        self.assertPrints("# not checked yet: types of parameters and results\n"
-                          f"fn f(\n    {lines}\n) -> int:\n    1\n")
+        self.assertPrints(f"fn f(\n    {lines}\n) -> int:\n    1\n")
         values = ",\n    ".join(f'"{name * 2}"' for name in names)
         self.assertPrints(f"cell c: tuple = (\n    {values},\n)\n")
 
@@ -261,8 +260,7 @@ class GeneratedTests(unittest.TestCase):
     def test_the_compiler_function(self):
         text = (Path(__file__).parents[1] / "experiments/lower_op.shear").read_text()
         self.assertLessEqual(max(map(len, text.splitlines())), LIMIT)
-        others = "fn child(a, b):\n    a\nfn evals(a, b, c, d):\n    a\nfn seq_code(a, b, c):\n    a\nfn named_tail(a, b):\n    a\n"
-        self.assertGreater(self.check(load(parse(text + others))), 5)
+        self.assertGreater(self.check(load(parse(text))), 5)
 
 
 if __name__ == "__main__":

@@ -7,11 +7,10 @@ from shear import (CellContentRejected, ConstraintResult, EntityID, Runtime, Sta
                    canonicalize)
 from shear.constraints import Constraint
 from shear.lang import LanguageError, function_at, function_of, load, run
-from shear.reconcile import ReconcileError, reconcile
+from shear.reconcile import reconcile
 from shear.syntax import SourceError, parse, render, render_program
 
 SAT, VIO = ConstraintResult.SATISFIED, ConstraintResult.VIOLATED
-NOTE = "# not checked yet: types of parameters and results"
 TREE = """\
 type Tree =
     Leaf(value: int)
@@ -112,7 +111,7 @@ fn size(t: Tree) -> int:
         Many:
             size(t.first) + len(t.rest)
         Note:
-            t.by
+            0
         Empty:
             0
 """
@@ -125,7 +124,7 @@ fn size(t):
     elif t[0] == "many":
         size(t[1]) + len(t[2:])
     elif t[0] == "note":
-        t[2]
+        0
     elif t[0] == "empty":
         0
     else:
@@ -133,10 +132,10 @@ fn size(t):
 """
         self.assertSameCode(typed, plain)
         runtime = Runtime(load(parse(typed)))
-        self.assertEqual(run(runtime, EntityID("size"), ("node", ("leaf", 2), ("many", ("leaf", 3), 0, 0))), 7)
+        self.assertEqual(run(runtime, EntityID("size"), ("node", ("leaf", 2), ("many", ("leaf", 3), ("leaf", 0), ("leaf", 0)))), 7)
         with self.assertRaises(LanguageError) as caught:
             run(runtime, EntityID("size"), ("other", 1))
-        self.assertIn("no_shape", str(caught.exception))
+        self.assertIn("t of size needs Tree", str(caught.exception))
 
     def test_else_covers_the_rest(self):
         self.assertSameCode(TREE + "fn f(t: Tree):\n    match t:\n        Leaf:\n            t.value\n        else:\n"
@@ -179,7 +178,7 @@ fn size(t):
 
 
 class PrintTests(Case):
-    def test_types_come_first_and_the_note_once(self):
+    def test_types_come_first(self):
         self.assertPrints("""\
 record Edge(to: str, tier: int in 0.., score: int)
 
@@ -193,7 +192,6 @@ type Tree =
 
 cell best: Edge = ("a", 0, 1)
 
-""" + NOTE + """
 fn better(a: Edge, b: Edge) -> bool:
     if a.tier == b.tier:
         b.score < a.score
@@ -215,7 +213,7 @@ fn size(t: Tree, n):
 
     def test_a_single_function_prints_with_its_types(self):
         state = load(parse(EDGE + "fn f(e: Edge):\n    e.to\nfn g(e):\n    e[0]\n"))
-        self.assertEqual(render(state, EntityID("f")), NOTE + "\nfn f(e: Edge):\n    e.to\n")
+        self.assertEqual(render(state, EntityID("f")), "fn f(e: Edge):\n    e.to\n")
         self.assertEqual(render(state, EntityID("g")), "fn g(e):\n    e[0]\n")
 
     def test_what_is_not_known_prints_as_before(self):
@@ -258,7 +256,7 @@ fn size(t: Tree, n):
         self.assertEqual(len(changed), 1)  # the names of the fields
         self.assertNotIn(EntityID("Edge"), changed)
         mixed = State.create(dict(old.values) | changed, old.ownership)
-        self.assertEqual(render(mixed, EntityID("f")), NOTE + "\nfn f(e: Edge):\n    e.target\n")
+        self.assertEqual(render(mixed, EntityID("f")), "fn f(e: Edge):\n    e.target\n")
         self.assertEqual(graph_code(mixed), graph_code(old))
 
     def test_names_that_do_not_fit_are_ignored(self):
@@ -317,7 +315,7 @@ class ErrorTests(Case):
                 ("    t.x if t[0] == \"a\" else 1\n", "any shape of 'T'", 5, 7)):
             self.assertError(head + lines, message, line, column)
 
-    def test_reconcile_keeps_types_and_refuses_to_change_them(self):
+    def test_reconcile_keeps_types_and_changes_them(self):
         text = EDGE + "fn f(e: Edge):\n    e.to\n"
         state = load(parse(text))
         result = reconcile(state, text.replace("e.to", "e.score"))
@@ -326,8 +324,9 @@ class ErrorTests(Case):
         for old, new in (("to: str", "to"), ("to: str", "by: str"), ("e: Edge", "e"), ("):\n", ") -> str:\n"),
                          (EDGE, EDGE + "type T = int\n")):
             changed = text.replace(old, new, 1).replace("e.to", "e[0]")
-            with self.subTest(new=new), self.assertRaises(ReconcileError):
-                reconcile(state, changed)
+            with self.subTest(new=new):
+                self.assertEqual(render_program(reconcile(state, changed).destination),
+                                 render_program(load(parse(changed))))
 
 
 # -- generated programs ----------------------------------------------------------

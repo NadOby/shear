@@ -24,9 +24,6 @@ from .types import Described, Known, Type, constraint_entities, read, tag_test, 
 _IDENTIFIER = re.compile(r"[^\W\d]\w*")
 
 
-_NOTE = "# not checked yet: types of parameters and results"
-
-
 class _NoSyntax(Exception):
     """A piece of input form the syntax cannot express (rendered as raw)."""
 
@@ -1034,7 +1031,7 @@ def render(
         _global_names(state),
         described,
     )
-    return laid_out(f"{_NOTE}\n{text}" if function in described.signatures else text)
+    return laid_out(text)
 
 
 def _type_text(name: str, declared: Type | None, types: Any) -> str:
@@ -1095,7 +1092,6 @@ def render_program(state: State) -> str:
         _type_text(name, described.types.get(name), described.types)
         for name in sorted(constraint_entities(state.values), key=EntityID)
     ]
-    noted = False
     cells: list[str] = []
     parts: list[str] = []
 
@@ -1108,12 +1104,7 @@ def render_program(state: State) -> str:
                 _cell_text(entity, declaration, described.types)
             )
         elif _definition_of(value) is not None:
-            text = _render(state, entity, known, described)
-
-            if entity in described.signatures and not noted:
-                text, noted = f"{_NOTE}\n{text}", True
-
-            parts.append(text)
+            parts.append(_render(state, entity, known, described))
 
     if cells:
         parts.insert(
