@@ -85,8 +85,28 @@ class Signature:
         )
 
 
+def tag_of(name: str) -> str:
+    """The first part of a shape: its name in capitals, or with a small first letter."""
+
+    in_capitals = name.isupper() and sum(char.isupper() for char in name) > 1
+    return name if in_capitals else name[:1].lower() + name[1:]
+
+
 def shape_of(name: str, fields: tuple[Field, ...], form: str) -> Shape:
-    return Shape(name, fields, None if form == "record" else name[:1].lower() + name[1:])
+    return Shape(name, fields, None if form == "record" else tag_of(name))
+
+
+def shapes_by_tag(types: Mapping[str, Type]) -> dict[str, list[Shape]]:
+    """The shapes of all variants, by their first part. One name may stand for several."""
+
+    found: dict[str, list[Shape]] = {}
+
+    for declared in types.values():
+        if declared.form == "variant":
+            for shape in declared.shapes:
+                found.setdefault(shape.tag, []).append(shape)
+
+    return {tag: sorted(shapes, key=lambda shape: shape.name) for tag, shapes in found.items()}
 
 
 def field_error(before: tuple[Field, ...], new: Field) -> str | None:

@@ -48,163 +48,207 @@ record Children(parts: Child...)
 
 record Descriptor(e: Expr, origin: tuple)
 
-fn lower_op(e: Expr, mode: Mode) -> tuple:
+type Instruction =
+    EVAL(code)
+    GOTO(code)
+    BRANCH(yes, no)
+    LIT(value)
+    ARG(name)
+    READ(cell)
+    WRITE(cell)
+    REF(target, problem?)
+    LINKS(target, problem?)
+    CODE(target, problem?)
+    TUPLE(for: str)
+    INT(for: str)
+    REFCHECK
+    LETCHECK(name)
+    LETBIND(name, body)
+    CLOSURE(body, params, captures)
+    QUOTE(template, holes: int)
+    FUNCTION
+    CALL(target, count: int)
+    APPLY(count: int)
+    APPLYV
+    ACTIVATE(links: tuple, targets: tuple)
+    TRIAL(links: tuple, targets: tuple, problem, target, count: int)
+    CATCH(body, kinds)
+    FAIL
+    RAISE(problem)
+    INSPECT
+    RECORD
+    MKTUPLE(count: int)
+    LEN
+    ITEM
+    SLICE
+    CONCAT
+    EQ
+    ADD
+    SUB
+    MUL
+    LT
+    POP
+    END
+
+record Tail(problem?)
+
+record Instructions(steps: Instruction...)
+
+fn lower_op(e: Expr, mode: Mode) -> Instructions:
     match e:
         Lit:
-            (("LIT", e.value), ("END",))
+            [LIT(e.value), END]
         Arg:
-            (("ARG", e.name), ("END",))
+            [ARG(e.name), END]
         Eq:
-            (("EVAL", child(e.left, mode)), ("EVAL", child(e.right, mode)), ("EQ",), ("END",))
+            [EVAL(child(e.left, mode)), EVAL(child(e.right, mode)), EQ, END]
         If:
-            (
-                ("EVAL", child(e.test, mode)),
-                ("BRANCH", child(e.yes, mode), child(e.no, mode)),
-                ("END",),
-            )
+            [EVAL(child(e.test, mode)), BRANCH(child(e.yes, mode), child(e.no, mode)), END]
         Seq:
             if len(e.steps) == 0:
                 failure("seq needs at least one expression")
             else:
-                seq_code(e.steps, 0, mode) ++ (("END",),)
+                [...seq_code(e.steps, 0, mode), END]
         Call:
-            evals(e.args, 0, (), mode) ++ (("CALL", e.target, len(e.args)), ("END",))
+            [...evals(e.args, 0, [], mode), CALL(e.target, len(e.args)), END]
         Tuple:
-            evals(e.items, 0, (), mode) ++ (("MKTUPLE", len(e.items)), ("END",))
+            [...evals(e.items, 0, [], mode), MKTUPLE(len(e.items)), END]
         Inspect:
-            (("EVAL", child(e.value, mode)), ("INSPECT",), ("END",))
+            [EVAL(child(e.value, mode)), INSPECT, END]
         Record:
-            (("EVAL", child(e.kind, mode)), ("EVAL", child(e.fields, mode)), ("RECORD",), ("END",))
+            [EVAL(child(e.kind, mode)), EVAL(child(e.fields, mode)), RECORD, END]
         Len:
-            (("EVAL", child(e.of, mode)), ("TUPLE", "len"), ("LEN",), ("END",))
+            [EVAL(child(e.of, mode)), TUPLE("len"), LEN, END]
         Item:
-            (
-                ("EVAL", child(e.of, mode)),
-                ("TUPLE", "item"),
-                ("EVAL", child(e.at, mode)),
-                ("INT", "item"),
-                ("ITEM",),
-                ("END",),
-            )
+            [
+                EVAL(child(e.of, mode)),
+                TUPLE("item"),
+                EVAL(child(e.at, mode)),
+                INT("item"),
+                ITEM,
+                END,
+            ]
         Slice:
-            (
-                ("EVAL", child(e.of, mode)),
-                ("TUPLE", "slice"),
-                ("EVAL", child(e.start, mode)),
-                ("INT", "slice"),
-                ("EVAL", child(e.end, mode)),
-                ("INT", "slice"),
-                ("SLICE",),
-                ("END",),
-            )
+            [
+                EVAL(child(e.of, mode)),
+                TUPLE("slice"),
+                EVAL(child(e.start, mode)),
+                INT("slice"),
+                EVAL(child(e.end, mode)),
+                INT("slice"),
+                SLICE,
+                END,
+            ]
         Concat:
-            (
-                ("EVAL", child(e.left, mode)),
-                ("TUPLE", "concat"),
-                ("EVAL", child(e.right, mode)),
-                ("TUPLE", "concat"),
-                ("CONCAT",),
-                ("END",),
-            )
+            [
+                EVAL(child(e.left, mode)),
+                TUPLE("concat"),
+                EVAL(child(e.right, mode)),
+                TUPLE("concat"),
+                CONCAT,
+                END,
+            ]
         Let:
-            (
-                ("LETCHECK", e.name),
-                ("EVAL", child(e.value, mode)),
-                ("LETBIND", e.name, child(e.body, mode)),
-                ("END",),
-            )
+            [
+                LETCHECK(e.name),
+                EVAL(child(e.value, mode)),
+                LETBIND(e.name, child(e.body, mode)),
+                END,
+            ]
         Ref:
-            (("REF", e.target) ++ named_tail(e, mode), ("END",))
+            [["REF", e.target, ...named_tail(e, mode)], END]
         Closure:
-            (("CLOSURE", child(e.body, mode), e.params, e.captures), ("END",))
+            [CLOSURE(child(e.body, mode), e.params, e.captures), END]
         Apply:
-            (
-                ("EVAL", child(e.function, mode)), ("REFCHECK",)
-            ) ++ evals(e.args, 0, (), mode) ++ (("APPLY", len(e.args)), ("END",))
+            [
+                EVAL(child(e.function, mode)),
+                REFCHECK,
+                ...evals(e.args, 0, [], mode),
+                APPLY(len(e.args)),
+                END,
+            ]
         Applyv:
-            (
-                ("EVAL", child(e.function, mode)),
-                ("REFCHECK",),
-                ("EVAL", child(e.args, mode)),
-                ("TUPLE", "applyv"),
-                ("APPLYV",),
-                ("END",),
-            )
+            [
+                EVAL(child(e.function, mode)),
+                REFCHECK,
+                EVAL(child(e.args, mode)),
+                TUPLE("applyv"),
+                APPLYV,
+                END,
+            ]
         Linksof:
-            (("LINKS", e.target) ++ named_tail(e, mode), ("END",))
+            [["LINKS", e.target, ...named_tail(e, mode)], END]
         Read:
-            (("READ", e.cell), ("END",))
+            [READ(e.cell), END]
         Write:
-            (("EVAL", child(e.value, mode)), ("WRITE", e.cell), ("END",))
+            [EVAL(child(e.value, mode)), WRITE(e.cell), END]
         Code:
-            (("CODE", e.target) ++ named_tail(e, mode), ("END",))
+            [["CODE", e.target, ...named_tail(e, mode)], END]
         Catch:
-            (("CATCH", child(e.body, mode), none if len(e) == 2 else e.kinds), ("END",))
+            [CATCH(child(e.body, mode), none if len(e) == 2 else e.kinds), END]
         Raise:
-            (("EVAL", child(e.kind, mode)), ("EVAL", child(e.detail, mode)), ("FAIL",), ("END",))
+            [EVAL(child(e.kind, mode)), EVAL(child(e.detail, mode)), FAIL, END]
         Label:
             lower_op(e.body, mode)
         Add:
-            arithmetic("add", "ADD", e.left, e.right, mode)
+            arithmetic("add", ADD, e.left, e.right, mode)
         Sub:
-            arithmetic("sub", "SUB", e.left, e.right, mode)
+            arithmetic("sub", SUB, e.left, e.right, mode)
         Mul:
-            arithmetic("mul", "MUL", e.left, e.right, mode)
+            arithmetic("mul", MUL, e.left, e.right, mode)
         Lt:
-            arithmetic("lt", "LT", e.left, e.right, mode)
+            arithmetic("lt", LT, e.left, e.right, mode)
         else:
             if mode == 1:
                 lower_node(e)
             else:
                 failure("unknown operation")
 
-fn lower_node(e: Expr) -> tuple:
+fn lower_node(e: Expr) -> Instructions:
     match e:
         Quote:
-            evals(e.holes, 0, (), 1) ++ (("QUOTE", e.template, len(e.holes)), ("END",))
+            [...evals(e.holes, 0, [], 1), QUOTE(e.template, len(e.holes)), END]
         Unquote:
-            (("GOTO", child(e.code, 1)), ("END",))
+            [GOTO(child(e.code, 1)), END]
         Function:
-            (("EVAL", child(e.params, 1)), ("EVAL", child(e.body, 1)), ("FUNCTION",), ("END",))
+            [EVAL(child(e.params, 1)), EVAL(child(e.body, 1)), FUNCTION, END]
         Activate:
             if len(e.links) == len(e.values):
-                evals(e.values, 0, (), 1) ++ (("ACTIVATE", e.links, e.targets), ("END",))
+                [...evals(e.values, 0, [], 1), ACTIVATE(e.links, e.targets), END]
             else:
                 failure("activate needs link/value pairs")
         Trial:
             if len(e.links) == len(e.values):
-                evals(e.args, 0, (), 1) ++ evals(e.values, 0, (), 1) ++ (
-                    ("TRIAL", e.links, e.targets, e.problem, e.target, len(e.args)), ("END",)
-                )
+                [
+                    ...evals(e.args, 0, [], 1),
+                    ...evals(e.values, 0, [], 1),
+                    TRIAL(e.links, e.targets, e.problem, e.target, len(e.args)),
+                    END,
+                ]
             else:
-                evals(e.args, 0, (), 1) ++ failure("trial needs link/value pairs")
+                evals(e.args, 0, [], 1) ++ failure("trial needs link/value pairs")
         Invalid:
             failure(e.problem)
         else:
             failure("unknown operation")
 
-fn arithmetic(name, instruction, left: Child, right: Child, mode: Mode) -> tuple:
-    (
-        ("EVAL", child(left, mode)),
-        ("INT", name),
-        ("EVAL", child(right, mode)),
-        ("INT", name),
-        (instruction,),
-        ("END",),
-    )
+fn arithmetic(
+    name: str, instruction: Instruction, left: Child, right: Child, mode: Mode
+) -> Instructions:
+    [EVAL(child(left, mode)), INT(name), EVAL(child(right, mode)), INT(name), instruction, END]
 
-fn failure(problem) -> tuple:
-    (("RAISE", problem), ("END",))
+fn failure(problem) -> Instructions:
+    [RAISE(problem), END]
 
 # In mode 0 a child must be a whole expression, and no type says so. So calls that are not
 # proven are checked when they happen.
-fn lower(e: Expr) -> tuple:
+fn lower(e: Expr) -> Instructions:
     with {
         on_unknown: check,
     }
     lower_op(e, 0)
 
-fn compile_node(d: Descriptor) -> tuple:
+fn compile_node(d: Descriptor) -> Instructions:
     lower_op(d.e, 1)
 
 fn child(x: Child, mode: Mode):
@@ -213,30 +257,30 @@ fn child(x: Child, mode: Mode):
     else:
         x
 
-fn evals(e: Children, i: int in 0.., acc: tuple, mode: Mode) -> tuple:
+fn evals(e: Children, i: int in 0.., acc: Instructions, mode: Mode) -> Instructions:
     with {
         requires: i <= len(e),
         guarantees: len(result) == len(acc) + len(e) - i,
     }
     if i < len(e):
-        evals(e, i + 1, acc ++ (("EVAL", child(e[i], mode)),), mode)
+        evals(e, i + 1, [...acc, EVAL(child(e[i], mode))], mode)
     else:
         acc
 
-fn seq_code(e: Children, i: int in 0.., mode: Mode) -> tuple:
+fn seq_code(e: Children, i: int in 0.., mode: Mode) -> Instructions:
     with {
         requires: i < len(e),
     }
     if i == len(e) - 1:
-        (("GOTO", child(e[i], mode)),)
+        [GOTO(child(e[i], mode))]
     else:
-        (("EVAL", child(e[i], mode)), ("POP",)) ++ seq_code(e, i + 1, mode)
+        [EVAL(child(e[i], mode)), POP, ...seq_code(e, i + 1, mode)]
 
-fn named_tail(e: Expr, mode: Mode) -> tuple:
+fn named_tail(e: Expr, mode: Mode) -> Tail:
     if mode == 0:
-        ()
+        []
     else:
-        (e[2],)
+        [e[2]]
 
 fn self_lower():
-    apply(ref(lower), (code(lower)[1],))
+    apply(ref(lower), [code(lower)[1]])

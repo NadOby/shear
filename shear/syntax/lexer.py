@@ -50,7 +50,7 @@ _STRING = re.compile(r'"(?:[^"\\\x00-\x1f]|\\.)*"')
 _OPS = ("==", "!=", "<=", ">=", "+=", "->", "-=", "..", "++", "(", ")", "[", "]", "{", "}", ",", ":", "=", "+", "-", "*", "<", ">", ".", "|", "?")
 
 
-_CLOSING = {"(": ")", "{": "}"}
+_CLOSING = {"(": ")", "[": "]", "{": "}"}
 
 
 _NAME_ESCAPES = {"\\": "\\", "`": "`", "n": "\n", "r": "\r", "t": "\t"}
@@ -93,13 +93,13 @@ def _scan_name(line: str, start: int, number: int) -> tuple[str, int]:
 def tokenize(text: str) -> list[Token]:
     """Split program text into tokens, with INDENT and DEDENT for blocks.
 
-    Inside parentheses and braces the end of a line and the next indentation mean nothing.
+    Inside parentheses, brackets and braces the end of a line and the next indentation mean nothing.
     """
 
     tokens: list[Token] = []
     indents = [0]
     lines = text.split("\n")
-    opened: list[Token] = []  # each "(" or "{" that is not closed yet
+    opened: list[Token] = []  # each "(", "[" or "{" that is not closed yet
 
     for number, raw_line in enumerate(lines, 1):
         line = raw_line[:-1] if raw_line.endswith("\r") else raw_line

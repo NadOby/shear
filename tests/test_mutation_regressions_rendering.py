@@ -38,7 +38,7 @@ class SyntaxRenderingRegressionTests(unittest.TestCase):
         self.assertEqual(
             render(state, function),
             "fn f():\n"
-            '    raw(("trial", ("lit", 0), "target", ("lit", 1)))\n',
+            '    raw(["trial", ["lit", 0], "target", ["lit", 1]])\n',
         )
 
     def test_backquoted_names_round_trip_escaping(self) -> None:
@@ -119,11 +119,11 @@ class SyntaxRenderingRegressionTests(unittest.TestCase):
         for value, expected in (
             (
                 function_value,
-                "((fn(y): y) if x else 0,)",
+                "[(fn(y): y) if x else 0]",
             ),
             (
                 closure_value,
-                "((closure(y) captures(): y) if x else 0,)",
+                "[(closure(y) captures(): y) if x else 0]",
             ),
         ):
             with self.subTest(expected=expected):
@@ -193,7 +193,7 @@ class SyntaxRenderingRegressionTests(unittest.TestCase):
         )
 
         self.assertIn(
-            'raw(("let", "y",',
+            'raw(["let", "y",',
             text,
         )
         self.assertTrue(
@@ -250,7 +250,7 @@ class SyntaxRenderingRegressionTests(unittest.TestCase):
         self.assertEqual(
             render(state, function),
             "fn f(x):\n"
-            "    apply(x + x, (1, 2))\n",
+            "    apply(x + x, [1, 2])\n",
         )
 
     def test_write_uses_current_target_name(self) -> None:
@@ -334,7 +334,7 @@ class SyntaxRenderingRegressionTests(unittest.TestCase):
         self.assertEqual(
             render(state, function),
             "fn f(g):\n"
-            '    raw(("call", "g"))\n',
+            '    raw(["call", "g"])\n',
         )
 
     def test_empty_activate_renders_raw(self) -> None:
@@ -349,7 +349,7 @@ class SyntaxRenderingRegressionTests(unittest.TestCase):
         self.assertEqual(
             render(state, function),
             "fn f():\n"
-            '    raw(("activate",))\n',
+            '    raw(["activate"])\n',
         )
 
     def test_zero_argument_trial_renders_normally(self) -> None:
@@ -394,7 +394,7 @@ class SyntaxRenderingRegressionTests(unittest.TestCase):
         self.assertEqual(
             render(state, function),
             "fn f():\n"
-            '    raw(("trial", ("call",)))\n',
+            '    raw(["trial", ["call"]])\n',
         )
 
     def test_raw_fallback_preserves_malformed_shapes_and_maps_links(
@@ -405,7 +405,7 @@ class SyntaxRenderingRegressionTests(unittest.TestCase):
         cases = (
             (
                 ("activate", ("alias", "k")),
-                '("activate", ("target", "k"))',
+                '["activate", ["target", "k"]]',
             ),
             (
                 (
@@ -415,7 +415,7 @@ class SyntaxRenderingRegressionTests(unittest.TestCase):
                     ("lit", 0),
                     ("lit", 1),
                 ),
-                '("let", "x", ("call", "target"), ("lit", 0), ("lit", 1))',
+                '["let", "x", ["call", "target"], ["lit", 0], ["lit", 1]]',
             ),
             (
                 (
@@ -424,7 +424,7 @@ class SyntaxRenderingRegressionTests(unittest.TestCase):
                     ("call", "alias"),
                     ("lit", 0),
                 ),
-                '("label", "k", ("call", "target"), ("lit", 0))',
+                '["label", "k", ["call", "target"], ["lit", 0]]',
             ),
             (
                 (
@@ -434,7 +434,7 @@ class SyntaxRenderingRegressionTests(unittest.TestCase):
                     ("call", "alias"),
                     ("lit", 0),
                 ),
-                '("closure", ("x",), (), ("call", "target"), ("lit", 0))',
+                '["closure", ["x"], [], ["call", "target"], ["lit", 0]]',
             ),
         )
 
@@ -479,7 +479,7 @@ class SyntaxRenderingRegressionTests(unittest.TestCase):
         }))
 
         self.assertIn(
-            'raw(("quote", ("closure",',
+            'raw(["quote", ["closure",',
             render(state, function),
         )
 
@@ -500,7 +500,7 @@ class SyntaxRenderingRegressionTests(unittest.TestCase):
         self.assertEqual(
             render(state, function),
             "fn f(c):\n"
-            '    raw(("arg", "c"))\n',
+            '    raw(["arg", "c"])\n',
         )
 
 

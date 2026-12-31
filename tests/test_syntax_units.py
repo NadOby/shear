@@ -121,7 +121,7 @@ class TokenizerTests(unittest.TestCase):
 
 class ExpressionTests(unittest.TestCase):
     def test_literals(self) -> None:
-        self.assertEqual(body("(1, -2, true, false, none)"), (
+        self.assertEqual(body("[1, -2, true, false, none]"), (
             "tuple", ONE, ("lit", -2), ("lit", True), ("lit", False), ("lit", None),
         ))
         self.assertEqual(body('"a\\"b\\u0041 привет"'), ("lit", 'a"bA привет'))
@@ -296,7 +296,7 @@ class ShorthandTests(unittest.TestCase):
         ("x[0]", "item(x, 0)"),
         ("x[y + 1][0]", "item(item(x, y + 1), 0)"),
         ("(x ++ y)[0]", "item(concat(x, y), 0)"),
-        ("x ++ y ++ (1,)", "concat(concat(x, y), (1,))"),
+        ("[...x, ...y, 1]", "concat(concat(x, y), (1,))"),
         ("x ++ (y ++ x)", "concat(x, concat(y, x))"),
         ("x ++ y * 2", "concat(x, y * 2)"),
         ("len(x)[0] * x[1] == -1", "item(len(x), 0) * item(x, 1) == -1"),
@@ -330,9 +330,9 @@ class ShorthandTests(unittest.TestCase):
         ("(x == 1 and y == 2) and x < y", "x < y if (y == 2 if x == 1 else false) else false"),
         ("x or y == 1 and not y", "true if x else ((false if y else true) if y == 1 else false)"),
         ("(x or y) and x == y", "x == y if (true if x else y) else false"),
-        ("(x or y,)", "(true if x else y,)"),
-        ("(1 if x and y else x or y,)", "(1 if (y if x else false) else (true if x else y),)"),
-        ("(1 if x else false,)", "(1 if x else false,)"),
+        ("[x or y]", "(true if x else y,)"),
+        ("[1 if x and y else x or y]", "(1 if (y if x else false) else (true if x else y),)"),
+        ("[1 if x else false]", "[1 if x else false]"),
         ("quote(a and unquote(x))", "quote(unquote(x) if a else false)"),
     )
 
@@ -374,7 +374,7 @@ class ShorthandTests(unittest.TestCase):
         for value, text in (
             (("add", ("read", "a"), ("call", "h")), "total += g()"),
             (("add", ("read", "b"), ONE), "total += 1"),
-            (("add", ("read", "a"), odd), 'total += raw(("seq", ("arg", "x"), ("arg", "x")))'),
+            (("add", ("read", "a"), odd), 'total += raw(["seq", ["arg", "x"], ["arg", "x"]])'),
             (("concat", ("read", "a"), X), "total = total ++ x"),
         ):
             state = load(program({
@@ -392,7 +392,7 @@ class ShorthandTests(unittest.TestCase):
         shown = {
             inner: "x and x == 1",
             ("if", X, ("seq", inner), false): "x and x and x == 1",
-            ("tuple", inner): '(raw(("seq", ("eq", ("arg", "x"), ("lit", 1)))) if x else false,)',
+            ("tuple", inner): '[raw(["seq", ["eq", ["arg", "x"], ["lit", 1]]]) if x else false]',
         }
 
         for tree, text in shown.items():
@@ -401,15 +401,15 @@ class ShorthandTests(unittest.TestCase):
                 self.assertEqual(render(state, EntityID("f")), f"fn f(x):\n    {text}\n")
 
     def test_data_that_resembles_a_connective_prints_as_data(self) -> None:
-        for part, text in ((5, "5"), ((), "()"), ((3,), "(3,)"), (("eq",), '("eq",)'), (("add", 1), '("add", 1)')):
+        for part, text in ((5, "5"), ((), "[]"), ((3,), "[3]"), (("eq",), '["eq"]'), (("add", 1), '["add", 1]')):
             tree = ("lit", ("if", ("lit", 1), part, ("lit", False)))
             state = load(program({EntityID("f"): Function((), tree)}))
             with self.subTest(part=part):
                 self.assertEqual(
-                    render(state, EntityID("f")), f'fn f():\n    ("if", ("lit", 1), {text}, ("lit", false))\n')
+                    render(state, EntityID("f")), f'fn f():\n    ["if", ["lit", 1], {text}, ["lit", false]]\n')
 
     def test_slices_of_and_from_invalid_code_keep_it(self) -> None:
-        for source in ("raw(())[1:2]", "raw(5)[:2]", "x[raw(()):2]", "x[raw(0):2]", "x[raw(false):2]"):
+        for source in ("raw([])[1:2]", "raw(5)[:2]", "x[raw([]):2]", "x[raw(0):2]", "x[raw(false):2]"):
             text = f"fn f(x):\n    {source}\n"
             with self.subTest(source=source):
                 self.assertEqual(text_of(text), text)
@@ -418,7 +418,7 @@ class ShorthandTests(unittest.TestCase):
         data = ("lit", ("slice", (), 0, 1))
         self.assertEqual(
             render(load(program({EntityID("f"): Function((), data)})), EntityID("f")),
-            'fn f():\n    ("slice", (), 0, 1)\n')
+            'fn f():\n    ["slice", [], 0, 1]\n')
 
     def test_a_connective_ends_an_elif_chain(self) -> None:
         self.assertEqual(
@@ -471,7 +471,7 @@ class ShorthandTests(unittest.TestCase):
         odd = ("seq", X, X)
         tree = ("if", odd, ONE, ("if", odd, TWO, X))
         text = render(load(program({EntityID("f"): Function(("x",), tree)})), EntityID("f"))
-        raw = 'raw(("seq", ("arg", "x"), ("arg", "x")))'
+        raw = 'raw(["seq", ["arg", "x"], ["arg", "x"]])'
         self.assertEqual(
             text, f"fn f(x):\n    if {raw}:\n        1\n    elif {raw}:\n        2\n    else:\n        x\n")
 
@@ -791,7 +791,7 @@ class RenderTests(unittest.TestCase):
             (("lt", ("lt", X, Y), Z), "(x < y) < z"),
             (("eq", ("add", X, ONE), ("lit", -1)), "x + 1 == -1"),
             (("sub", X, ("lit", -1)), "x - -1"),
-            (("tuple", ("if", X, ("if", Y, X, Y), ("if", Z, X, Y))), "((x if y else y) if x else x if z else y,)"),
+            (("tuple", ("if", X, ("if", Y, X, Y), ("if", Z, X, Y))), "[(x if y else y) if x else x if z else y]"),
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.one(("x", "y", "z"), tree), f"fn f(x, y, z):\n    {text}\n")
@@ -831,17 +831,17 @@ class RenderTests(unittest.TestCase):
         cell = {c: CellDeclaration(IsKind("int"), 0), EntityID("f.links"): links(f, c=c)}
 
         for tree, text in (
-            (("frobnicate", ONE), 'raw(("frobnicate", ("lit", 1)))'),
-            (("add", ONE), 'raw(("add", ("lit", 1)))'),
-            (("call", "nowhere"), 'raw(("call", "nowhere"))'),
-            (("arg", "nowhere"), 'raw(("arg", "nowhere"))'),
-            (("unquote", ONE), 'raw(("unquote", ("lit", 1)))'),
-            (("seq",), 'raw(("seq",))'),
-            (("add", ("let", "a", X, ("arg", "a")), X), 'raw(("let", "a", ("arg", "x"), ("arg", "a"))) + x'),
-            (("add", ("write", "c", ONE), X), 'raw(("write", "c", ("lit", 1))) + x'),
-            (("quote", ("write", "c", ONE)), 'raw(("quote", ("write", "c", ("lit", 1))))'),
-            (("quote", ("bogus", 1)), 'raw(("quote", ("bogus", 1)))'),
-            (("quote", 5), 'raw(("quote", 5))'),
+            (("frobnicate", ONE), 'raw(["frobnicate", ["lit", 1]])'),
+            (("add", ONE), 'raw(["add", ["lit", 1]])'),
+            (("call", "nowhere"), 'raw(["call", "nowhere"])'),
+            (("arg", "nowhere"), 'raw(["arg", "nowhere"])'),
+            (("unquote", ONE), 'raw(["unquote", ["lit", 1]])'),
+            (("seq",), 'raw(["seq"])'),
+            (("add", ("let", "a", X, ("arg", "a")), X), 'raw(["let", "a", ["arg", "x"], ["arg", "a"]]) + x'),
+            (("add", ("write", "c", ONE), X), 'raw(["write", "c", ["lit", 1]]) + x'),
+            (("quote", ("write", "c", ONE)), 'raw(["quote", ["write", "c", ["lit", 1]]])'),
+            (("quote", ("bogus", 1)), 'raw(["quote", ["bogus", 1]])'),
+            (("quote", 5), 'raw(["quote", 5])'),
         ):
             with self.subTest(text=text):
                 self.assertEqual(
@@ -855,7 +855,7 @@ class RenderTests(unittest.TestCase):
                 ("x",),
                 ("apply", ("add", X, X), ONE),
             ),
-            "fn f(x):\n    apply(x + x, (1,))\n",
+            "fn f(x):\n    apply(x + x, [1])\n",
         )
 
     def test_raw_names_its_targets_by_their_current_entity_names(self) -> None:
@@ -867,7 +867,7 @@ class RenderTests(unittest.TestCase):
         }))
         text = render(state, f)
 
-        self.assertEqual(text, 'fn f(x):\n    raw(("write", "c", ("lit", 1))) + x\n')
+        self.assertEqual(text, 'fn f(x):\n    raw(["write", "c", ["lit", 1]]) + x\n')
 
         again = parse(text, base=parse("cell c: int = 7\n"))
 
@@ -886,13 +886,13 @@ class RenderTests(unittest.TestCase):
             (True, "true"),
             (None, "none"),
             ("a\nб", '"a\\nб"'),
-            ((1, (2,), ()), "(1, (2,), ())"),
+            ((1, (2,), ()), "[1, [2], []]"),
             (("lit", 1), "quote(1)"),
             (("arg", "q"), "quote(q)"),
             (("add", ("lit", 1), ("arg", "q")), "quote(1 + q)"),
-            (("x",), '("x",)'),
-            (("unquote", ("lit", 1)), '("unquote", ("lit", 1))'),
-            (("lit", (1, 2)), '("lit", (1, 2))'),
+            (("x",), '["x"]'),
+            (("unquote", ("lit", 1)), '["unquote", ["lit", 1]]'),
+            (("lit", (1, 2)), '["lit", [1, 2]]'),
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.one(("x",), ("lit", value)), f"fn f(x):\n    {text}\n")
@@ -931,16 +931,16 @@ class RenderTests(unittest.TestCase):
             "    quote(literal(x))\n"
             "    fn(q): q + 1\n"
             "    fn(q): q + 1\n"
-            '    function(("q",), quote(q))\n'
+            '    function(["q"], quote(q))\n'
             "    function(x, quote(1))\n"
             '    activate(g = fn(): "new")\n'
             "    activate(g.lbl = quote(g(q)))\n"
             "    trial(g(x), g = fn(q): q)\n"
             "    label(step, x + 1)\n"
             "    x(y)\n"
-            "    apply(x, (1,))\n"
-            "    ()\n"
-            "    (x,)\n"
+            "    apply(x, [1])\n"
+            "    []\n"
+            "    [x]\n"
             "    ref(g)\n"
             "    code(g)\n"
             "    linksof(g)\n",
@@ -969,7 +969,7 @@ class RenderTests(unittest.TestCase):
             f: Function(("g",), ("arg", "g")),
         }, "f")
 
-        self.assertEqual(text, 'fn f(g):\n    raw(("arg", "g"))\n')
+        self.assertEqual(text, 'fn f(g):\n    raw(["arg", "g"])\n')
 
     def test_a_link_name_that_is_not_its_target_prints_the_target(self) -> None:
         g, f = EntityID("target"), EntityID("f")
@@ -1003,7 +1003,7 @@ class RenderTests(unittest.TestCase):
 
         self.assertEqual(
             render_program(state),
-            "cell a: tuple = (1, \"x\")\n"
+            "cell a: tuple = [1, \"x\"]\n"
             "cell b: int in ..5 = -1\n"
             "cell e: entity = none\n"
             "# cell odd: not expressible in the syntax\n"
@@ -1017,7 +1017,7 @@ class RenderTests(unittest.TestCase):
     def test_text_is_a_fixpoint_and_renders_what_it_parsed(self) -> None:
         source = (
             "cell counter: int in 0..100 = 0\n"
-            "cell names: tuple = (\"a\", (1,), ())\n"
+            "cell names: tuple = [\"a\", [1], []]\n"
             "\n"
             "fn fib(n):\n"
             "    if n < 2:\n"
@@ -1031,7 +1031,7 @@ class RenderTests(unittest.TestCase):
             "    counter += 1\n"
             "    activate(fib = fn(n): n * literal(k), install.step = quote(unquote(k)))\n"
             "    label(step, trial(fib(1), fib = fn(n): n))\n"
-            "    (apply(ref(fib), (1,)), code(fib), linksof(fib), len(names), quote(z(1)))\n"
+            "    [apply(ref(fib), [1]), code(fib), linksof(fib), len(names), quote(z(1))]\n"
         )
 
         self.assertEqual(text_of(source), source)

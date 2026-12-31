@@ -1,4 +1,4 @@
-"""GH-300: line breaks inside parentheses (docs/experimental/GH-300-plan.md)."""
+"""GH-300: line breaks inside parentheses (docs/experimental/GH-300-plan.md), and in lists (GH-306)."""
 
 import random
 import re
@@ -20,7 +20,7 @@ def everything(state):
 
 
 def spread(text):
-    """``text`` with a break after every parenthesis and comma inside parentheses."""
+    """``text`` with a break after every bracket and comma inside brackets."""
     out, depth, string, quoted = [], 0, False, False
     for at, char in enumerate(text):
         escaped = at and text[at - 1] == "\\"
@@ -31,9 +31,9 @@ def spread(text):
         if string or quoted or char in '"`':
             out.append(char)
             continue
-        depth += (char == "(") - (char == ")")
-        out.append("\n)" if char == ")" else char)
-        if depth and char in "(,":
+        depth += (char in "([") - (char in ")]")
+        out.append("\n" + char if char in ")]" else char)
+        if depth and char in "([,":
             out.append("  # a comment (\n\n" + " " * (at % 7))
     return "".join(out)
 
@@ -93,10 +93,14 @@ class ReadTests(unittest.TestCase):
         self.assertError("fn f(\n", "never closed", 1, 5)
         self.assertError("fn f():\n    1)\n    2\n", "unexpected", 2, 6)
 
-    def test_only_parentheses_continue_a_line(self):
-        for text in ("fn f(a):\n    a +\n    1\n", "fn f(a):\n    a[\n    1]\n", "fn f(a):\n    a \\\n    + 1\n"):
+    def test_only_brackets_continue_a_line(self):
+        for text in ("fn f(a):\n    a +\n    1\n", "fn f(a):\n    a \\\n    + 1\n"):
             with self.subTest(text=text), self.assertRaises(SourceError):
                 parse(text)
+
+    def test_an_index_may_break(self):
+        self.assertEqual(everything(parse("fn f(a):\n    a[\n1\n  ][0:\n1]\n")),
+                         everything(parse("fn f(a):\n    a[1][0:1]\n")))
 
     def test_three_dots_stay_together(self):
         with self.assertRaises(SourceError):
@@ -109,25 +113,25 @@ class PrintTests(unittest.TestCase):
 
     def test_the_limit(self):
         for size, broken in ((LIMIT, False), (LIMIT + 1, True)):
-            word = "x" * (size - len('    ("", 1)'))
-            line = f'    (\n        "{word}",\n        1,\n    )' if broken else f'    ("{word}", 1)'
+            word = "x" * (size - len('    ["", 1]'))
+            line = f'    [\n        "{word}",\n        1,\n    ]' if broken else f'    ["{word}", 1]'
             with self.subTest(size=size):
-                state = parse(f'fn f():\n    ("{word}", 1)\n')
+                state = parse(f'fn f():\n    ["{word}", 1]\n')
                 self.assertEqual(render(load(state), EntityID("f")), f"fn f():\n{line}\n")
                 self.assertPrints(f"fn f():\n{line}\n")
 
     def test_one_part_for_each_line(self):
         a, b = "a" * 60, "b" * 60
-        self.assertPrints(f'fn f(x):\n    (\n        "{a}",\n        (x, 1),\n        "{b}",\n    )\n')
+        self.assertPrints(f'fn f(x):\n    [\n        "{a}",\n        [x, 1],\n        "{b}",\n    ]\n')
         self.assertPrints(f'fn f(x):\n    f(\n        "{a}",\n        "{b}"\n    )\n')
-        self.assertPrints(f'fn f(x):\n    let y = f(1) ++ (\n        "{a}",\n        "{b}",\n    ) ++ (1, 2)\n    y\n')
-        self.assertPrints(f'fn f(x):\n    (\n        f(\n            "{a}",\n            "{b}"\n        ),\n        1,\n    )\n')
+        self.assertPrints(f'fn f(x):\n    let y = f(1) + [\n        "{a}",\n        "{b}",\n    ] + [1, 2]\n    y\n')
+        self.assertPrints(f'fn f(x):\n    [\n        f(\n            "{a}",\n            "{b}"\n        ),\n        1,\n    ]\n')
 
     def test_a_group_and_a_tuple_of_one(self):
         a = "a" * 92
         self.assertPrints(f'fn f(x):\n    (\n        x == "{a[:80]}"\n    ) == (1 == 2)\n')
-        self.assertPrints(f'fn f(x):\n    (\n        "{a}",\n    )\n')
-        self.assertPrints(f'fn f(x):\n    (\n        (\n            "{a[:84]}",\n            12345,\n        ),\n    )\n')
+        self.assertPrints(f'fn f(x):\n    [\n        "{a}a",\n    ]\n')
+        self.assertPrints(f'fn f(x):\n    [\n        [\n            "{a[:84]}",\n            12345,\n        ],\n    ]\n')
 
     def test_declarations(self):
         names = [f"parameter_{at}" for at in range(8)]
@@ -137,17 +141,17 @@ class PrintTests(unittest.TestCase):
         self.assertPrints(f"type T =\n    A(\n        {lines.replace(chr(10), chr(10) + '    ')}\n    )\n    B(x)\n")
         self.assertPrints(f"fn f(\n    {lines}\n) -> int:\n    1\n")
         values = ",\n    ".join(f'"{name * 2}"' for name in names)
-        self.assertPrints(f"cell c: tuple = (\n    {values},\n)\n")
+        self.assertPrints(f"cell c: tuple = [\n    {values},\n]\n")
 
     def test_a_line_with_nothing_to_open(self):
         a = "a" * 120
         self.assertPrints(f'fn f():\n    "{a}"\n')
         self.assertPrints(f'fn f(x):\n    x == "{a}"\n')
-        self.assertPrints(f'fn f(x):\n    if () == "{a}":\n        1\n    else:\n        2\n')
+        self.assertPrints(f'fn f(x):\n    if [] == "{a}":\n        1\n    else:\n        2\n')
 
     def test_wide_and_long_lines_are_fast(self):
         start = perf_counter()
-        for text in ("(" + ", ".join(f"(a, {at})" for at in range(5000)) + ")", " ++ ".join(["(a, b)"] * 90)):
+        for text in ("[" + ", ".join(f"[a, {at}]" for at in range(5000)) + "]", " ++ ".join(["[a, b]"] * 90)):
             self.assertPrints(render_program(load(parse(f"fn f(a, b):\n    {text}\n"))))
         self.assertLess(perf_counter() - start, 20)
 
@@ -155,28 +159,40 @@ class PrintTests(unittest.TestCase):
         """They stay together as long as they fit."""
         for size, broken in ((LIMIT, False), (LIMIT + 1, True)):
             word = "x" * (size - 8 - len('"", 1'))
-            inside = f'"{word}",\n        1,' if broken else f'"{word}", 1'
+            inside = f'"{word}",\n        1' if broken else f'"{word}", 1'
             with self.subTest(size=size):
-                self.assertPrints(f"fn f(x):\n    x[1] == (\n        {inside}\n    )\n")
+                self.assertPrints(f"fn f(x):\n    x[1] == f(\n        {inside}\n    )\n")
+
+    def test_a_list_has_a_line_for_each_part(self):
+        """Also where all parts would fit on one line, unlike the parts of a call."""
+        a = "a" * 80
+        self.assertPrints(f'fn f(x):\n    x[1] == [\n        "{a}",\n        1,\n        ...x,\n    ]\n')
+        self.assertPrints(f'fn f(x):\n    x[1] == x(\n        "{a}", 1, x\n    )\n')
+
+    def test_an_index_never_opens(self):
+        for value in ("x", "x[1]", "f(1)", "`x y`", "x_", "x1", '"b"'):
+            line = f'    {value}["{"a" * 100}"]\n'
+            with self.subTest(value=value):
+                self.assertPrints(f"fn f(x, x_, x1, `x y`):\n{line}")
 
     def test_a_part_with_its_comma_at_the_limit(self):
         for size, opens in ((LIMIT, False), (LIMIT + 1, True)):
-            word = "x" * (size - 8 - len('("", 12345),'))
-            part = f'(\n            "{word}",\n            12345,\n        ),' if opens else f'("{word}", 12345),'
+            word = "x" * (size - 8 - len('["", 12345],'))
+            part = f'[\n            "{word}",\n            12345,\n        ],' if opens else f'["{word}", 12345],'
             with self.subTest(size=size):
-                self.assertPrints(f"fn f(x):\n    (\n        x,\n        {part}\n        x,\n    )\n")
+                self.assertPrints(f"fn f(x):\n    [\n        x,\n        {part}\n        x,\n    ]\n")
 
     def test_the_longest_group_opens(self):
         a, b = "a" * 60, "b" * 20
-        self.assertPrints(f'fn f(x):\n    (\n        "{a}", 1\n    ) ++ ("{b}", 2) ++ ("{b}", 3)\n')
-        self.assertPrints(f'fn f(x):\n    ("{b}", 2) ++ (\n        "{a}", 1\n    ) ++ ("{b}", 3)\n')
+        self.assertPrints(f'fn f(x):\n    [\n        "{a}",\n        1,\n    ] ++ ["{b}", 2] ++ ["{b}", 3]\n')
+        self.assertPrints(f'fn f(x):\n    ["{b}", 2] ++ [\n        "{a}",\n        1,\n    ] ++ ["{b}", 3]\n')
 
     def test_every_kind_of_call_has_no_last_comma(self):
         a, b = "a" * 60, "b" * 60
         for name in ("f", "f_", "`f(`", "f1", "ff"):
             with self.subTest(name=name):
                 self.assertPrints(f'fn {name}(x):\n    {name}(\n        "{a}",\n        "{b}"\n    )\n')
-        self.assertPrints(f'fn f(x):\n    x == (\n        "{a}",\n        "{b}",\n    )\n')
+        self.assertPrints(f'fn f(x):\n    x == [\n        "{a}",\n        "{b}",\n    ]\n')
 
     def test_a_small_group_stays_closed(self):
         a = "a" * 100
@@ -189,15 +205,15 @@ class PrintTests(unittest.TestCase):
         for depth in (18, 19, 30, 100):
             text = "1" + "2" * 100
             for _ in range(depth):
-                text = f"({text},)"
+                text = f"[{text}]"
             printed = render_program(load(parse(f"cell c: tuple = {text}\n")))
             with self.subTest(depth=depth):
-                self.assertEqual(printed.count("(\n"), min(depth, 20))
+                self.assertEqual(printed.count("[\n"), min(depth, 20))
                 self.assertEqual(render_program(load(parse(printed))), printed)
 
     def test_text_that_looks_like_parentheses(self):
-        self.assertPrints(f'fn f():\n    (\n        "{"(,)" * 20}",\n        "{"a" * 40}",\n    )\n')
-        self.assertPrints(f'fn f(`{"(,)" * 20}`):\n    (\n        `{"(,)" * 20}`,\n        "{"a" * 40}",\n    )\n')
+        self.assertPrints(f'fn f():\n    [\n        "{"(,)" * 20}",\n        "{"a" * 40}",\n    ]\n')
+        self.assertPrints(f'fn f(`{"(,)" * 20}`):\n    [\n        `{"(,)" * 20}`,\n        "{"a" * 40}",\n    ]\n')
 
 
 class GeneratedTests(unittest.TestCase):
@@ -227,9 +243,10 @@ class GeneratedTests(unittest.TestCase):
         for line in text.splitlines():
             if len(line) > LIMIT and not line.startswith("#"):
                 bare = re.sub(r'"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`', "_", line)
-                found = [] if len(line) - len(line.lstrip()) > DEEP else re.findall(r"\(([^()]*)\)", bare)
+                found = [] if len(line) - len(line.lstrip()) > DEEP else re.findall(r"\(([^()\[\]]*)\)", bare)
+                found += [] if found else re.findall(r"(?:^|[ (\[.])\[([^()\[\]]*)\]", bare)
                 self.assertLess(max(map(len, found), default=0), SMALL, line)
-        return text.count("(\n")
+        return text.count("(\n") + text.count("[\n")
 
     def test_generated_programs(self):
         opened = 0

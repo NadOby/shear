@@ -31,7 +31,7 @@ class KnownTests(unittest.TestCase):
 
     def test_a_field_may_have_a_reserved_name(self):
         text = "record R(function: int, in, `a b`?, not?)\n\n"
-        lines = "fn f(r: R):\n    (r.function, r.in, r.`a b`, r.not)\n"
+        lines = "fn f(r: R):\n    [r.function, r.in, r.`a b`, r.not]\n"
         state = load(parse(text + lines))
         self.assertTrue(render_program(state).startswith(text))
         self.assertTrue(render_program(state).endswith(lines))
@@ -51,7 +51,7 @@ class KnownTests(unittest.TestCase):
                       '    let op = t[0]\n    closure(t) captures(op): 0 if op == "leaf" and t[1] == 1 else 1\n',
                       '    let op = t[0]\n    closure(op) captures(t): 0 if op == "leaf" and t[1] == 1 else 1\n',
                       "    match t:\n        Leaf:\n            let t = u\n            t[1]\n        else:\n            0\n",
-                      "    (quote(t[1]), quote(e[0]), fn(e): e[0])\n"):
+                      "    [quote(t[1]), quote(e[0]), fn(e): e[0]]\n"):
             text = TREE + EDGE + "fn f(t: Tree, u: Tree, e: Edge):\n" + lines
             with self.subTest(lines=lines):
                 self.assertTrue(render(load(parse(text)), F).endswith("e: Edge):\n" + lines))
@@ -67,10 +67,10 @@ class KnownTests(unittest.TestCase):
     def test_a_shape_never_changes_code_as_data(self):
         """In a quote or an ``fn`` body the name is a parameter, with or without the type."""
         types = "record R(a)\ntype T =\n    A(x)\n"
-        lines = "fn f(x):\n    (fn(A): A(1, 2), fn(R): R(1, 2), quote(A(1, 2)))\n"
+        lines = "fn f(x):\n    [fn(A): A(1, 2), fn(R): R(1, 2), quote(A(1, 2))]\n"
         self.assertEqual(code(parse(types + lines)), code(parse(lines)))
         self.assertEqual(render(load(parse(types + lines)), F), lines)
-        self.assertEqual(code(parse(types + "fn f(A):\n    A(1, 2)\n")), code(parse("fn f(A):\n    A(1, 2)\n")))
+        self.assertEqual(code(parse(types + "fn f(x):\n    fn(A): A(1, 2)\n")), code(parse("fn f(x):\n    fn(A): A(1, 2)\n")))
 
     def test_else_is_a_word(self):
         with self.assertRaisesRegex(SourceError, "has no shape 'else'"):
@@ -94,14 +94,14 @@ class KnownTests(unittest.TestCase):
 
     def test_what_ends_a_match(self):
         """The rest of the chain may be any expression, also one that looks like a case."""
-        for other in ("()", '(t[0] == "node", 1, 2)', "0", "t"):
+        for other in ("[]", '[t[0] == "node", 1, 2]', "0", "t"):
             lines = f"    match t:\n        Leaf:\n            1\n        else:\n            {other}\n"
             with self.subTest(other=other):
                 self.assertTrue(render(load(parse(TREE + "fn f(t: Tree):\n" + lines)), F).endswith(lines))
 
     def test_a_closure_that_reads_a_name_it_lacks_prints_whole(self):
-        for body in ('("arg", "y")', '("tuple", ("arg", "x"), ("arg", "y"))'):
-            lines = f'    raw(("closure", ("x",), (), {body}))\n'
+        for body in ('["arg", "y"]', '["tuple", ["arg", "x"], ["arg", "y"]]'):
+            lines = f'    raw(["closure", ["x"], [], {body}])\n'
             with self.subTest(body=body):
                 self.assertEqual(render(load(parse("fn f(y):\n" + lines)), F), "fn f(y):\n" + lines)
 

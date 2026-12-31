@@ -114,7 +114,7 @@ fn kind_of(x):
     item(inspect(x), 0)
 
 fn int_constraint():
-    record("constraint", ("is_kind", ("int",)))
+    record("constraint", ["is_kind", ["int"]])
 """
         state = load(parse(source))
         rt = Runtime(state)
@@ -128,7 +128,7 @@ fn int_constraint():
         text = render_program(state)
         self.assertIn("inspect(x)[0]", text)
         self.assertIn(
-            'record("constraint", ("is_kind", ("int",)))',
+            'record("constraint", ["is_kind", ["int"]])',
             text,
         )
         self.assertEqual(render_program(load(parse(text))), text)

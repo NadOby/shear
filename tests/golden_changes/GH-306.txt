@@ -1,0 +1,15 @@
+# GH-306: only the text digest changes. Lists print in [ ] and with `...`; graph,
+# bytecode and results stay the same.
+programs/account_report
+programs/bootstrap
+programs/checked_compile
+programs/compiler
+programs/insertion_sort
+programs/instrument
+programs/lookup
+programs/make_adder
+programs/map
+programs/map_long_tuple
+programs/power_compiler
+programs/safe_install
+programs/sort_swap

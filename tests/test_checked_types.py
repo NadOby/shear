@@ -282,9 +282,9 @@ fn main(n: int):
         self.assertEqual(run(runtime, E("main"), ("dot",)), 2)
         frame = runtime.enter(E("main"))
         with self.assertRaises(ContractRejected):
-            runtime.activate(self.edited(runtime, ("    Dot()\n", "")))
+            runtime.activate(self.edited(runtime, ("    Dot\n", "")))
         frame.release()
-        runtime.activate(self.edited(runtime, ("    Dot()\n", "")))
+        runtime.activate(self.edited(runtime, ("    Dot\n", "")))
         self.assertFails(runtime, "main", ("dot",))
 
 
