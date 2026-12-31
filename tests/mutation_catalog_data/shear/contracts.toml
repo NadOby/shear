@@ -256,3 +256,13 @@ reason = """
 Callers use the answer only as true or false, so None in place of False is
 unobservable.
 """
+
+[[survivor]]
+kind = "boolean"
+source = "return (scope[name], ()) if isinstance(name, str) and name in scope else None"
+occurrence = 0
+classification = "equivalent"
+reason = """
+A name that is not in scope has no value. The code after it is not followed, so nobody
+asks for its place.
+"""
