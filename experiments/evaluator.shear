@@ -1,0 +1,304 @@
+# The constraint evaluator of shear/examples/constraint_evaluator.py with types and contracts
+# (GH-310). The code is the same. It is proven that every verdict is one of the three below,
+# and that no function leaves more budget than it got: without a limit there is none after it
+# either.
+#
+# The parts of a constraint come from a map, and no type describes those. So the functions
+# that take such a part check it when they are called.
+
+type Budget = none | int in 0..
+
+record Outcome(verdict: Verdict, remaining: Budget)
+
+record Step(allowed: bool, remaining: Budget)
+
+type Verdict = "unknown" | "violated" | "satisfied"
+
+fn `constraint.budget.step`(remaining: Budget) -> Step:
+    with {
+        guarantees: result.remaining == none if remaining == none else result.remaining <= remaining,
+    }
+    if remaining == none:
+        [true, remaining]
+    elif remaining == 0:
+        [false, remaining]
+    else:
+        [true, remaining - 1]
+
+fn `constraint.eval.all`(
+    subject, parts: tuple, index: int in 0.., remaining: Budget, seen_unknown: bool
+) -> Outcome:
+    with {
+        guarantees: result.remaining == none if remaining == none else result.remaining <= remaining,
+        on_unknown: check,
+    }
+    if index < len(parts):
+        let child = `constraint.evaluate`(subject, parts[index], remaining)
+        if child.verdict == "violated":
+            child
+        else:
+            `constraint.eval.all`(
+                subject,
+                parts,
+                index + 1,
+                child.remaining,
+                child.verdict == "unknown" or seen_unknown
+            )
+    else:
+        ["unknown" if seen_unknown else "satisfied", remaining]
+
+fn `constraint.eval.any`(
+    subject, parts: tuple, index: int in 0.., remaining: Budget, seen_unknown: bool
+) -> Outcome:
+    with {
+        guarantees: result.remaining == none if remaining == none else result.remaining <= remaining,
+        on_unknown: check,
+    }
+    if index < len(parts):
+        let child = `constraint.evaluate`(subject, parts[index], remaining)
+        if child.verdict == "satisfied":
+            child
+        else:
+            `constraint.eval.any`(
+                subject,
+                parts,
+                index + 1,
+                child.remaining,
+                child.verdict == "unknown" or seen_unknown
+            )
+    else:
+        ["unknown" if seen_unknown else "violated", remaining]
+
+fn `constraint.eval.find_role`(
+    subject, name, part, index: int in 0.., remaining: Budget
+) -> Outcome:
+    with {
+        guarantees: result.remaining == none if remaining == none else result.remaining <= remaining,
+    }
+    if index < len(subject):
+        let entry = subject[index]
+        if entry[0] == name:
+            `constraint.evaluate`(entry[1], part, remaining)
+        else:
+            `constraint.eval.find_role`(subject, name, part, index + 1, remaining)
+    else:
+        ["violated", remaining]
+
+fn `constraint.eval.node`(subject, constraint, remaining: Budget) -> Outcome:
+    with {
+        guarantees: result.remaining == none if remaining == none else result.remaining <= remaining,
+    }
+    let form = constraint["form"]
+    let arguments = constraint["arguments"]
+    if form == "is_kind":
+        [`constraint.primitive.is_kind`(subject, arguments[0]), remaining]
+    elif form == "int_range":
+        [`constraint.primitive.int_range`(subject, arguments[0], arguments[1]), remaining]
+    elif form == "length":
+        [`constraint.primitive.length`(subject, arguments[0], arguments[1]), remaining]
+    elif form == "one_of":
+        [`constraint.primitive.one_of`(subject, arguments[0]), remaining]
+    elif form == "all_of":
+        `constraint.eval.all`(subject, arguments[0], 0, remaining, false)
+    elif form == "any_of":
+        `constraint.eval.any`(subject, arguments[0], 0, remaining, false)
+    elif form == "not":
+        let child = `constraint.evaluate`(subject, arguments[0], remaining)
+        [`constraint.logic.not`(child.verdict), child.remaining]
+    elif form == "role":
+        `constraint.eval.role`(subject, arguments[0], arguments[1], remaining)
+    elif form == "part":
+        `constraint.eval.part`(subject, arguments[0], arguments[1], remaining)
+    elif form == "rest":
+        `constraint.eval.rest`(subject, arguments[0], arguments[1], remaining)
+    elif form == "external":
+        ["unknown", remaining]
+    elif form == "named":
+        ["unknown", remaining]
+    else:
+        raise("constraint_form", "unknown constraint form")
+
+fn `constraint.eval.part`(subject, at: int in 0.., part, remaining: Budget) -> Outcome:
+    with {
+        guarantees: result.remaining == none if remaining == none else result.remaining <= remaining,
+        on_unknown: check,
+    }
+    if inspect(subject)[0] == "tuple":
+        if at < len(subject):
+            `constraint.evaluate`(subject[at], part, remaining)
+        else:
+            ["violated", remaining]
+    else:
+        ["violated", remaining]
+
+fn `constraint.eval.rest`(subject, start: int in 0.., part, remaining: Budget) -> Outcome:
+    with {
+        guarantees: result.remaining == none if remaining == none else result.remaining <= remaining,
+        on_unknown: check,
+    }
+    if inspect(subject)[0] == "tuple":
+        `constraint.eval.rest_scan`(subject, start, part, remaining, false)
+    else:
+        ["violated", remaining]
+
+fn `constraint.eval.rest_scan`(
+    subject, index: int in 0.., part, remaining: Budget, seen_unknown: bool
+) -> Outcome:
+    with {
+        guarantees: result.remaining == none if remaining == none else result.remaining <= remaining,
+    }
+    if index < len(subject):
+        let child = `constraint.evaluate`(subject[index], part, remaining)
+        if child.verdict == "violated":
+            child
+        else:
+            `constraint.eval.rest_scan`(
+                subject,
+                index + 1,
+                part,
+                child.remaining,
+                child.verdict == "unknown" or seen_unknown
+            )
+    else:
+        ["unknown" if seen_unknown else "satisfied", remaining]
+
+fn `constraint.eval.role`(subject, name, part, remaining: Budget) -> Outcome:
+    with {
+        guarantees: result.remaining == none if remaining == none else result.remaining <= remaining,
+    }
+    if inspect(subject)[0] == "map":
+        `constraint.eval.find_role`(subject, name, part, 0, remaining)
+    else:
+        ["violated", remaining]
+
+fn `constraint.evaluate`(subject, constraint, remaining: Budget) -> Outcome:
+    with {
+        guarantees: result.remaining == none if remaining == none else result.remaining <= remaining,
+    }
+    let step = `constraint.budget.step`(remaining)
+    if step.allowed:
+        `constraint.eval.node`(subject, constraint, step.remaining)
+    else:
+        ["unknown", step.remaining]
+
+fn `constraint.logic.all`(left: Verdict, right: Verdict) -> Verdict:
+    if left == "violated":
+        "violated"
+    elif right == "violated":
+        "violated"
+    elif left == "unknown":
+        "unknown"
+    elif right == "unknown":
+        "unknown"
+    else:
+        "satisfied"
+
+fn `constraint.logic.any`(left: Verdict, right: Verdict) -> Verdict:
+    if left == "satisfied":
+        "satisfied"
+    elif right == "satisfied":
+        "satisfied"
+    elif left == "unknown":
+        "unknown"
+    elif right == "unknown":
+        "unknown"
+    else:
+        "violated"
+
+fn `constraint.logic.not`(value: Verdict) -> Verdict:
+    if value == "satisfied":
+        "violated"
+    elif value == "violated":
+        "satisfied"
+    else:
+        "unknown"
+
+fn `constraint.primitive.equal_items`(left, right, index: int in 0..) -> bool:
+    if index < len(left):
+        if `constraint.primitive.value_equal`(left[index], right[index]):
+            `constraint.primitive.equal_items`(left, right, index + 1)
+        else:
+            false
+    else:
+        true
+
+fn `constraint.primitive.int_range`(subject, minimum: none | int, maximum: none | int) -> Verdict:
+    with {
+        on_unknown: check,
+    }
+    if inspect(subject)[0] == "int":
+        if minimum == none:
+            if maximum == none:
+                "satisfied"
+            elif maximum < subject:
+                "violated"
+            else:
+                "satisfied"
+        elif subject < minimum:
+            "violated"
+        elif maximum == none:
+            "satisfied"
+        elif maximum < subject:
+            "violated"
+        else:
+            "satisfied"
+    else:
+        "violated"
+
+fn `constraint.primitive.is_kind`(subject, kind) -> Verdict:
+    if inspect(subject)[0] == kind:
+        "satisfied"
+    else:
+        "violated"
+
+fn `constraint.primitive.length`(subject, minimum: none | int, maximum: none | int) -> Verdict:
+    with {
+        on_unknown: check,
+    }
+    let kind = inspect(subject)[0]
+    if true if kind == "str" else true if kind == "bytes" else true if kind == "tuple" else true if kind == "list" else true if kind == "map" else false:
+        if minimum == none:
+            if maximum == none:
+                "satisfied"
+            elif maximum < len(subject):
+                "violated"
+            else:
+                "satisfied"
+        elif len(subject) < minimum:
+            "violated"
+        elif maximum == none:
+            "satisfied"
+        elif maximum < len(subject):
+            "violated"
+        else:
+            "satisfied"
+    else:
+        "violated"
+
+fn `constraint.primitive.one_of`(subject, values: tuple) -> Verdict:
+    with {
+        on_unknown: check,
+    }
+    `constraint.primitive.one_of_scan`(subject, values, 0)
+
+fn `constraint.primitive.one_of_scan`(subject, values: tuple, index: int in 0..) -> Verdict:
+    if index < len(values):
+        if `constraint.primitive.value_equal`(subject, values[index]):
+            "satisfied"
+        else:
+            `constraint.primitive.one_of_scan`(subject, values, index + 1)
+    else:
+        "violated"
+
+fn `constraint.primitive.value_equal`(left, right) -> bool:
+    let kind = inspect(left)[0]
+    if kind == inspect(right)[0]:
+        if true if kind == "tuple" else true if kind == "list" else true if kind == "map" else true if kind == "cell" else true if kind == "constraint" else true if kind == "relation" else false:
+            if len(left) == len(right):
+                `constraint.primitive.equal_items`(left, right, 0)
+            else:
+                false
+        else:
+            left == right
+    else:
+        false

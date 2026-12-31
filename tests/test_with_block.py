@@ -194,6 +194,97 @@ class GuaranteeTests(Case):
         self.refuse(text + "fn main(x: int, c):\n    if c == 3:\n        big(x)\n    else:\n        need(x)\n", result="unknown")
 
 
+class CasesTests(Case):
+    """Promises that say something else in each case."""
+
+    LESS = block("less(x: none | int) -> none | int", "guarantees: result == none if x == none else result <= x", body="x")
+    NEED = block("need(x: none | int, y: none | int)", "requires: y == none if x == none else y <= x", body="0")
+
+    def test_a_promise_is_passed_on(self):
+        chain = block("twice(x: none | int) -> none | int", "guarantees: result == none if x == none else result <= x",
+                      body="less(less(x))")
+        self.accept(self.LESS + chain)
+        self.accept(self.LESS + chain.replace("less(less(x))", "less(less(less(less(x))))"))
+        self.accept(self.LESS + self.NEED + "fn main(x: none | int):\n    let a = less(x)\n    let b = less(a)\n    need(x, b)\n")
+        self.refuse(self.LESS + self.NEED + "fn main(x: none | int):\n    let a = less(x)\n    let b = less(a)\n    need(b, x)\n")
+        self.refuse(self.LESS + chain.replace("result <= x", "result < x"))
+
+    def test_a_promise_needs_its_call(self):
+        call = "fn main(x: none | int, y: none | int, d: bool):\n    let a = less(x) if d else y\n    need(x, a)\n"
+        self.refuse(self.LESS + self.NEED + call)
+        self.accept(self.LESS + self.NEED + call.replace("need(x, a)", "need(x, a) if d else 0").replace(
+            "less(x) if d else y", "less(x)"))
+
+    def test_a_call_that_may_not_have_happened_says_nothing_about_its_argument(self):
+        some = block("some(x: none | int) -> none | int", "guarantees: x != none", body='raise("none", x) if x == none else x')
+        need = block("need(x: none | int, d: bool)", "requires: x != none if d else true", body="0")
+        main = "fn main(x: none | int, d: bool, e: bool):\n    let a = some(x) if e else 1\n    need(x, d)\n"
+        for call in ("some(x)", "some(some(x))"):
+            with self.subTest(call=call):
+                self.refuse(some + need + main.replace("some(x)", call))
+                self.accept(some + need + main.replace("some(x) if e else 1", call))
+                self.accept(some + need + main.replace("need(x, d)", "need(x, d) if e else 0").replace("some(x) if e else 1", call))
+
+    def test_a_claim_without_cases_knows_as_much(self):
+        some = block("some(x: none | int) -> int", "guarantees: x != none", body='raise("none", 0) if x == none else x')
+        need = block("need(x: none | int, d: bool)", "requires: x != none", body="0")
+        main = "fn main(a: none | int, d: bool):\n    let b = some(a)\n    need(a, d)\n"
+        for condition in ("x != none", "x != none if d else x != none", "x != none if d else true"):
+            for call in ("some(a)", "less(some(a))"):
+                with self.subTest(condition=condition, call=call):
+                    text = self.LESS + some + need.replace("requires: x != none", "requires: " + condition) + main.replace("some(a)", call)
+                    self.accept(text)
+                    self.refuse(text.replace(f"let b = {call}", f"let b = {call} if d else 1").replace("need(a, d)", "need(a, not d)"))
+
+    def test_a_guarantee_can_show_that_a_claim_is_wrong(self):
+        zero = block("zero(x: none | int) -> int", "guarantees: x == none", body='0 if x == none else raise("no", 0)')
+        main = "fn main(a: none | int):\n    let b = zero(a)\n    need(a)\n"
+        for condition in ("x == 5", "x != none"):
+            need = block("need(x)", f"requires: {condition}", "on_unknown: check", body="0")
+            with self.subTest(condition=condition):
+                error = self.refuse(zero + need + main, result="violated", contract=E("need"))
+                self.assertIn(f"need needs {condition}, but x is none (at", str(error))
+                self.accept(zero + need + main.replace("let b = zero(a)", "let b = 0"))
+
+    def test_a_case_that_is_false(self):
+        need = block("need(x: none | int, y: none | int)", "requires: not (y != none if x == none else y > x)", body="0")
+        self.accept(self.LESS + need + "fn main(x: none | int):\n    need(x, less(x))\n")
+        self.refuse(self.LESS + need + "fn main(x: none | int):\n    need(less(x), x)\n")
+
+    def test_a_call_in_an_argument_has_happened(self):
+        main = "fn main(x: none | int, y: none | int, d: bool):\n    need(x, less(less(x) if d else y))\n"
+        self.refuse(self.LESS + self.NEED + main)
+        self.accept(self.LESS + self.NEED + main.replace(" if d else y", ""))
+        self.refuse(self.LESS + self.NEED + main.replace("less(x) if d else y", "less(y)"))
+
+    def test_a_part_of_a_result(self):
+        step = ("record Step(done: bool, left: none | int)\n" + block(
+            "step(x: none | int) -> Step", "guarantees: result.left == none if x == none else result.left <= x",
+            body="[true, x]"))
+        main = "fn main(x: none | int):\n    let a = step(x)\n    let b = step(a.left)\n    need(x, b.left)\n"
+        self.accept(step + self.NEED + main)
+        self.refuse(step + self.NEED + main.replace("step(x)", "step(4)"))
+        self.refuse(step + self.NEED + main.replace("need(x, b.left)", "need(b.left, a.left)"))
+
+    def test_what_is_known_of_a_later_name(self):
+        pair = "record Pair(a: none | int, b: none | int)\n"
+        main = "fn main(p: Pair):\n    let q = p\n    let r = q.b\n    if p.b == none:\n        0\n    else:\n        whole(r)\n"
+        whole = "fn whole(n: int):\n    0\n"
+        self.accept(pair + whole + main)
+        self.refuse(pair + whole + main.replace("p.b == none", "p.a == none"))
+        self.accept(pair + whole + main.replace("whole(r)", "whole(q.b)"))
+        self.accept(pair + whole + main.replace("if p.b == none", "if r == none").replace("whole(r)", "whole(p.b)"))
+
+    def test_no_value_differs_from_itself(self):
+        pick = block("pick(d: bool, x: none | int, y: none | int) -> none | int",
+                     "guarantees: result == x or result == y", body="x if d else y")
+        self.accept(pick)
+        self.refuse(pick.replace("x if d else y", "x if d else 1"))
+        never = block("never()", "requires: false")
+        self.accept(never + "fn main(x):\n    never() if x != x else 0\n")
+        self.refuse(never + "fn main(x, y):\n    never() if x != y else 0\n")
+
+
 class KnowledgeTests(Case):
     """What the checker can and cannot conclude for ``need(ARGS)`` in a function of a, b, c and t, u."""
 
@@ -615,6 +706,19 @@ class UpdateTests(Case):
         old = self.STEP + f + self.NEED + main
         new = self.STEP + f.replace("0 < result", "5 < result").replace("    1\n", "    6\n") + self.NEED.replace("0 < n", "5 < n") + main
         error, *_ = self.update(old, new)
+        self.assertEqual((error.failures[0].contract, error.failures[0].running), (E("need"), True))
+
+    def test_a_promise_with_cases_does_not_cover_an_old_result(self):
+        step = block("less(x: none | int) -> none | int", "guarantees: result == none if x == none else result < x",
+                     body="none if x == none else x - 1")
+        need = block("need(x: none | int, y: none | int)", "requires: y == none if x == none else y < x", body="0")
+        main = "fn main(t: tuple):\n    let n = none if len(t) == 0 else 3\n    let r = less(n)\n    step()\n    need(n, r)\n"
+        old = self.STEP + step + need + main
+        same = old.replace("x - 1", "x - 2")
+        self.assertIsNone(self.update(old, same)[0])
+        other = old.replace("== none if x == none", "== 0 if x == none").replace("    none if x == none else x - 1", "    0 if x == none else x - 1")
+        self.accept(other)
+        error, *_ = self.update(old, other)
         self.assertEqual((error.failures[0].contract, error.failures[0].running), (E("need"), True))
 
     def test_adding_changing_and_removing_a_block(self):
