@@ -19,6 +19,7 @@ from .identity import EntityID
 
 if TYPE_CHECKING:
     from .state import State
+    from .values import Value
 
 
 # Exceptions that escaped an evaluator during the current language run, by
@@ -254,11 +255,7 @@ class _Evaluation:
 
         if entity not in self._definitions:
             value = None if self.state is None else self.state.values.get(entity)
-            self._definitions[entity] = (
-                Constraint.from_content(value.content)
-                if value is not None and kind_of(value.content) == "constraint"
-                else None
-            )
+            self._definitions[entity] = None if value is None else constraint_of(value)
 
         return self._definitions[entity]
 
@@ -376,6 +373,23 @@ class Constraint(SemanticRecord):
             return Named(EntityID(payload[0][2]))
 
         raise ValueError(f"unknown semantic constraint: {name}")
+
+
+def constraint_of(value: Value) -> Constraint | None:
+    """The constraint a value holds, or None. The record is kept with the
+    value, like the decoded relation (relations.relation_of): values are
+    immutable, so it can never disagree with the content."""
+
+    if kind_of(value.content) != "constraint":
+        return None
+
+    found = value.__dict__.get("_constraint")
+
+    if found is None:
+        found = Constraint.from_content(value.content)
+        object.__setattr__(value, "_constraint", found)
+
+    return found
 
 
 def _result(condition: bool) -> ConstraintResult:

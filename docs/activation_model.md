@@ -216,7 +216,9 @@ boundaries or explicit update points. On-stack replacement can come later.
 The language uses version coexistence with switching at every call
 (metaprogramming.md section 5). The running language frame retains its
 starting version, while every subsequent linked call resolves and enters
-the function from the currently active version.
+the function from the currently active version. An activation proves that code
+which is still running fits the types of what it will call and read
+([checked_types.md](checked_types.md) section 4), and is refused otherwise.
 
 ## 6. References across activation
 

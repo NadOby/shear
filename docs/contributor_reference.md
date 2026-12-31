@@ -97,6 +97,12 @@ semantic and security gates.
       python3 -B -m tests.types_text_acceptance
       python3 -B -m tests.types_text_fuzz [SEED] [PROGRAMS]
 
+- After changing `shear/facts.py`, `shear/contracts.py` or how the machine enters
+  functions, also run random typed programs. They are updated while they run, and every
+  call is observed.
+
+      python3 -B -m tests.checked_types_fuzz [SEED] [PROGRAMS]
+
 - Every ordinary `tests/test_*.py` module must appear in exactly one lane in
   `tests/lanes.py`. Adding a test module without assigning it to a lane, listing
   it twice, or leaving a stale lane entry makes CI fail.
@@ -174,10 +180,16 @@ semantic and security gates.
   form to text, `raw(...)` for what the syntax cannot write). Import-only.
 - `reconcile.py`: edited complete source to a graph transformation
   (`reconcile`): parses and resolves the edited program, preserves
-  top-level identity for declarations that keep their name, delegates
+  top-level identity for declarations that keep their name, edits types and
+  function lines with the code, delegates
   code-node continuity to `lang.define`, treats a bare top-level rename as
   remove plus create, and rejects cell declaration edits until migration
   semantics are specified (`docs/name_resolution.md`).
+- `facts.py`, `contracts.py`: types on function lines (`docs/checked_types.md`).
+  `facts` describes the possible values of an expression and judges them against a
+  constraint; `contracts` follows each function and proves its calls and results, also for
+  code that is still running. `runtime` imports it when it checks, because it reads graph
+  form.
 - `cells.py`, `runtime.py`: `CellDeclaration(constraint, initial)`;
   `Runtime` holds cell content outside `StateID`, checks constraints
   (anything but Satisfied rejects), activates transformation results

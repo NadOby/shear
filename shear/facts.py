@@ -24,7 +24,7 @@ from typing import Any, Callable, Iterable, Iterator
 from .canonical import CanonicalNode, canonical_serialize, canonicalize
 from .constraints import (
     KINDS, AllOf, AnyOf, Constraint, ConstraintResult, EvaluationContext, IntRange, IsKind,
-    Length, Named, Not, OneOf, Part, Rest, Role, kind_of,
+    Length, Named, Not, OneOf, Part, Rest, Role, constraint_of, kind_of,
 )
 from .identity import EntityID
 from .state import State
@@ -512,11 +512,7 @@ class Types:
     def definition(self, entity: EntityID) -> Constraint | None:
         if entity not in self._definitions:
             held = self.state.values.get(entity)
-            self._definitions[entity] = (
-                Constraint.from_content(held.content)
-                if held is not None and kind_of(held.content) == "constraint"
-                else None
-            )
+            self._definitions[entity] = None if held is None else constraint_of(held)
 
         return self._definitions[entity]
 
