@@ -13,13 +13,16 @@ DEEP = 76  # lines that start further right stay as they are
 
 
 class _Line:
-    """One line of text with the places of its parentheses and commas."""
+    """One line of text with the places of its groups and commas.
+
+    A group is ``( )``, or ``[ ]`` around a list. The ``[ ]`` of an index is none.
+    """
 
     def __init__(self, text: str) -> None:
         self.text = text
-        self.close: dict[int, int] = {}  # each "(" and its ")"
-        self.commas: dict[int, list[int]] = {}  # the commas directly inside each "("
-        opened: list[int] = []
+        self.close: dict[int, int] = {}  # the start and end of each group
+        self.commas: dict[int, list[int]] = {}  # the commas directly inside each group
+        opened: list[int | None] = []  # None for an index
 
         for token in tokenize(text):
             at = token.column - 1
@@ -27,16 +30,25 @@ class _Line:
             if token.kind != "op":
                 continue
 
-            if token.value == "(":
+            if token.value == "[" and self.follows_a_value(at):
+                opened.append(None)
+            elif token.value in ("(", "["):
                 opened.append(at)
                 self.commas[at] = []
-            elif token.value == ")":
-                self.close[opened.pop()] = at
-            elif token.value == "," and opened:
+            elif token.value in (")", "]"):
+                if (start := opened.pop()) is not None:
+                    self.close[start] = at
+            elif token.value == "," and opened and opened[-1] is not None:
                 self.commas[opened[-1]].append(at)
 
         # The groups that may open, in the order of the text.
         self.groups = [at for at in self.commas if self.close[at] - at > SMALL]
+
+    def follows_a_value(self, at: int) -> bool:
+        """Whether the ``[`` here is an index, which stands directly after its value."""
+
+        before = self.text[at - 1:at]
+        return before.isalnum() or before in tuple('_`")]')
 
     def longest(self, start: int, end: int) -> int | None:
         """The longest group between two places."""
@@ -76,24 +88,23 @@ class _Line:
         return lines
 
     def inside(self, at: int, indent: int) -> list[tuple[int, int, int, str]]:
-        """The pieces between the parentheses of an open group."""
+        """The pieces inside an open group: the parts of a list always have a line each."""
 
         start, end, commas = at + 1, self.close[at], self.commas[at]
 
-        if indent + end - start <= WIDTH:
+        a_list = self.text[at] == "["
+
+        if indent + end - start <= WIDTH and not a_list:
             return [(start, end, indent, "")]
 
-        # A comma that ends the group ("(a,)") belongs to the part before it.
-        ends = commas if commas and commas[-1] == end - 1 else [*commas, end]
-        call = self.text[at - 1].isalnum() or self.text[at - 1] in "_`"  # f(a, b), not a tuple
         return [
-            (low, high, indent, "," if high < end or commas and not call else "")
-            for low, high in zip([start, *(comma + 2 for comma in commas)], ends)
+            (low, high, indent, "," if high < end or a_list else "")
+            for low, high in zip([start, *(comma + 2 for comma in commas)], [*commas, end])
         ]
 
 
 def laid_out(text: str) -> str:
-    """``text`` with its long lines broken inside parentheses; they mean the same."""
+    """``text`` with its long lines broken inside parentheses and lists; they mean the same."""
 
     lines: list[str] = []
 

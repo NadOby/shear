@@ -19,8 +19,14 @@ types on the function line.
 The owner accepted the style and keeps `e.field` in the cases of a `match`. GH-300 breaks
 long lines inside parentheses. GH-302 proves the [types on function lines](docs/checked_types.md)
 before activation. GH-304 adds conditions between parameters and a policy for what is not
-known, in a [`with { ... }` block](docs/checked_types.md) under the function line. A verbose
-mode that prints all contracts comes next.
+known, in a [`with { ... }` block](docs/checked_types.md) under the function line. GH-306
+writes [lists, instructions and several conditions](docs/syntax.md) in a friendlier way, and
+the functions of `lower_op.shear` are [proven to return instructions](docs/experimental/GH-306.md).
+
+The owner agreed on the next steps: contracts on more code written in SHEAR, with the
+constraint evaluators first and then the machine, and after that a verbose mode that prints
+all contracts. The design of [comments in the graph](https://github.com/NadOby/shear/issues/307)
+is approved with low priority. The graph is the baseline: each text form has one meaning in it.
 
 Program text has [shorter spellings](docs/syntax.md) since GH-284 and GH-287.
 

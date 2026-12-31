@@ -19,7 +19,18 @@ from ..state import State
 from .lexer import RESERVED
 from .layout import laid_out
 from .forms import _FALSE, _ONE, _TRUE, _ZERO, _map_links, _tup
-from .types import Described, Known, Signature, Type, constraint_entities, read, tag_test, type_name, type_text
+from .types import (
+    Described,
+    Known,
+    Signature,
+    Type,
+    constraint_entities,
+    read,
+    shapes_by_tag,
+    tag_test,
+    type_name,
+    type_text,
+)
 
 
 _IDENTIFIER = re.compile(r"[^\W\d]\w*")
@@ -82,12 +93,7 @@ def _data_text(value: Any) -> str:
         return json.dumps(value, ensure_ascii=False)
 
     if _tup(value):
-        items = [_data_text(item) for item in value]
-
-        if len(items) == 1:
-            return f"({items[0]},)"
-
-        return "(" + ", ".join(items) + ")"
+        return "[" + ", ".join(map(_data_text, value)) + "]"
 
     raise _NoSyntax
 
@@ -98,8 +104,7 @@ def _raw_text(value: Any) -> str:
     """
 
     if _tup(value):
-        items = [_raw_text(item) for item in value]
-        return "(" + ", ".join(items) + ("," if len(items) == 1 else "") + ")"
+        return "[" + ", ".join(map(_raw_text, value)) + "]"
 
     try:
         return _data_text(value)
@@ -111,7 +116,6 @@ def _raw_text(value: Any) -> str:
 _INFIX = {
     "add": ("+", 2, 2, 3),
     "sub": ("-", 2, 2, 3),
-    "concat": ("++", 2, 2, 3),
     "mul": ("*", 3, 3, 4),
     "lt": ("<", 1, 2, 2),
     "eq": ("==", 1, 2, 2),
@@ -200,6 +204,12 @@ def _single(node: Any) -> Any:
     return node
 
 
+def _built(value: Any) -> Any:
+    """The code that builds a literal, which is what its text parses to."""
+
+    return ("tuple", *map(_built, value)) if _tup(value) else ("lit", value)
+
+
 class _Renderer:
     """Prints the input form of one function as text.
 
@@ -220,6 +230,10 @@ class _Renderer:
         self.names = names
         self.known = known
         self.env = env  # what is known about local names here
+        self.tags = shapes_by_tag(env.types)
+        self.records = {name for name, one in env.types.items() if one.form == "record"}
+        # A name that also means one of these is not written, because text refuses it.
+        self.shapes = self.records | {shape.name for shapes in self.tags.values() for shape in shapes}
 
     def knowing(self, env: Known, print_: Callable[[], Any]) -> Any:
         outer, self.env = self.env, env
@@ -433,6 +447,73 @@ class _Renderer:
         text, prec = self.expr(node, locs, mode, strict)
         return text if prec >= need else "(" + text + ")"
 
+    def quoted(self, value: Any, locs: frozenset[str]) -> str | None:
+        """A literal that is code, as ``quote(...)``."""
+
+        try:
+            return "quote(" + self.expr(value, locs, 2, True)[0] + ")"
+        except _NoSyntax:
+            return None
+
+    def written(self, node: Any, locs: frozenset[str], mode: int) -> tuple | None:
+        """The parts of a value that prints as a list, or None."""
+
+        if _tup(node) and node[:1] == ("tuple",):
+            return node[1:]
+
+        if mode == 0 and _tup(node) and len(node) == 2 and node[0] == "lit" and _tup(node[1]):
+            return None if self.quoted(node[1], locs) else _built(node[1])[1:]
+
+        return None
+
+    def joined(self, node: Any, locs: frozenset[str], mode: int, strict: bool) -> tuple[str, int]:
+        """Values joined by ``++``: ``[a, ...b, c]`` if one of them is a written list.
+
+        They keep ``++`` where that text would give other code: if a written list is empty or
+        two stand side by side.
+        """
+
+        values = []
+
+        while _tup(node) and len(node) == 3 and node[0] == "concat":
+            values.append(node[2])
+            node = node[1]
+
+        values = [node, *reversed(values)]
+        lists = [self.written(one, locs, mode) for one in values]
+        before = [None, *lists]
+
+        # Lists and not generators, so that deep code needs no more of Python's stack.
+        if all(one is None for one in lists) or any(
+            one is not None and (not one or last is not None) for one, last in zip(lists, before)
+        ):
+            texts = [self.operand(one, locs, mode, strict, 3 if at else 2) for at, one in enumerate(values)]
+            return " ++ ".join(texts), 2
+
+        texts = []
+
+        for one, items in zip(values, lists):
+            if items is None:
+                texts.append("..." + self.operand(one, locs, mode, strict, 4))
+            else:
+                texts += [self.operand(item, locs, mode, strict, 0) for item in items]
+
+        return "[" + ", ".join(texts) + "]", 4
+
+    def shape(self, items: tuple, locs: frozenset[str]) -> Any:
+        """The shape whose name stands for a tuple of ``items``, or None."""
+
+        if not items or not _tup(items[0]) or len(items[0]) != 2 or items[0][0] != "lit":
+            return None
+
+        for shape in self.tags.get(items[0][1], ()) if isinstance(items[0][1], str) else ():
+            taken = shape.name in self.records or shape.name in self.known or shape.name in locs
+
+            if shape.accepts(len(items) - 1) and not taken:
+                return shape
+
+        return None
+
     def link(
         self,
         link: Any,
@@ -494,10 +575,13 @@ class _Renderer:
             ):
                 raise _NoSyntax
 
-            if mode == 0 and name not in locs:
+            if mode == 0 and (name not in locs or name in self.shapes):
                 raise _NoSyntax
 
             return _name(name), 4
+
+        if op == "concat":
+            return self.joined(node, locs, mode, strict)
 
         if op == "lt" and _successor(rest[1]):
             return f"{operand(rest[0], 2)} <= {operand(rest[1][1], 2)}", 1
@@ -550,7 +634,7 @@ class _Renderer:
 
             name = self.link(rest[0], mode)
 
-            if mode == 0 and name in locs:
+            if mode == 0 and (name in locs or op in ("call", "read") and name in self.shapes):
                 raise _NoSyntax
 
             if op == "read":
@@ -580,7 +664,7 @@ class _Renderer:
                 if (
                     name
                     and name not in self.known
-                    and (mode != 0 or name in locs)
+                    and (mode != 0 or name in locs and name not in self.shapes)
                 ):
                     return (
                         f"{_name(name)}("
@@ -590,14 +674,7 @@ class _Renderer:
                     )
 
             target = operand(head)
-            args = [operand(arg) for arg in rest[1:]]
-
-            if len(args) == 1:
-                packed = f"({args[0]},)"
-            else:
-                packed = "(" + ", ".join(args) + ")"
-
-            return f"apply({target}, {packed})", 4
+            return f"apply({target}, {operand(('tuple', *rest[1:]))})", 4
 
         if op == "applyv":
             return (
@@ -606,12 +683,14 @@ class _Renderer:
             )
 
         if op == "tuple":
-            items = [operand(item) for item in rest]
+            shape = self.shape(rest, locs) if mode == 0 else None
 
-            if len(items) == 1:
-                return f"({items[0]},)", 4
+            if shape is None:
+                return "[" + ", ".join(map(operand, rest)) + "]", 4
 
-            return "(" + ", ".join(items) + ")", 4
+            args = ", ".join(map(operand, rest[1:]))
+            bare = not args and any(not one.fields for one in self.tags[shape.tag] if one.name == shape.name)
+            return _name(shape.name) + ("" if bare else f"({args})"), 4
 
         if op == "item":
             return f"{operand(rest[0], 4)}[{operand(rest[1])}]", 4
@@ -809,14 +888,7 @@ class _Renderer:
                 return _data_text(value)
 
             if _tup(value):
-                try:
-                    return (
-                        "quote("
-                        + self.expr(value, locs, 2, True)[0]
-                        + ")"
-                    )
-                except _NoSyntax:
-                    return _data_text(value)
+                return self.quoted(value, locs) or self.expr(_built(value), locs)[0]
 
             raise _NoSyntax
 
@@ -1025,8 +1097,9 @@ def _with_block(renderer: _Renderer, signature: Signature, params: tuple[str, ..
 
     try:
         clauses = [
-            f"        {name}: {held if isinstance(held, str) else _condition(renderer, signature, params, held)},"
+            f"        {name}: {line},"
             for name, held in written
+            for line in ([held] if isinstance(held, str) else _condition_lines(renderer, signature, params, held))
         ]
     except _NoSyntax:
         return [UNSAID]
@@ -1034,10 +1107,38 @@ def _with_block(renderer: _Renderer, signature: Signature, params: tuple[str, ..
     return ["    with {", *clauses, "    }"] if written else []
 
 
-def _condition(renderer: _Renderer, signature: Signature, params: tuple[str, ...], node: Any) -> str:
-    env = renderer.env if RESULT in params else renderer.env.declare(RESULT, signature.result)
+def _condition_lines(
+    renderer: _Renderer, signature: Signature, params: tuple[str, ...], node: Any,
+) -> list[str]:
+    """A condition with a line for each part that ``and`` joins."""
+
+    env, lines = renderer.env, []
+
+    if RESULT not in params:
+        env = env.declare(RESULT, signature.result)
+
+    while (form := _connective(node, False)) is not None and form[0] == "and":
+        lines.append(_condition(renderer, env, params, form[1]))
+        env, node = env.narrow(form[1]), form[2]
+
+    return [*lines, _condition(renderer, env, params, node)]
+
+
+def _condition(renderer: _Renderer, env: Known, params: tuple[str, ...], node: Any) -> str:
     return renderer.knowing(
-        env, lambda: renderer.operand(node, frozenset((*params, RESULT)), 0, True, 0))
+        env, lambda: renderer.operand(_unquoted(node), frozenset((*params, RESULT)), 0, True, 0))
+
+
+def _unquoted(node: Any) -> Any:
+    """A condition without literals that are code, because ``quote`` is not part of conditions."""
+
+    if not _tup(node):
+        return node
+
+    if node[:1] == ("lit",):
+        return _built(node[1])
+
+    return tuple(map(_unquoted, node))
 
 
 def condition_text(state: State, function: EntityID, node: Any) -> str:
@@ -1045,7 +1146,7 @@ def condition_text(state: State, function: EntityID, node: Any) -> str:
 
     described = read(state)
     signature = described.signatures.get(function, Signature((), None))
-    env = Known(described.types, lambda name: None)
+    env = Known(described.types, lambda name: None).declare(RESULT, signature.result)
 
     for name, constraint in signature.params:
         env = env.declare(name, constraint)
@@ -1054,7 +1155,7 @@ def condition_text(state: State, function: EntityID, node: Any) -> str:
     renderer = _Renderer({}, frozenset(), env)
 
     try:
-        return _condition(renderer, signature, params, node)
+        return _condition(renderer, env, params, node)
     except _NoSyntax:
         return repr(node)
 
@@ -1101,7 +1202,9 @@ def _type_text(name: str, declared: Type | None, types: Any) -> str:
     if declared.form == "record":
         return f"record {type_name(name, _name)}({fields(declared.shapes[0])})\n"
 
-    shapes = "".join(f"    {_name(shape.name)}({fields(shape)})\n" for shape in declared.shapes)
+    shapes = "".join(
+        f"    {_name(shape.name)}{f'({fields(shape)})' if shape.fields else ''}\n" for shape in declared.shapes
+    )
     return f"type {type_name(name, _name)} =\n{shapes}"
 
 

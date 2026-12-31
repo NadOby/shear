@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
+- GH-306. Write lists as [`[a, ...b, c]`](docs/syntax.md) in program text, instructions as `EVAL(x)` and `POP`, and several `requires` and `guarantees` lines in a `with` block. The graph of every program stays the same and the old spelling can be read. The functions of the example compiler are [proven to return lists of instructions](docs/experimental/GH-306.md).
 - GH-296. Test the operations on semantic values and both evaluators written in SHEAR [directly](docs/contributor_reference.md#testing), and close 93 of the 96 mutation gaps found in GH-292. The other three cannot be observed.
 - GH-304. Let a function [state conditions between its parameters and its result](docs/checked_types.md) in a `with { ... }` block. They are proven before activation with exact integer arithmetic. `on_unknown: check` checks a call that cannot be decided when it happens. Types profit too: after `a < b`, `b - a` is a positive integer.
 - GH-302. [Prove the types of parameters and results](docs/checked_types.md) before a program is loaded, activated or tried, also for old code that is still running. Calls from outside are checked when they happen. Edited program text may change types and function lines.

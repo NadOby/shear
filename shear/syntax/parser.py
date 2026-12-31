@@ -129,6 +129,15 @@ class _Parser:
 
         return False
 
+    def accept_dots(self) -> bool:
+        """``...`` is the tokens ``..`` and ``.``, so that ``int in 0.....`` reads."""
+
+        if self.is_op("..") and self.is_op(".", 1) and self.adjacent():
+            self.pos += 2
+            return True
+
+        return False
+
     def more(self) -> bool:
         """Whether a comma and another part follow; the last part may have a comma too."""
 
@@ -325,12 +334,12 @@ class _Parser:
             mark = "?" if self.accept_op("?") else ""
             constraint = self.type_expr() if self.accept_op(":") else None
 
-            # ``...`` is the tokens ``..`` and ``.``, so that ``int in 0.....`` reads.
-            if self.is_op("..") and self.is_op(".", 1) and self.adjacent():
-                if mark:
-                    raise self.error("a field is optional or rest, not both: a rest field must come last")
+            dots = self.peek()
 
-                self.pos += 2
+            if self.accept_dots():
+                if mark:
+                    raise self.error("a field is optional or rest, not both: a rest field must come last", dots)
+
                 mark = "..."
 
             new = Field(token.value, constraint, mark)
@@ -373,7 +382,7 @@ class _Parser:
             if token.kind != "name":
                 raise self.error("expected a shape name", token)
 
-            shape = shape_of(token.value, self.fields(), "variant")
+            shape = shape_of(token.value, self.fields() if self.is_op("(") else (), "variant")
 
             if any(other.tag == shape.tag for other in shapes):
                 raise self.error(f"{token.value!r} is already a shape of {type_name!r}", token)
@@ -514,7 +523,8 @@ class _Parser:
 
         self.next()
         self.next()
-        found: dict[str, Any] = {}
+        policy = None
+        conditions: dict[str, list[Any]] = {}
 
         while True:
             token = self.next()
@@ -523,12 +533,15 @@ class _Parser:
                 known = ", ".join(CLAUSE_NAMES)
                 raise self.error(f"expected a clause ({known}), found {_describe(token)}", token)
 
-            if token.value in found:
-                raise self.error(f"{token.value!r} is already written", token)
-
             self.expect_op(":")
-            found[token.value] = self.policy() if token.value == "on_unknown" else self.contract_condition(
-                signature, token)
+
+            if token.value != "on_unknown":
+                before = conditions.setdefault(token.value, [])
+                before.append(self.contract_condition(signature, token, before))
+            elif policy is None:
+                policy = self.policy()
+            else:
+                raise self.error(f"{token.value!r} is already written", token)
 
             comma = self.accept_op(",")
 
@@ -543,7 +556,7 @@ class _Parser:
         if self.peek().kind in ("dedent", "eof"):
             raise self.error("a function needs a body after its with block")
 
-        return Clauses(**found)
+        return Clauses(on_unknown=policy, **{name: _joined(held) for name, held in conditions.items()})
 
     def policy(self) -> str:
         token = self.next()
@@ -553,8 +566,11 @@ class _Parser:
 
         return token.value
 
-    def contract_condition(self, signature: Signature, clause: Token) -> Any:
-        """The condition of ``requires`` or ``guarantees``, which names the parameters only."""
+    def contract_condition(self, signature: Signature, clause: Token, before: list[Any]) -> Any:
+        """The condition of ``requires`` or ``guarantees``, which names the parameters only.
+
+        It may rely on the conditions ``before`` it, as on the right of ``and``.
+        """
 
         outer, used, start = self.env, self.used, self.peek()
 
@@ -564,6 +580,9 @@ class _Parser:
 
             self.locals.append(RESULT)
             self.env = self.env.declare(RESULT, signature.result)
+
+        for known in before:
+            self.env = self.env.narrow(known)
 
         self.used = {}
 
@@ -1043,6 +1062,10 @@ class _Parser:
                     lambda items: ("tuple", *items),
                 )
 
+            if token.value == "[":
+                self.next()
+                return self.list_parts()
+
             raise self.error("unexpected " + _describe(token))
 
         if token.kind == "name":
@@ -1083,6 +1106,46 @@ class _Parser:
         self.expect_op(")")
         raise AssertionError("unreachable")
 
+    def another(self) -> bool:
+        """Whether a list goes on after one of its parts; consumes the ``]`` if not."""
+
+        if self.accept_op(","):
+            return not self.accept_op("]")
+
+        self.expect_op("]")
+        return False
+
+    def list_parts(self) -> Any:
+        """What follows ``[``: ``a, ...b, c]`` joins the lists between the dots and what the dots spread."""
+
+        start = self.peek(-1)
+        joined: list[Any] = []
+        written: list[Any] | None = None  # the list that the next part belongs to
+        more = not self.accept_op("]")
+
+        while more:
+            if self.accept_dots():
+                joined.append(self.expr())
+                written = None
+            else:
+                if written is None:
+                    joined.append(written := ["tuple"])
+
+                written.append(self.expr())
+
+            more = self.another()
+
+        if len(joined) == 1 and written is None:
+            raise self.error("a list of one spread value is that value: write it without '[...' and ']'", start)
+
+        parts = [tuple(one) if isinstance(one, list) else one for one in joined]
+        whole = parts[0] if parts else ("tuple",)
+
+        for one in parts[1:]:
+            whole = "concat", whole, one
+
+        return whole
+
     def call_args(self) -> list[Any]:
         self.expect_op("(")
         args: list[Any] = []
@@ -1113,6 +1176,11 @@ class _Parser:
         name = token.value
         kind = self.kinds.get(name)
         call = self.is_op("(")
+        shape = name in self.records or name in self.variant_shapes
+
+        if self.mode == _ORDINARY and shape and (kind is not None or name in self.locals):
+            other = "a local name" if name in self.locals else "a cell" if kind == "cell" else "a function"
+            raise self.error(f"{name!r} is both a shape and {other}; rename one of them", token)
 
         if self.mode == _ORDINARY and name in self.locals:
             if call:
@@ -1144,22 +1212,31 @@ class _Parser:
 
             return ("arg", name)
 
-        if call and (name in self.records or name in self.variant_shapes):
-            return self.build(token)
+        if shape:
+            return self.build(token, call)
 
         raise self.error(f"unknown name {name!r}", token)
 
-    def build(self, token: Token) -> Any:
-        """``Shape(...)`` or ``Record(...)``: a tuple with its number of parts checked."""
+    def build(self, token: Token, call: bool) -> Any:
+        """``Shape(...)`` or ``Record(...)``: a tuple with its number of parts checked.
+
+        A shape without parts is written without parentheses.
+        """
 
         name = token.value
         shapes = [self.records[name]] if name in self.records else self.variant_shapes[name]
-        args = self.call_args()
+
+        takes = " or ".join(dict.fromkeys(shape.parts_text() for shape in shapes))
+
+        if not call and (name in self.records or all(shape.fields for shape in shapes)):
+            raise self.error(f"{name!r} takes {takes} in parentheses", token)
+
+        args = self.call_args() if call else []
         # Two types may share a shape name: the tuple is the same for both.
         shape = next((one for one in shapes if one.accepts(len(args))), None)
 
         if shape is None:
-            raise self.error(f"{name!r} takes {shapes[-1].parts_text()}", token)
+            raise self.error(f"{name!r} takes {takes}", token)
 
         tag = () if shape.tag is None else (("lit", shape.tag),)
         return ("tuple", *tag, *args)
@@ -1428,6 +1505,16 @@ class _Parser:
         if token.kind == "op" and token.value == "(":
             return self.parenthesized(self.data, tuple)
 
+        if token.kind == "op" and token.value == "[":
+            items = []
+            more = not self.accept_op("]")
+
+            while more:
+                items.append(self.data())
+                more = self.another()
+
+            return tuple(items)
+
         if (
             token.kind == "name"
             and not token.quoted
@@ -1436,6 +1523,17 @@ class _Parser:
             return {"true": True, "false": False, "none": None}[token.value]
 
         raise self.error("expected a data literal", token)
+
+
+def _joined(conditions: list[Any]) -> Any:
+    """One condition for several lines, as ``and`` joins them."""
+
+    *before, whole = conditions
+
+    for one in reversed(before):
+        whole = "if", one, whole, _FALSE
+
+    return whole
 
 
 def _describe(token: Token) -> str:

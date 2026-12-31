@@ -651,7 +651,7 @@ class GraphFormAndSyntaxTests(unittest.TestCase):
                 ),
             ),
             (
-                'fn f(k):\n    raise("missing", (("key", k),))\n',
+                'fn f(k):\n    raise("missing", [["key", k]])\n',
                 (
                     "raise",
                     ("lit", "missing"),

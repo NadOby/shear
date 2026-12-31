@@ -221,27 +221,27 @@ class SyntaxRawMappingMutationRegressions(unittest.TestCase):
         cases = (
             (
                 ("activate", (), ("lit", 1)),
-                ('raw(("activate", (), ("lit", 1)))',),
+                ('raw(["activate", [], ["lit", 1]])',),
                 (),
             ),
             (
                 ("activate", 7, ("lit", 1)),
-                ('raw(("activate", 7, ("lit", 1)))',),
+                ('raw(["activate", 7, ["lit", 1]])',),
                 (),
             ),
             (
                 ("activate", ("a", 7), ("lit", 1)),
-                ('("target", 7)',),
-                ('("a", 7)',),
+                ('["target", 7]',),
+                ('["a", 7]',),
             ),
             (
                 ("frobnicate", ("lit", ("call", "a"))),
-                ('("lit", ("call", "a"))',),
-                ('("lit", ("call", "target"))',),
+                ('["lit", ["call", "a"]]',),
+                ('["lit", ["call", "target"]]',),
             ),
             (
                 ("trial",),
-                ('raw(("trial",))',),
+                ('raw(["trial"])',),
                 (),
             ),
             (
@@ -294,8 +294,8 @@ class SyntaxRawMappingMutationRegressions(unittest.TestCase):
         )
 
         self.assertIn(
-            'raw(("let", ("call", "a"), '
-            '("call", "target"), ("call", "target")))',
+            'raw(["let", ["call", "a"], '
+            '["call", "target"], ["call", "target"]])',
             text,
         )
 
@@ -314,14 +314,14 @@ class SyntaxRawMappingMutationRegressions(unittest.TestCase):
             )
         )
 
-        self.assertIn('("p",)', text)
-        self.assertIn('(("call", "a"),)', text)
-        self.assertIn('("label", "k", ("call", "target"))', text)
+        self.assertIn('["p"]', text)
+        self.assertIn('[["call", "a"]]', text)
+        self.assertIn('["label", "k", ["call", "target"]]', text)
 
     def test_raw_unsupported_leaf_stays_a_visible_leaf(self) -> None:
         text = rendered(("frobnicate", EntityID("opaque")))
 
-        self.assertIn('raw(("frobnicate", <', text)
+        self.assertIn('raw(["frobnicate", <', text)
 
 
 class SyntaxRendererBoundaryMutationRegressions(unittest.TestCase):
@@ -337,7 +337,7 @@ class SyntaxRendererBoundaryMutationRegressions(unittest.TestCase):
             (
                 ("let", 7, ("lit", 1), ("lit", 2)),
                 (),
-                'raw(("let", 7, ("lit", 1), ("lit", 2)))',
+                'raw(["let", 7, ["lit", 1], ["lit", 2]])',
             ),
             (
                 (
@@ -347,17 +347,17 @@ class SyntaxRendererBoundaryMutationRegressions(unittest.TestCase):
                     ("lit", 4),
                 ),
                 (),
-                'if raw(("seq", ("lit", 1), ("lit", 2))):',
+                'if raw(["seq", ["lit", 1], ["lit", 2]]):',
             ),
             (
                 ("write", "c", ("seq", ("lit", 1), ("lit", 2))),
                 (),
-                'counter = raw(("seq", ("lit", 1), ("lit", 2)))',
+                'counter = raw(["seq", ["lit", 1], ["lit", 2]])',
             ),
             (
                 ("let", "x", ("seq", ("lit", 1), ("lit", 2)), ("arg", "x")),
                 (),
-                'let x = raw(("seq", ("lit", 1), ("lit", 2)))',
+                'let x = raw(["seq", ["lit", 1], ["lit", 2]])',
             ),
             (
                 (
@@ -367,22 +367,22 @@ class SyntaxRendererBoundaryMutationRegressions(unittest.TestCase):
                     ("arg", "x"),
                 ),
                 (),
-                'let x = counter = raw(("seq", ("lit", 1), ("lit", 2)))',
+                'let x = counter = raw(["seq", ["lit", 1], ["lit", 2]])',
             ),
             (
                 ("apply", 1, ("lit", 2)),
                 (),
-                'apply(raw(1), (2,))',
+                'apply(raw(1), [2])',
             ),
             (
                 ("apply", ("arg", ""), ("lit", 1)),
                 (),
-                'apply(raw(("arg", "")), (1,))',
+                'apply(raw(["arg", ""]), [1])',
             ),
             (
                 ("label", "k", ()),
                 (),
-                "label(k, raw(()))",
+                "label(k, raw([]))",
             ),
             (
                 (
@@ -396,22 +396,22 @@ class SyntaxRendererBoundaryMutationRegressions(unittest.TestCase):
                     ),
                 ),
                 (),
-                'literal(raw(("seq", ("lit", 1), ("lit", 2))))',
+                'literal(raw(["seq", ["lit", 1], ["lit", 2]]))',
             ),
             (
                 ("closure", (7,), (), ("lit", 1)),
                 (),
-                'raw(("closure"',
+                'raw(["closure"',
             ),
             (
                 ("closure", (), (7,), ("lit", 1)),
                 (),
-                'raw(("closure"',
+                'raw(["closure"',
             ),
             (
                 ("closure", (), (), ("seq", ("lit", 1), ("lit", 2))),
                 (),
-                'raw(("closure", (), (), ("seq",',
+                'raw(["closure", [], [], ["seq",',
             ),
         )
 
@@ -429,7 +429,7 @@ class SyntaxRendererBoundaryMutationRegressions(unittest.TestCase):
             )
         )
 
-        self.assertIn('raw(("closure"', text)
+        self.assertIn('raw(["closure"', text)
         self.assertIn("<[1]>", text)
 
     def test_unquote_keeps_raw_fallback_at_inner_expression(self) -> None:
@@ -444,11 +444,11 @@ class SyntaxRendererBoundaryMutationRegressions(unittest.TestCase):
         )
 
         self.assertIn(
-            'quote(unquote(raw(("seq",',
+            'quote(unquote(raw(["seq",',
             text,
         )
         self.assertNotIn(
-            'raw(("quote"',
+            'raw(["quote"',
             text,
         )
 
@@ -497,11 +497,11 @@ class SyntaxRendererBoundaryMutationRegressions(unittest.TestCase):
         cases = (
             (
                 ("trial", ("call", "a")),
-                'raw(("trial", ("call", "target")))',
+                'raw(["trial", ["call", "target"]])',
             ),
             (
                 ("activate", "a", ("lit", 1)),
-                'raw(("activate", "target", ("lit", 1)))',
+                'raw(["activate", "target", ["lit", 1]])',
             ),
         )
 

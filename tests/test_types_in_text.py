@@ -17,7 +17,7 @@ type Tree =
     Node(left: Tree, right: Tree)
     Many(first: Tree, rest: Tree...)
     Note(text: str, by?: str)
-    Empty()
+    Empty
 """
 EDGE = "record Edge(to: str, tier: int in 0.., score: int)\n"
 
@@ -188,9 +188,9 @@ type Tree =
     Leaf(value)
     Many(first: Node, rest: Node...)
     Note(text: str, by?: str)
-    Empty()
+    Empty
 
-cell best: Edge = ("a", 0, 1)
+cell best: Edge = ["a", 0, 1]
 
 fn better(a: Edge, b: Edge) -> bool:
     if a.tier == b.tier:
@@ -219,19 +219,19 @@ fn size(t: Tree, n):
     def test_what_is_not_known_prints_as_before(self):
         for lines in ("    t[1]\n",                                            # any shape
                       "    let t = 1\n    t[1]\n",                             # another t
-                      "    let u = t\n    let t = (1, 2)\n    (u[0], t[0])\n",
+                      "    let u = t\n    let t = [1, 2]\n    [u[0], t[0]]\n",
                       "    let op = t[0]\n    let op = 1\n    if op == \"leaf\":\n        t[1]\n    else:\n        0\n",
                       "    let op = t[0]\n    let t = 1\n    if op == \"leaf\":\n        t[1]\n    else:\n        0\n",
                       "    if t[0] == \"other\":\n        t[1]\n    else:\n        0\n",
-                      "    (t[1] if t[0] == \"leaf\" else 0, 1)\n",
+                      "    [t[1] if t[0] == \"leaf\" else 0, 1]\n",
                       "    quote(t[1])\n", "    fn(t): t[1]\n", "    closure(x) captures(): x[1]\n"):
             text = TREE + "fn f(t: Tree):\n" + lines
             with self.subTest(lines=lines):
                 self.assertTrue(render(load(parse(text)), EntityID("f")).endswith("fn f(t: Tree):\n" + lines))
 
     def test_numbers_that_no_field_has_stay(self):
-        text = TREE + ("fn f(t: Tree):\n    match t:\n        Leaf:\n            (t[0], t[2], t[true], t[1:], t[2:])\n"
-                       "        Many:\n            (t[0], t[2], t[3], t[1:], t.rest, t.first)\n        else:\n            0\n")
+        text = TREE + ("fn f(t: Tree):\n    match t:\n        Leaf:\n            [t[0], t[2], t[true], t[1:], t[2:]]\n"
+                       "        Many:\n            [t[0], t[2], t[3], t[1:], t.rest, t.first]\n        else:\n            0\n")
         self.assertTrue(render(load(parse(text)), EntityID("f")).endswith(text[len(TREE):]))
 
     def test_a_case_twice_or_unknown_is_not_a_match(self):

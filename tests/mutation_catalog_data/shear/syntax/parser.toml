@@ -1,4 +1,4 @@
-source_blob = "110dbd96aaa28e5d48e97f960732f8d890792ffa"
+source_blob = "838f16afbb4a425e624f0ef7057f7cecd9b8da0d"
 
 [[survivor]]
 kind = "constant"
@@ -75,4 +75,24 @@ This is the false result of private _Parser.accept_op. Every internal caller
 uses the result only for truth testing, for which False and None are
 indistinguishable. No syntax result or diagnostic exposes the returned
 value.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 1
+classification = "equivalent"
+reason = """
+The false result of private _Parser.accept_dots. Its callers only test whether
+it is true, for which False and None are the same.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 2
+classification = "equivalent"
+reason = """
+The false result of private _Parser.another. Its callers only test whether it is
+true, for which False and None are the same.
 """

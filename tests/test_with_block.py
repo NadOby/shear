@@ -636,12 +636,14 @@ record Edge(to: str, tier: int)
 
 fn f(e: Edge, i: int, `if`) -> tuple:
     with {
-        requires: e.tier < i and (i < 5 or `if` != 3) and len(e[1:]) == 1,
-        guarantees: result == (i, "a,}") or len(result) <= i * 2 + 1,
+        requires: e.tier < i,
+        requires: i < 5 or `if` != 3,
+        requires: len(e[1:]) == 1,
+        guarantees: result == [i, "a,}"] or len(result) <= i * 2 + 1,
         on_unknown: check,
     }
     let x = i
-    (x, "a,}")
+    [x, "a,}"]
 """
         self.assertEqual(render_program(program(text)), text)
         self.assertEqual(render(program(text), E("f")), text.split("\n\n", 1)[1])
@@ -676,7 +678,7 @@ fn f(result: Edge):
         for clauses, message in (
             ("requries: true", "expected a clause (requires, guarantees, on_unknown), found 'requries'"),
             ("", "expected a clause"),
-            ("requires: true, requires: true", "already written"),
+            ("on_unknown: check, on_unknown: check", "'on_unknown' is already written"),
             ("requires true", "expected ':'"),
             ("requires: a < 1 on_unknown: check", "expected ',' or '}'"),
             ("on_unknown: allow", "expected 'refuse' or 'check'"),

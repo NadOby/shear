@@ -105,7 +105,7 @@ constraint evaluator that also checks cells.
 A failure has the kind `contract_rejected` and `catch` can handle it. So a program asks
 for a check of one call at run time with
 
-    apply(ref(f), (x,))
+    apply(ref(f), [x])
 
 A function asks for it for all its calls with `on_unknown: check` (section 7).
 Writing to a cell with a type is another way.
@@ -179,7 +179,7 @@ call. `tests.conditions_fuzz` does the same with conditions.
             guarantees: len(result) == len(acc) + len(e) - i,
         }
         if i < len(e):
-            copy(e, i + 1, acc ++ (e[i],))
+            copy(e, i + 1, [...acc, e[i]])
         else:
             acc
 

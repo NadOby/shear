@@ -1,4 +1,4 @@
-source_blob = "193cf9f01ab06ea70cdeb968ebb85a5ec6399d68"
+source_blob = "26de32f0fa6c0c40d8e0520a39687a3ebe63e595"
 
 [[survivor]]
 kind = "constant"
@@ -106,17 +106,6 @@ the entity is absent or its value has no definition; otherwise it returns a
 Function or raises while collapsing malformed graph form. Therefore
 definition and code cannot reach this guard with only one of them None, so
 replacing or with and changes no behaviour.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "+ self.expr(value, locs, 2, True)[0]"
-occurrence = 1
-classification = "equivalent"
-reason = """
-Syntax rendering gives special behaviour only to modes 0 and 1. Changing
-this internal mode from 2 to 3 therefore follows the same rendering and
-rejection paths for every expression.
 """
 
 [[survivor]]
@@ -255,16 +244,6 @@ from 2 to 3 therefore cannot change rendered text or rejection behaviour.
 
 [[survivor]]
 kind = "constant"
-source = "return \"(\" + \", \".join(items) + \")\", 4"
-occurrence = 0
-classification = "equivalent"
-reason = """
-Tuple syntax is atomic for renderer precedence. Changing its precedence
-marker from 4 to 5 leaves every operand-parenthesization decision unchanged.
-"""
-
-[[survivor]]
-kind = "constant"
 source = "return _name(name), 4"
 occurrence = 0
 classification = "equivalent"
@@ -283,27 +262,6 @@ reason = """
 The returned integer is only an atom-precedence marker. Since operand
 requirements never exceed 4, changing it from 4 to 5 has no observable
 effect.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "return f\"({items[0]},)\", 4"
-occurrence = 0
-classification = "equivalent"
-reason = """
-Singleton tuple syntax is atomic for renderer precedence. No caller requests
-a precedence above 4, so 4 and 5 are indistinguishable.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "return f\"apply({target}, {packed})\", 4"
-occurrence = 0
-classification = "equivalent"
-reason = """
-This value is only the precedence assigned to an atomic call-form rendering.
-Raising it from 4 to 5 cannot affect the prec >= need decision because need
-never exceeds 4.
 """
 
 [[survivor]]
@@ -378,4 +336,54 @@ reason = """
 This raises the reported precedence of a field from 4 to 5. No caller requires
 more than 4, so the comparison never adds or removes parentheses and the text
 is the same.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return f\"apply({target}, {operand(('tuple', *rest[1:]))})\", 4"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The number says how tightly the text holds together. Nothing asks for more than
+4, so 5 gives the same text.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return _name(shape.name) + (\"\" if bare else f\"({args})\"), 4"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The number says how tightly the text holds together. Nothing asks for more than
+4, so 5 gives the same text.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return \"[\" + \", \".join(map(operand, rest)) + \"]\", 4"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The number says how tightly the text holds together. Nothing asks for more than
+4, so 5 gives the same text.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return \"[\" + \", \".join(texts) + \"]\", 4"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The number says how tightly the text holds together. Nothing asks for more than
+4, so 5 gives the same text.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return \"quote(\" + self.expr(value, locs, 2, True)[0] + \")\""
+occurrence = 1
+classification = "equivalent"
+reason = """
+The mode of a template without holes. It is compared with 0 and 1 only, so 3 means
+the same as 2.
 """

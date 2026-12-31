@@ -90,6 +90,7 @@ LANES: dict[str, tuple[str, ...]] = {
         "test_transforms",
     ),
     "syntax-reconcile": (
+        "test_lists_in_text",
         "test_mutation_regressions_rendering",
         "test_mutation_regressions_syntax",
         "test_reconcile",

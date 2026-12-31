@@ -4,7 +4,8 @@
 the `shear/syntax` package. The acceptance tests are `tests/test_syntax.py`;
 `tests/test_syntax_units.py` pins each construct,
 `tests/test_error_handling.py` covers the error-handling forms, and
-`tests/test_types_in_text.py` covers types, fields and `match`. Section 8
+`tests/test_types_in_text.py` covers types, fields and `match`, and
+`tests/test_lists_in_text.py` covers lists, shapes in capitals and conditions. Section 8
 lists what the implementation had to decide.
 
 Programs have been written as nested tuples. This step adds a human source
@@ -28,6 +29,7 @@ A program text is a sequence of declarations:
     type NAME = TYPE
     type NAME =
         SHAPE(FIELD, ...)
+        SHAPE
     record NAME(FIELD, ...)
     cell NAME: TYPE = LITERAL
     fn NAME(PARAM[: TYPE], ...) [-> TYPE]:
@@ -62,7 +64,9 @@ for itself; several make an `AnyOf`. Declaring a type called `int`, `bool`,
 outside a field.
 
 A **shape** is a plain tuple. In a variant (`type NAME =` with an indented
-block) its first part is the shape's name with a small first letter. A
+block) its first part is the shape's name with a small first letter, or the
+name itself if it is in capitals and has at least two of them: `Eval` stands for
+`"eval"` and `EVAL` for `"EVAL"`. A shape without fields has no parentheses. A
 `record` has one shape without such a part, so its first field is part 0.
 
     name          a field of any value
@@ -90,22 +94,24 @@ contract ([checked_types.md](checked_types.md) section 7).
     guarantees: CONDITION     about the parameters and `result`
     on_unknown: refuse        or `check`
 
-Each clause appears at most once, and an unknown one is an error. A condition is an
+`requires` and `guarantees` may each appear several times. Their conditions are joined as
+`and` joins them: `requires: a` and then `requires: b` is `requires: a and b`, and `b` may rely
+on `a`. `on_unknown` appears at most once. An unknown clause is an error. A condition is an
 expression that uses only names, literals, comparisons, `and`, `or`, `not`, an inline `if`,
 arithmetic, `len`, parts, fields, slices, `++` and `inspect`. The clauses are stored in the
 `signature` relation after the types, conditions as code in the input format. `with` is an
 ordinary name wherever no `{` follows it. A block that text cannot say prints as a
-comment. That happens if `result` is also the name of a function or cell, or if a stored
-condition holds a value that text cannot write, such as bytes. An edit of
+comment. That happens if `result` is also the name of a function or cell, if a parameter in a
+condition has the name of a shape or record, or if a stored condition holds a value that text cannot write, such as bytes. An edit of
 such a text with `reconcile` is refused, because it would remove the block unseen.
 
 Indentation is by spaces, consistent within a block; tabs are rejected.
 `#` starts a comment to the end of the line.
 
-Between `(` and its `)`, or `{` and its `}`, a line may end anywhere. The indentation of
-the next lines, blank lines and comments mean nothing there. The last part of such a list
-may have a comma after it. A `(` or `{` that is never closed is an error at that place,
-reported before any other error in the text.
+Between `(` and its `)`, `[` and its `]`, or `{` and its `}`, a line may end anywhere. The
+indentation of the next lines, blank lines and comments mean nothing there. The last part of
+such a list may have a comma after it. A bracket that is never closed is an error at that
+place, reported before any other error in the text.
 
 ### Decimal conversion
 
@@ -157,7 +163,9 @@ with a global.
 **Decided:**
 
     1  -1  true  false  none  "text"   literals (strings as JSON strings)
-    (a, b)  (a,)  ()                   tuple of values
+    [a, b]  [a]  []                    list of values, a tuple
+    [a, ...b, c]                       a list with all parts of b in it (below)
+    (a, b)  (a,)  ()                   older spelling of a list
     a + b  a - b  a * b                add, sub, mul
     a < b  a == b                      lt, eq
     a <= b  a > b  a >= b  a != b      spellings of the two above (below)
@@ -180,11 +188,22 @@ with a global.
     raise(KIND, DETAIL)                fail with a program error
     raw(DATA)                          an input-form expression, verbatim
     e.FIELD                            a field of a typed value
-    Shape(a, b)   Record(a, b)         a tuple of that shape
+    Shape(a, b)  Shape  Record(a, b)   a list of that shape
 
 Precedence, lowest first: inline if; `fn` and `closure`; `or`; `and`; `not`;
 comparisons (not chained); `+`, `-` and `++`; `*`; `t[i]` and `e.FIELD`; calls and
 atoms. Parentheses group.
+
+**Lists.** SHEAR has one kind of list, the tuple. `...b` puts all parts of `b` at that place.
+It adds no operation. The parts are joined with `++` from left to right:
+
+    [a, ...b]             [a] ++ b
+    [...a, b]             a ++ [b]
+    [a, b, ...c, d]       [a, b] ++ c ++ [d]
+    [a, ...(b ++ c)]      [a] ++ (b ++ c)
+
+`[...a]` alone is an error, because it is `a` itself. The three dots stand together. They
+belong to lists only, not to calls or data literals. `[` directly after a value is an index.
 
 `t[i]` may follow any atom, so `f(x)[0][1]` reads an item of an item. It
 cannot be assigned: values are immutable.
@@ -192,8 +211,9 @@ cannot be assigned: values are immutable.
 **Fields and shapes.** `e.FIELD` is `e[i]`, where `i` is the position of the
 field. A rest field is `e[i:]` and needs a parameter or `let` name before the
 dot. `If(a, b, c)` is `("if", a, b, c)` and checks the number of parts; a
-record adds no first part. A local, cell or function of the same name takes
-precedence over a shape.
+record adds no first part. A shape without fields is written without parentheses, as `POP`
+for `["POP"]`. A name that means a shape or a record and also a local name, a cell or a
+function is an error where it is used, because the text could mean either.
 
 The parser and the printer use the same rules for what is known about a name:
 
@@ -307,7 +327,7 @@ a tuple. For example:
 
 renders as:
 
-    apply(x + x, (1,))
+    apply(x + x, [1])
 
 Parsing that text yields `applyv`; rendering it again gives the same text.
 The text projection therefore preserves behaviour and reaches a textual
@@ -324,7 +344,8 @@ The expression inside `unquote(...)` or `literal(...)` is back in the
 enclosing function, so its parameters and let names are visible there.
 
 **Data literals** (cell initial values, and the argument of `raw`) are
-ints, `true`, `false`, `none`, strings and tuples of data literals.
+ints, `true`, `false`, `none`, strings and lists of data literals. Shapes and `...` are not
+data.
 
 ## 4. Blocks
 
@@ -390,18 +411,19 @@ renaming a function shows in the text of its callers. A name that is not an
 identifier, or is reserved, is printed in backquotes, `` `name.x` ``, which
 the parser accepts anywhere a name is expected.
 
-A line of more than 100 characters breaks inside parentheses. The longest
+A line of more than 100 characters breaks inside parentheses and lists. The longest
 group opens first, then the next longest, until each line fits or no group is
-left. The parts stand four spaces deeper, together on one line if they fit, or
-else one for each line:
+left. The parts stand four spaces deeper. The parts of a list have one line each, with a
+comma after the last one. Other parts stand together on one line if they fit, or else on
+one line each:
 
-    (
-        ("EVAL", child(e.of, mode)),
-        ("TUPLE", "slice"),
-        ("END",),
-    )
+    [
+        EVAL(child(e.of, mode)),
+        TUPLE("slice"),
+        END,
+    ]
 
-Such a tuple has a comma after its last part. A part that is still too long
+An index does not open. A part that is still too long
 opens in the same way. Some lines stay long: a line without a group that has
 at least 8 characters inside, a line that starts right of column 77, a comment
 and a line with a leaf that the syntax cannot write.
@@ -414,6 +436,18 @@ block, the inline form elsewhere; `elif` for an `if` alone in an `else`;
 the shorter spellings of section 3; `quote(...)` for a literal whose value is
 well-formed code; and the general `apply(value, tuple)` form where a
 variadic `apply` cannot be printed as a local call.
+
+Lists print in `[ ]`. Lists joined by `++` print with `...` if at least one of them is
+written out. All of them keep `++` if the shorter text would give other code: if a list that
+is written out is empty, or if two of them stand side by side.
+
+A list prints as a shape if its first part is the literal text of the shape's first part and
+the number of the other parts fits. This follows from the list and the declared types alone,
+so a list that has this form by chance prints so too. A name that also has another meaning
+is not used for it. A local name, cell or function with the name of a shape prints as
+`raw(...)` where it is read or called. Data and code in a quote print as plain lists.
+
+A condition prints one line for each part that `and` joins at the top.
 
 `e.FIELD` and `match` appear only where parsing them gives the same code
 again. `match` stands for an `if` chain in statement position on
@@ -487,8 +521,8 @@ input-form helpers; parser and printer both use the last two), built on
 Found while making the corpus round-trip, adding closures and adding
 program-visible errors.
 
-- One statement per line. A line continues only inside parentheses: there is no
-  continuation after an operator, inside `[ ]` alone or with a backslash. A tab
+- One statement per line. A line continues only inside brackets: there is no
+  continuation after an operator or with a backslash. A tab
   anywhere outside a string or comment is a `SourceError`.
 - `raw(DATA)` is verbatim: in code it is the expression, in a quote it is a
   piece of the template. The link names inside it are registered as links of
