@@ -875,14 +875,15 @@ class _Walk:
             seen.add(name)
             limits = self.limits(name, store, known)
 
-            for bound, sign in ((limits.low, -1), (limits.high, 1)):
-                if bound is not None:
-                    found.append(("le", linear.atom(name).times(sign) - sign * bound))
+            if limits.low is not None:
+                found += linear.at_most(linear.number(limits.low), linear.atom(name))
+
+            if limits.high is not None:
+                found += linear.at_most(linear.atom(name), linear.number(limits.high))
 
             if name in self.factors:
                 todo += [one for form in self.factors[name] for one in form.atoms()]
-            elif name[0] in self.promises and ("promised", name[0]) not in seen:
-                seen.add(("promised", name[0]))
+            elif name[0] in self.promises:
                 found += self.promises[name[0]]
                 todo += [one for _, form in self.promises[name[0]] for one in form.atoms()]
 
@@ -1062,9 +1063,6 @@ class _Walk:
     def ask(self, question: str, node: Any, scope: Scope, store: Store, answer: Callable[[], bool]) -> bool:
         """The answer to a question about a claim, which often comes up many times."""
 
-        if self.asked is None:
-            return answer()
-
         key = question, node, id(scope), id(store)
 
         if key not in self.asked:
@@ -1072,21 +1070,19 @@ class _Walk:
 
         return self.asked[key][0]
 
-    def holds(self, node: Any, scope: Scope, store: Store | None, ran: bool = False) -> bool:
-        """Whether a condition is certainly true. ``ran`` says that it was evaluated
-        without failing, so only its answer counts."""
+    def holds(self, node: Any, scope: Scope, store: Store) -> bool:
+        """Whether a condition certainly has a value, and is true."""
 
-        if store is None:
-            return True
+        return self.defined(node, scope, store) and self.true(node, scope, store) or self.impossible(store)
 
-        return self.ask(f"holds {ran}", node, scope, store, lambda: self._holds(node, scope, store, ran))
+    def true(self, node: Any, scope: Scope, store: Store | None) -> bool:
+        """Whether a condition is certainly true if it has a value."""
 
-    def _holds(self, node: Any, scope: Scope, store: Store, ran: bool) -> bool:
+        return store is None or self.ask("true", node, scope, store, lambda: self._true(node, scope, store))
+
+    def _true(self, node: Any, scope: Scope, store: Store) -> bool:
         relation = self.node(node)
         kind, roles = relation.kind, relation.roles
-
-        if not ran and not self.defined(node, scope, store):
-            return self.impossible(store)
 
         if self.again(node, scope, store) == facts.value(True):
             return True
@@ -1095,40 +1091,39 @@ class _Walk:
             yes, no = (self.learn(roles["cond"], truth, scope, store) for truth in (True, False))
             then, other = (self._literal(roles[role]) for role in ("then", "else"))
 
-            if other is False and then is not True:  # and
-                return self.holds(roles["cond"], scope, store, True) and self.holds(roles["then"], scope, yes, True)
+            if other is False:  # and
+                return self.true(roles["cond"], scope, store) and self.true(roles["then"], scope, yes)
 
-            if then is True and other is not False:  # or
-                return self.holds(roles["cond"], scope, store, True) or self.holds(roles["else"], scope, no, True)
+            if then is True:  # or
+                return self.true(roles["cond"], scope, store) or self.true(roles["else"], scope, no)
 
             if then is False and other is True:  # not
                 return self.fails(roles["cond"], scope, store)
 
-            return self.holds(roles["then"], scope, yes, True) and self.holds(roles["else"], scope, no, True)
+            return self.true(roles["then"], scope, yes) and self.true(roles["else"], scope, no)
 
         if kind == "arg":
             place = self.place(node, scope)
 
-            if place is not None and place[0] in self.tests:
-                test, outer = self.tests[place[0]]
-                return self.holds(test, outer, store, True)
+            if place is not None and (test := self.tested(place)) is not None:
+                return self.true(*test, store)
 
-        if kind in ("lt", "eq") and self.compares(kind, True, roles, scope, store):
-            return True
+        return kind in ("lt", "eq") and self.compares(kind, True, roles, scope, store)
 
-        return self.impossible(store)
+    def tested(self, place: Place) -> tuple[Any, Scope] | None:
+        """The condition whose answer a place holds, with its scope."""
+
+        symbol, path = self.origin(place)
+        return None if path else self.tests.get(symbol)
 
     def _literal(self, node: Any) -> Any:
         relation = self.node(node)
-        return relation.payload if relation.kind == "lit" and isinstance(relation.payload, bool) else None
+        return relation.payload if relation.kind == "lit" else None
 
     def fails(self, node: Any, scope: Scope, store: Store | None) -> bool:
         """Whether a condition is certainly not true."""
 
-        if store is None:
-            return True
-
-        return self.ask("fails", node, scope, store, lambda: self._fails(node, scope, store))
+        return store is None or self.ask("fails", node, scope, store, lambda: self._fails(node, scope, store))
 
     def _fails(self, node: Any, scope: Scope, store: Store) -> bool:
         if not facts.meet(self.again(node, scope, store), facts.value(True)):
@@ -1141,7 +1136,7 @@ class _Walk:
             yes, no = (self.learn(roles["cond"], truth, scope, store) for truth in (True, False))
             return (
                 (self.fails(roles["then"], scope, yes) or self.fails(roles["cond"], scope, store))
-                and (self.fails(roles["else"], scope, no) or self.holds(roles["cond"], scope, store))
+                and (self.fails(roles["else"], scope, no) or self.true(roles["cond"], scope, store))
             )
 
         return kind in ("lt", "eq") and self.compares(kind, False, roles, scope, store)
@@ -1152,15 +1147,6 @@ class _Walk:
         if kind == "eq" and (pair := self.pair(roles, scope, store)) is not None:
             if truth and len(pair) == 1 or (truth, pair) in store.get(EQUALS, ()):
                 return True
-
-        if kind == "eq" and truth:
-            # There is only one tuple without parts.
-            if all(self.tuples(roles[role], scope, store) for role in ("left", "right")):
-                sizes = [self.size(roles[role], scope, store) for role in ("left", "right")]
-
-                if None not in sizes and all(
-                        self.refuted(store, linear.less(linear.NOTHING, size)) for size in sizes):
-                    return True
 
         opposite = self.compared(kind, not truth, roles, scope, store)
 
@@ -1177,10 +1163,7 @@ class _Walk:
     def defined(self, node: Any, scope: Scope, store: Store | None) -> bool:
         """Whether an expression of a condition certainly has a value of the right kind."""
 
-        if store is None:
-            return True
-
-        return self.ask("defined", node, scope, store, lambda: self._defined(node, scope, store))
+        return store is None or self.ask("defined", node, scope, store, lambda: self._defined(node, scope, store))
 
     def _defined(self, node: Any, scope: Scope, store: Store) -> bool:
         relation = self.node(node)
@@ -1498,8 +1481,8 @@ class _Walk:
             place = self.place(node, scope)
             store = self.teach(store, place, lambda old: facts.meet(old, facts.value(truth)))
 
-            if place is not None and not place[1] and place[0] in self.tests:
-                node, scope = self.tests[place[0]]
+            if place is not None and (test := self.tested(place)) is not None:
+                node, scope = test
                 return self.learn(node, truth, scope, store, depth + 1, known)
 
             return store

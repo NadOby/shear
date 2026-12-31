@@ -253,9 +253,54 @@ class KnowledgeTests(Case):
             ("true", "a", "true", "satisfied"),
             ("false", "a", "true", "violated"),
             ("(x < y) == true", "1; 2", "true", "satisfied"),
+            ("x != y", "t; u", "len(t) < 1 and len(u) < 1", "violated"),
+            # An inline if, with and without a known test.
+            ("x < y if z == 1 else y < x", "a; b; 1", "a < b", "satisfied"),
+            ("x < y if z == 1 else y < x", "a; b; 2", "b < a", "satisfied"),
+            ("x < y if z == 1 else y < x", "a; b; c", "a < b", "unknown"),
+            ("x < y if z == 1 else y < x", "a; b; c", "b < a", "unknown"),
+            ("x < y if z == 1 else y < x", "a; b; 1", "b < a", "violated"),
+            ("x < y if z == 1 else y < x", "a; b; 2", "a < b", "violated"),
+            ("x < y if z == 1 else y < x", "a; b; c", "a == b", "violated"),
+            ("x < y if z == 1 else x < y + 1", "a; b; c", "a < b", "satisfied"),
+            ("false if x == 1 else y == 2", "a; b", "b == 2", "unknown"),
+            ("false if x == 1 else y == 2", "3; b", "b == 2", "satisfied"),
+            ("x == 1 if y == 2 else true", "a; b", "a == 1", "satisfied"),
+            ("x == 1 if y == 2 else true", "a; b", "true", "unknown"),
+            # What must have a value.
+            ("x[0] == x[0] if 0 < len(x) else true", "t", "true", "satisfied"),
+            ("true if len(x) < 1 else x[0] == x[0]", "t", "true", "satisfied"),
+            ("true if 0 < len(x) else x[0] == x[0]", "t", "true", "unknown"),
+            ("x + y == x + y", "t; a", "true", "violated"),
+            ("x + y == x + y", "a; t", "true", "violated"),
+            ("len(x ++ y) == len(x ++ y)", "t; u", "true", "satisfied"),
+            ("len(x ++ y) == len(x ++ y)", "t; a", "true", "violated"),
+            ("len(x ++ y) == len(x ++ y)", "a; t", "true", "violated"),
+            ("len(x[y:z]) == len(x[y:z])", "t; a; b", "0 <= a and a <= b and b <= len(t)", "satisfied"),
+            ("len(x[y:z]) == len(x[y:z])", "t; a; b", "0 <= a and a <= b + 1 and b <= len(t)", "unknown"),
+            ("len(x[y:z]) == len(x[y:z])", "t; a; b", "0 <= a and a <= b and b <= len(t) + 1", "unknown"),
+            ("len(x[y:z]) == len(x[y:z])", "t; a; b", "0 <= a + 1 and a <= b and b <= len(t)", "unknown"),
+            ("len((x, x[y])) == 2", "(a, b); c", "0 <= c and c < 2", "satisfied"),
+            ("len((x, x[y])) == 2", "(a, b); c", "0 <= c and c < 3", "unknown"),
+            ("inspect(x)[2] == inspect(x)[2]", "a", "true", "violated"),
+            ("len(inspect(x)) == 2", "a", "true", "satisfied"),
+            ('len(x ++ (1, 2)) == len(x) + 2 and len("ab") == 2', "t", "true", "satisfied"),
+            # Ranges of products.
+            ("0 < x", "a * b", "0 < a and 0 < b", "satisfied"),
+            ("0 < x", "a * a", "0 < a", "satisfied"),
+            ("0 < x", "a * b", "0 < a", "unknown"),
+            # Parts of parts, also after two ways that join.
+            ("len(x[0]) < y", "(t, 1); a", "len(t) < a", "satisfied"),
+            ("len(x[0][1]) < y", "((1, t), 1); a", "len(t) < a", "satisfied"),
+            ("len(x[0][1]) < y", "((1, t), 1); a", "len(t) <= a", "unknown"),
+            ("x < y", "len(t); a", "(len(t) + 1 < a and c == 1) or len(t) < a", "satisfied"),
         ):
             with self.subTest(condition=condition, args=args, test=test):
                 self.assertEqual(self.verdict(condition, args, when.format(test)), expected)
+
+        types = "a: int in 1..8, b: int in -8..-1"
+        for test, expected in (("x < 0", "satisfied"), ("0 < x + 65", "satisfied"), ("0 < x + 64", "unknown"), ("x < 0 - 1", "unknown")):
+            self.assertEqual(self.verdict(test, "a * b", types=types), expected, test)
 
     def test_names_for_values_and_conditions(self):
         for body in ("let ok = a < b\n    if ok:\n        {}\n    else:\n        0",
@@ -265,6 +310,26 @@ class KnowledgeTests(Case):
             with self.subTest(body=body):
                 self.assertEqual(self.verdict("x < y", "a; b", body), "satisfied")
                 self.assertEqual(self.verdict("x + 1 < y", "a; b", body), "unknown")
+
+    def test_ways_that_join(self):
+        head = block("pos(n: int) -> int", "guarantees: result > 0", body="if n > 0:\n        n\n    else:\n        1")
+        head += block("g(x: int, y: int)", "requires: x < y") + block("h(a: bool)", "requires: a")
+        ends = ":\n        {}\n    else:\n        0\n"
+        self.accept(head + "fn f(n: int, m: int, c):\n    let r = pos(n)\n    if (c == 1 and r + 1 < m) or r < m" + ends.format("g(r, m)"))
+        part = '    if inspect(x) == ("tuple", x) and len(x) == 2 and inspect(x[0])[0] == "tuple" and ((c == 1 and len(x[0]) + 1 < m) or len(x[0]) < m)'
+        self.accept(head + f"fn f(x: tuple, m: int, c):\n{part}" + ends.format("g(len(x[0]), m)"))
+        self.accept(head + "fn f(x: int, y: int):\n    let ok = x < y\n    if x < y" + ends.format("h(ok)"))
+        sure = block("sure(a: bool)", "guarantees: a", body='if a:\n        1\n    else:\n        raise("no", a)')
+        self.accept(head + sure + "fn f(x: int, y: int):\n    let ok = x < y\n    let also = ok\n    sure(also)\n    g(x, y)\n")
+        self.refuse(head + "fn f(x: int, y: int):\n    let ok = x < y\n    if x <= y" + ends.format("h(ok)"), result="unknown")
+
+    def test_a_promise_can_show_that_nothing_arrives(self):
+        text = block("pos(n: int) -> int", "guarantees: n > 0", body='if n > 0:\n        n\n    else:\n        raise("bad", n)')
+        text += block("bad(x)", "requires: x[0] == 1") + "fn typed(n: int in 5..):\n    n\n"
+        for call in ("bad(n)", "bad(3)", "typed(n)"):
+            body = "fn f(n: int):\n    if n < {}:\n        pos(n)\n        " + call + "\n    else:\n        0\n"
+            self.accept(text + body.format(1))
+            self.refuse(text + body.format(2))
 
     def test_types_profit_from_relations(self):
         need = "fn need(n: int in 1..9):\n    n\n"
@@ -649,7 +714,12 @@ class StoredTests(Case):
 
     def test_conditions(self):
         self.assertIsNone(problem(("lt", ("arg", "a"), ("lit", ("x",))), ("a",)))
+        for wrong in (5, (), (5,), ("lit",), ("lit", 1, 2), ("lt", ("lit", 1)), ("arg", 1), ("arg", "b"), ("tuple", 5)):
+            self.assertIsNotNone(problem(wrong, ("a",)), wrong)
         self.assertEqual(read_clauses((), ()), NO_CLAUSES)
+        for wrong in (5, (5,), ("ab",), (("requires",),), (("requires", ("lit", True), 1),), ["ab"]):
+            with self.assertRaisesRegex(ValueError, "clauses are pairs"):
+                read_clauses(wrong, ())
         a, b, c = ("lit", 1), ("lit", 2), ("arg", "a")
         both = ("if", ("if", a, b, ("lit", False)), c, ("lit", False))
         self.assertEqual(list(parts_of(both)), [a, b, c])
@@ -743,6 +813,15 @@ class LinearTests(unittest.TestCase):
                 proven += 1
                 self.assertFalse(any(map(solves, box)), relations)
         self.assertGreater(proven, 50)
+
+    def test_numbers_that_are_not_zero(self):
+        x = linear.atom("x")
+        between = (*linear.at_most(linear.number(-1), x), *linear.at_most(x, linear.number(1)))
+        apart = [relation for at in (0, 1) for relation in linear.different(x, linear.number(at))]
+        self.assertFalse(linear.contradictory((*between, *apart)))
+        self.assertTrue(linear.contradictory((*between, *apart, *linear.different(x, linear.number(-1)))))
+        apart = [relation for at in (0, -1) for relation in linear.different(x, linear.number(at))]
+        self.assertFalse(linear.contradictory((*between, *apart)))
 
     def test_too_much_work_proves_nothing(self):
         rng = random.Random(1)
