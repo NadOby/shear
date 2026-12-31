@@ -87,7 +87,8 @@ semantic and security gates.
 
 - The `native` job runs `python3 -B -m tests.native_checks` with the pinned LLVM
   release and a new seed. On a failure it prints the command that repeats it.
-  Run the same command locally after changing the native translator or its tests.
+  Run the same command locally after changing the native translator, its tests or a
+  file in `programs/`.
 
 - After changing the parser, the printer or types in text, also run these two. The
   first writes the compiler's `lower_op` with types and `match` and compares it with

@@ -895,12 +895,12 @@ class Body:
                         ("guard", name, bound) in guards)
                     if proven and args[e].src == ("param", bound):
                         proofs[i, e] = src[2]
-        if not proofs:
+        if not proofs and (unit.prefix or not unit.endless):
             self.refuse(node, "no parameter is replaced by its own item" if unit.descent else
                         "no parameter advances by a positive literal up to the "
                         "length of an unchanged parameter")
         unit.bounds = set(proofs) if unit.bounds is None else unit.bounds & set(proofs)
-        if not unit.bounds:
+        if not unit.bounds and (unit.prefix or not unit.endless):
             self.refuse(node, "self calls disagree about what ends the loop")
         unit.changed |= {index for index, v in enumerate(args)
                          if v.src != ("param", unit.params[index])}
@@ -910,10 +910,11 @@ class Body:
             self.store(calls, "%calls")
             self.append(node, replace(self.accumulator(), pending=prefix))
         elif not unit.descent:
-            i, e = min(unit.bounds)
-            unit.steps.add(proofs[i, e])
-            if self.dry and not self.closed:
-                self.estimate(acc, i, e, proofs[i, e])
+            if unit.bounds:
+                i, e = min(unit.bounds)
+                unit.steps.add(proofs[i, e])
+                if self.dry and not self.closed:
+                    self.estimate(acc, i, e, proofs[i, e])
             self.append(node, acc)
             args = [self.parameters[index] if index == unit.acc else v
                     for index, v in enumerate(args)]
@@ -1100,7 +1101,8 @@ class Body:
 
 
 class Unit:
-    def __init__(self, units, number, name, params, body, chunks):
+    def __init__(self, units, number, name, params, body, chunks, endless=False):
+        self.endless = endless  # also accept loops that nothing proven ends
         self.units, self.number, self.name, self.params = units, number, name, tuple(params)
         self.root, self.tree = body, parse(name, chunks, body)
         nodes = list(walk(self.tree))
@@ -1167,8 +1169,8 @@ def uniform(unit):
     """Whether every step of a loop takes the same path and the same bytes."""
     if unit.prefix or unit.descent or unit.variable:
         return False
-    if not unit.bounds:
-        return True
+    if not unit.bounds:  # None: no step was emitted; empty: nothing proven ends the loop
+        return unit.bounds is None
     index = min(unit.bounds)[0]
     depended = unit.hard | (unit.ints - {index})
     for pair in unit.pairs - {min(unit.bounds)}:
@@ -1312,9 +1314,14 @@ declare i32 @memcmp(ptr, ptr, i64)
 
 
 def translate(functions):
+    return image(functions)
+
+
+def image(functions, endless=False):
+    """``endless`` also accepts self tail calls without a proven end: see native_programs."""
     units = {}
     for number, (name, (params, body, chunks)) in enumerate(sorted(functions.items())):
-        units[name] = Unit(units, number, name, params, body, chunks)
+        units[name] = Unit(units, number, name, params, body, chunks, endless)
     module, code, sizing = Module(), [], {}
     for unit in ordered(units):
         code += [*routines(module, unit), public(unit)]
