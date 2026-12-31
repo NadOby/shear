@@ -331,13 +331,17 @@ fn never(x):
     with { requires: false }
     0
 """
-    KINDS = ("", "", "One | int", "Two | int", "One | none", "Two | none", "tuple", "int in 0..1 | tuple", "str | Two")
+    KINDS = ("", "", "One | int", "Two | int", "One | none", "Two | none", "none | int in 1..1",
+             "none | int in 2..2", "tuple", "int in 0..1 | tuple", "str | Two")
     VALUES = (0, 1, 2, -1, (), (0,), (1,), (0, 1), (1, 1), None, "", "ab", True)
 
     def __init__(self, rng):
         self.rng, self.serial, self.calls = rng, 0, rng.random() < 0.5
         self.kinds = ["int", "int", rng.choice(("int", "int in 0..")), "bool"] if self.calls else [
             rng.choice(self.KINDS) for _ in range(rng.randrange(3, 6))]
+        self.word = rng.choice(("int", "tuple", "")) if not self.calls and rng.random() < 0.6 else ""
+        if self.word:
+            self.kinds = ["", *(("none | int in 1..1", "none | int in 2..2") if self.word == "int" else ("One | int", "Two | int")), ""]
         self.names = list("abcdef"[:len(self.kinds)])
         self.truths = ["d"] if self.calls else []
 
@@ -379,6 +383,8 @@ fn never(x):
             text += self.body(depth - 1, pad)
             self.names, self.truths = known
             return text
+        if self.word:
+            return self.two_ways(pad)
         if self.calls and rng.random() < 0.6:  # a call that happens only sometimes
             test = f"{self.test(0)} {rng.choice(('and', 'or'))} {self.test(0)}"
         elif self.calls or rng.random() < 0.3:
@@ -389,6 +395,19 @@ fn never(x):
         ways = [self.body(depth - 1, pad + "    "), f"{pad}    0\n"]
         rng.shuffle(ways)
         return f"{pad}if {test}:\n{ways[0]}{pad}else:\n{ways[1]}"
+
+    def two_ways(self, pad):
+        """What is known of a name differs between two ways, and a later test narrows it."""
+        rng, word, (a, p, q, n) = self.rng, self.word, self.names[:4]
+        if rng.random() < 0.3:
+            p, q = q, p
+        part, other = (n, a) if word == "int" else (f"len({n})", f"len({a})")
+        ways = [f'(inspect({a})[0] == "{word}" and inspect({n})[0] == "{word}" and {other} {rng.choice(("==", "==", "<", "<="))} {part})',
+                f'({a} == {q} and inspect({n})[0] == "{word}" and {part} == {rng.choice("12")})']
+        rng.shuffle(ways)
+        end = f"{part} != {rng.choice('12')}" if rng.random() < 0.7 else f"{part} < {rng.choice('12')}"
+        return (f"{pad}if {' or '.join(ways)}:\n{pad}    if {a} == {p}:\n{pad}        if {end}:\n{pad}            never(1)\n"
+                f"{pad}        else:\n{pad}            0\n{pad}    else:\n{pad}        0\n{pad}else:\n{pad}    0\n")
 
     def program(self):
         rng = self.rng
@@ -404,12 +423,16 @@ fn never(x):
     def arguments(self):
         rng = self.rng
         few = rng.sample(self.VALUES, 2)  # so that values are often equal
+        if self.word:  # the one that is not of the kind that the test asks for, and another
+            few = [None, rng.choice((1, 2))] if self.word == "int" else [rng.choice((0, 1)), rng.choice(((1,), (0, 1)))]
         choices = {"int": range(-2, 4), "int in 0..": range(4), "bool": (True, False), "One | int": (0, 1, 2, (0,), (1,)),
                    "Two | int": (0, 1, 2, (0, 1), (1, 1)), "One | none": (None, (0,), (1,)), "Two | none": (None, (0, 1), (1, 1)),
+                   "none | int in 1..1": (None, 1), "none | int in 2..2": (None, 2),
                    "tuple": ((), (0,), (1,), (0, 1), (1, 1)), "int in 0..1 | tuple": (0, 1, (), (1,)), "str | Two": ("", "ab", (0, 1))}
         found = []
         for kind in self.kinds:
             fit = choices.get(kind, self.VALUES)
+            fit = few if self.word and not kind else fit
             both = [one for one in few if any(repr(one) == repr(other) for other in fit)]
             found.append(rng.choice(both if both and rng.random() < 0.7 else fit))
         return found

@@ -355,6 +355,32 @@ class ReviewTests(Case):
                     + "fn f(a: A | int, b: B | int, x, y):\n    r(x, y, a, b)\n", result="unknown")
         self.refuse(block("r(a: tuple, b: tuple)", "requires: a == b") + "fn f(x):\n    r((x,), (x, x))\n", result="violated")
 
+    def test_a_name_that_may_not_be_a_number_joins_nothing(self):
+        need = block("g(n: int)", "requires: n == 3")
+        test = '(inspect(x)[0] == "int" and x == n) or (x == q and n == 5)'
+        line = "f(x, n: int, p: none | int in 3..3, q: none | int in 5..5)"
+        inner = "    if x == p:\n            {}\n        else:\n            0\n"
+        for call, result in (("n", " -> int in ..4"), ("g(n)", "")):
+            body = inner.format(call)
+            self.refuse(f"{need}fn {line}{result}:\n    if {test}:\n    {body}    else:\n        0\n", result="unknown")
+        self.refuse(need + block(line, f"requires: {test}", body="if x == p:\n        g(n)\n    else:\n        0"), result="unknown")
+        self.refuse("record A(p: int)\nrecord B(p: int, q: int)\n" + block("g(y: tuple)", "requires: len(y) == 1") + block(
+            "f(x, y: tuple, p: A | int, q: B | int)",
+            'requires: (inspect(x)[0] == "tuple" and len(x) == len(y)) or (x == q and len(y) == 2)',
+            body="if x == p:\n        g(y)\n    else:\n        0"), result="unknown")
+        # Both ways know that x is a number and that it is less than n.
+        self.accept(block("g(x: int, n: int)", "requires: x < n") + "fn f(x: int, n: int):\n    if x < n - 1 or (x == 2 and n == 5):\n"
+                    "        g(x, n)\n    else:\n        0\n")
+
+    def test_a_condition_may_ask_for_the_kind(self):
+        text = block("q(a)", 'requires: inspect(a)[0] == "int"')
+        self.accept(text + "fn f():\n    q(5)\n")
+        self.refuse(text + "fn f():\n    q(true)\n", result="violated")
+        self.accept(text + block("f(x)", 'requires: inspect(x)[0] == "int"', body="q(x)"))
+        self.accept(text + 'fn f(x):\n    if inspect(x)[0] == "int":\n        q(x)\n    else:\n        0\n')
+        self.refuse(text + "fn f(x):\n    q(x)\n", result="unknown")
+        self.refuse(block("q(a)", 'requires: inspect(a)[2] == "int"') + "fn f():\n    q(5)\n", result="violated")
+
     def test_the_order_of_parts_does_not_matter(self):
         for clause in ("result[0] == x and len(result) == 2", "len(result) == 2 and result[0] == x"):
             self.accept(block("f(x: int)", f"guarantees: {clause}", body="(x, 1)"))

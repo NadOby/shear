@@ -800,6 +800,9 @@ class _Walk:
         if kind == "tuple":
             return linear.number(len(roles["items"]))
 
+        if kind == "inspect":
+            return linear.number(2)
+
         if kind in ("concat", "slice"):
             first, second = (("left", "right") if kind == "concat" else ("stop", "start"))
             measure = self.size if kind == "concat" else self.sum
@@ -1008,15 +1011,19 @@ class _Walk:
 
         for held, way in ((one, other), (other, one)):
             common += [relation for relation in held[RELATIONS]
-                       if relation not in common and self.happened(relation[1], way) and self.follows(relation, way)]
+                       if relation not in common and self.means(relation[1], way) and self.follows(relation, way)]
 
         found[RELATIONS] = tuple(common[:RELATED])
         found[EQUALS] = one.get(EQUALS, frozenset()) & other.get(EQUALS, frozenset())
         return found
 
-    def happened(self, form: Form, store: Store) -> bool:
-        """Whether the calls that a sum speaks of have happened here. If one has not, what
-        it promises about its arguments may be wrong."""
+    def means(self, form: Form, store: Store) -> bool:
+        """Whether every name in a sum certainly stands for an integer here.
+
+        It does not if it is the result of a call that has not happened, or if the value
+        may be of another kind. The range of such a name speaks of a number that may not
+        exist.
+        """
 
         todo, seen = form.atoms(), set()
 
@@ -1030,7 +1037,17 @@ class _Walk:
 
             if name in self.factors:
                 todo += [one for factor in self.factors[name] for one in factor.atoms()]
-            elif name[0] in self.promises and name[0] not in store:
+                continue
+
+            symbol, path = name
+
+            if symbol in self.promises and symbol not in store:
+                return False
+
+            measured = path[-1:] == ("len",)
+            kinds = facts.kinds(facts.follow(self.read(symbol, store), path[:-1] if measured else path))
+
+            if not kinds or not (facts.INDEXABLE if measured else {"int"}).issuperset(kinds):
                 return False
 
         return True
@@ -1447,12 +1464,12 @@ class _Walk:
             return store
 
         known = (self.asked if self.asked is not None else {}) if known is None else known
-        question = node, truth, id(store)
+        question = node, truth, id(scope), id(store)
 
         if question not in known:
-            known[question] = store, self.learned(node, truth, scope, store, depth, known)
+            known[question] = scope, store, self.learned(node, truth, scope, store, depth, known)
 
-        return known[question][1]
+        return known[question][2]
 
     def learned(self, node: EntityID, truth: bool, scope: Scope, store: Store, depth: int,
                 known: dict) -> Store | None:
