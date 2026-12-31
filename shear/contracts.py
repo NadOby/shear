@@ -346,7 +346,9 @@ class _Walk:
         self.quiet = 0  # above 0 while a condition is looked at again
         self.closed = 0  # above 0 inside a closure
         self.checks: set[EntityID] = set()  # calls that are checked when they happen
-        self.made: dict[Any, int | None] = {}  # None: a node that is used twice
+        self.made: dict[Any, int] = {}
+        self.visited: set[Any] = set()
+        self.shared: set[Any] = set()  # nodes that are used in two places
         self.given: dict[int, Fact] = {}
         self.same: dict[Place, Place] = {}
         self.sums: dict[Place, Form] = {}
@@ -575,10 +577,12 @@ class _Walk:
         return {**store, RELATIONS: tuple(dict.fromkeys((*store[RELATIONS], *found)))[:RELATED]}
 
     def name(self, node: Any, symbol: int, fact: Fact) -> None:
-        """Give the value of a node a symbol, unless the node is used in two places."""
+        """Give the value of a node a symbol."""
 
         self.given[symbol] = fact
-        self.made[node] = None if node in self.made else symbol
+
+        if node not in self.shared:
+            self.made[node] = symbol
 
     # -- names and places
 
@@ -604,7 +608,7 @@ class _Walk:
             found = self.place(relation.roles["tuple"], scope)
             return None if found is None else (found[0], (*found[1], "len"))
 
-        if self.made.get(node) is not None:
+        if node in self.made:
             return self.made[node], ()
 
         if relation.kind == "item":
@@ -1085,6 +1089,13 @@ class _Walk:
                 found.append(self.value(roles[role], scope, self.learn(roles["cond"], truth, scope, taken), tail))
 
             return facts.union(*found)
+
+        if not self.quiet and kind in _NAMED:
+            if node in self.visited:  # it runs in two places and may give two values
+                self.shared.add(node)
+                self.made.pop(node, None)
+
+            self.visited.add(node)
 
         fact = self.operation(node, relation, scope, store)
 
