@@ -1,5 +1,5 @@
 # Small everyday programs with types and contracts (GH-316). SHEAR has no loop construct. A
-# function whose last step calls itself is a loop: it runs in constant memory.
+# function whose last step calls itself is a loop: its calls do not pile up.
 
 fn hello() -> str:
     "Hello, world!"
