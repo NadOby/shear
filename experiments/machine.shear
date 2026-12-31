@@ -1,0 +1,353 @@
+# The machine of shear/examples/vm.py with types and contracts (GH-312). The code has the
+# same meaning. It is proven that the machine only ever runs lists of known instructions, that its
+# tables hold pairs, and that vm_bind adds one pair for each parameter.
+#
+# The stack may hold anything. So vm_apply checks the function and the arguments that it takes
+# from there when it is called. vm does the same for a chunk that is too large to be proven.
+
+# All instructions of the compiler, as in lower_op.shear, and the code inside them is code. The
+# machine does not run all of them. It fails when it reaches one that it does not know.
+type Instruction =
+    EVAL(code: Code)
+    GOTO(code: Code)
+    BRANCH(yes: Code, no: Code)
+    LIT(value)
+    ARG(name)
+    READ(cell)
+    WRITE(cell)
+    REF(target, problem?)
+    LINKS(target, problem?)
+    CODE(target, problem?)
+    TUPLE(for: str)
+    INT(for: str)
+    REFCHECK
+    LETCHECK(name)
+    LETBIND(name, body: Code)
+    CLOSURE(body: Code, params: tuple, captures: tuple)
+    QUOTE(template, holes: int)
+    FUNCTION
+    CALL(target, count: int)
+    APPLY(count: int)
+    APPLYV
+    ACTIVATE(links: tuple, targets: tuple)
+    TRIAL(links: tuple, targets: tuple, problem, target, count: int)
+    CATCH(body: Code, kinds)
+    FAIL
+    RAISE(problem)
+    INSPECT
+    RECORD
+    MKTUPLE(count: int)
+    LEN
+    ITEM
+    SLICE
+    CONCAT
+    EQ
+    ADD
+    SUB
+    MUL
+    LT
+    POP
+    END
+
+# A chunk: the instructions of one expression. Those of its parts are inside them.
+record Code(steps: Instruction...)
+
+# What code can call, as the machine keeps it on the stack. The first part proves that the
+# machine made it.
+record Function(token, kind: "ref", target)
+
+record Closure(token, kind: "closure", body: Code, params: tuple, captured: Table, links: Table)
+
+type Callable = Function | Closure
+
+# The names that code can use, with their values, and the functions it links to.
+record Pair(name, value)
+
+record Table(pairs: Pair...)
+
+fn vm(chunk: Code, params: tuple, args: tuple, links: Table):
+    with {
+        requires: len(params) <= len(args),
+        on_unknown: check,
+    }
+    let token = closure() captures(): none
+    vm_run(chunk, 0, [], vm_bind(params, args, 0, []), links, token)
+
+fn vm_apply(`function`: Callable, args: tuple, token):
+    with {
+        on_unknown: check,
+    }
+    if len(`function`) < 2:
+        vm_trap()
+    elif `function`[0] == token:
+        if `function`[1] == "ref":
+            if len(`function`) == 3:
+                true
+            else:
+                vm_trap()
+        elif `function`[1] == "closure":
+            if len(`function`) == 6:
+                true
+            else:
+                vm_trap()
+        else:
+            vm_trap()
+    else:
+        vm_trap()
+    if `function`[1] == "ref":
+        apply(`function`[2], args)
+    elif `function`[1] == "closure":
+        if len(`function`[3]) == len(args):
+            vm_run(
+                `function`[2],
+                0,
+                [],
+                vm_bind(`function`[3], args, 0, `function`[4]),
+                `function`[5],
+                token
+            )
+        else:
+            vm_trap()
+    else:
+        vm_trap()
+
+fn vm_bind(params: tuple, args: tuple, i: int in 0.., env: Table) -> Table:
+    with {
+        requires: i <= len(params),
+        requires: len(params) <= len(args),
+        guarantees: len(result) == len(env) + len(params) - i,
+    }
+    if i < len(params):
+        vm_bind(params, args, i + 1, [...env, [params[i], args[i]]])
+    else:
+        env
+
+fn vm_capture(names: tuple, env: Table, i: int in 0.., acc: Table) -> Table:
+    with {
+        requires: i <= len(names),
+        guarantees: len(result) == len(acc) + len(names) - i,
+    }
+    if i < len(names):
+        vm_capture(names, env, i + 1, [...acc, [names[i], vm_lookup(env, names[i], 0)]])
+    else:
+        acc
+
+fn vm_find(table: Table, name, i: int in 0..):
+    if i < len(table):
+        if table[i][0] == name:
+            table[i][1]
+        else:
+            vm_find(table, name, i + 1)
+    else:
+        vm_trap()
+
+fn vm_has(env: Table, name, i: int in 0..) -> bool:
+    if i < len(env):
+        if env[i][0] == name:
+            true
+        else:
+            vm_has(env, name, i + 1)
+    else:
+        false
+
+fn vm_lookup(env: Table, name, i: int in 0..):
+    if i < len(env):
+        if env[i][0] == name:
+            env[i][1]
+        else:
+            vm_lookup(env, name, i + 1)
+    else:
+        vm_trap()
+
+fn vm_run(chunk: Code, pc: int in 0.., stack: tuple, env: Table, links: Table, token):
+    let ins = chunk[pc]
+    let op = ins[0]
+    if op == "END":
+        stack[len(stack) - 1]
+    elif op == "EVAL":
+        vm_run(
+            chunk, pc + 1, [...stack, vm_run(ins[1], 0, [], env, links, token)], env, links, token
+        )
+    elif op == "LIT":
+        vm_run(chunk, pc + 1, [...stack, ins[1]], env, links, token)
+    elif op == "MKTUPLE":
+        vm_run(
+            chunk,
+            pc + 1,
+            [...stack[:len(stack) - ins[1]], stack[len(stack) - ins[1]:]],
+            env,
+            links,
+            token
+        )
+    elif op == "TUPLE":
+        len(stack[len(stack) - 1])
+        vm_run(chunk, pc + 1, stack, env, links, token)
+    elif op == "ARG":
+        vm_run(chunk, pc + 1, [...stack, vm_lookup(env, ins[1], 0)], env, links, token)
+    elif op == "INT":
+        stack[len(stack) - 1] + 0
+        vm_run(chunk, pc + 1, stack, env, links, token)
+    elif op == "INSPECT":
+        vm_run(
+            chunk,
+            pc + 1,
+            [...stack[:len(stack) - 1], inspect(stack[len(stack) - 1])],
+            env,
+            links,
+            token
+        )
+    elif op == "RECORD":
+        vm_run(
+            chunk,
+            pc + 1,
+            [...stack[:len(stack) - 2], record(stack[len(stack) - 2], stack[len(stack) - 1])],
+            env,
+            links,
+            token
+        )
+    elif op == "ITEM":
+        vm_run(
+            chunk,
+            pc + 1,
+            [...stack[:len(stack) - 2], stack[len(stack) - 2][stack[len(stack) - 1]]],
+            env,
+            links,
+            token
+        )
+    elif op == "CALL":
+        apply(vm_find(links, ins[1], 0), stack[len(stack) - ins[2]:])
+    elif op == "CONCAT":
+        vm_run(
+            chunk,
+            pc + 1,
+            [...stack[:len(stack) - 2], stack[len(stack) - 2] ++ stack[len(stack) - 1]],
+            env,
+            links,
+            token
+        )
+    elif op == "EQ":
+        vm_run(
+            chunk,
+            pc + 1,
+            [...stack[:len(stack) - 2], stack[len(stack) - 2] == stack[len(stack) - 1]],
+            env,
+            links,
+            token
+        )
+    elif op == "BRANCH":
+        if stack[len(stack) - 1]:
+            vm_run(ins[1], 0, [], env, links, token)
+        else:
+            vm_run(ins[2], 0, [], env, links, token)
+    elif op == "GOTO":
+        vm_run(ins[1], 0, [], env, links, token)
+    elif op == "POP":
+        vm_run(chunk, pc + 1, stack[:len(stack) - 1], env, links, token)
+    elif op == "LEN":
+        vm_run(
+            chunk,
+            pc + 1,
+            [...stack[:len(stack) - 1], len(stack[len(stack) - 1])],
+            env,
+            links,
+            token
+        )
+    elif op == "ADD":
+        vm_run(
+            chunk,
+            pc + 1,
+            [...stack[:len(stack) - 2], stack[len(stack) - 2] + stack[len(stack) - 1]],
+            env,
+            links,
+            token
+        )
+    elif op == "SUB":
+        vm_run(
+            chunk,
+            pc + 1,
+            [...stack[:len(stack) - 2], stack[len(stack) - 2] - stack[len(stack) - 1]],
+            env,
+            links,
+            token
+        )
+    elif op == "MUL":
+        vm_run(
+            chunk,
+            pc + 1,
+            [...stack[:len(stack) - 2], stack[len(stack) - 2] * stack[len(stack) - 1]],
+            env,
+            links,
+            token
+        )
+    elif op == "LT":
+        vm_run(
+            chunk,
+            pc + 1,
+            [...stack[:len(stack) - 2], stack[len(stack) - 2] < stack[len(stack) - 1]],
+            env,
+            links,
+            token
+        )
+    elif op == "SLICE":
+        vm_run(
+            chunk,
+            pc + 1,
+            [
+                ...stack[:len(stack) - 3],
+                stack[len(stack) - 3][stack[len(stack) - 2]:stack[len(stack) - 1]],
+            ],
+            env,
+            links,
+            token
+        )
+    elif op == "LETCHECK":
+        if vm_has(env, ins[1], 0):
+            vm_trap()
+        else:
+            vm_run(chunk, pc + 1, stack, env, links, token)
+    elif op == "LETBIND":
+        vm_run(ins[2], 0, [], [...env, [ins[1], stack[len(stack) - 1]]], links, token)
+    elif op == "REF":
+        vm_run(
+            chunk, pc + 1, [...stack, [token, "ref", vm_find(links, ins[1], 0)]], env, links, token
+        )
+    elif op == "CLOSURE":
+        function(ins[2], quote(none))
+        function(ins[3], quote(none))
+        function(ins[2] ++ ins[3], quote(none))
+        vm_run(
+            chunk,
+            pc + 1,
+            [...stack, [token, "closure", ins[1], ins[2], vm_capture(ins[3], env, 0, []), links]],
+            env,
+            links,
+            token
+        )
+    elif op == "APPLY":
+        vm_apply(stack[len(stack) - (ins[1] + 1)], stack[len(stack) - ins[1]:], token)
+    elif op == "APPLYV":
+        vm_apply(stack[len(stack) - 2], stack[len(stack) - 1], token)
+    elif op == "REFCHECK":
+        if len(stack[len(stack) - 1]) < 2:
+            vm_trap()
+        elif stack[len(stack) - 1][0] == token:
+            if stack[len(stack) - 1][1] == "ref":
+                if len(stack[len(stack) - 1]) == 3:
+                    true
+                else:
+                    vm_trap()
+            elif stack[len(stack) - 1][1] == "closure":
+                if len(stack[len(stack) - 1]) == 6:
+                    true
+                else:
+                    vm_trap()
+            else:
+                vm_trap()
+        else:
+            vm_trap()
+        vm_run(chunk, pc + 1, stack, env, links, token)
+    else:
+        vm_trap()
+
+fn vm_trap():
+    [][0]
