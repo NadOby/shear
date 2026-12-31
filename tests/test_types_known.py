@@ -163,9 +163,9 @@ class DescriptionTests(unittest.TestCase):
         self.assertEqual(content["R"], AllOf(head, Length(1, 2), number))
 
     def test_messages(self):
-        for text, message in ((TREE + "fn f():\n    Many()\n", "'Many' takes at least 1 parts"),
+        for text, message in ((TREE + "fn f():\n    Many()\n", "'Many' takes at least 1 part$"),
                               (TREE + "fn f():\n    Note()\n", "'Note' takes 1 to 2 parts"),
-                              (TREE + "fn f():\n    Leaf()\n", "'Leaf' takes 1 parts"),
+                              (TREE + "fn f():\n    Leaf()\n", "'Leaf' takes 1 part$"),
                               ("type int = str\n", "'int' is a built-in type"),
                               ("record str(a)\n", "'str' is a built-in type"),
                               ("type T = +3\n", "expected a type"), ("type T = `-`\n", "unknown type '-'"),

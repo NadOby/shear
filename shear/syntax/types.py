@@ -61,9 +61,10 @@ class Shape:
         required, total = sum(not one.mark for one in self.fields), len(self.fields)
 
         if any(one.mark == "..." for one in self.fields):
-            return f"at least {required} parts"
+            return f"at least {required} part{'s' * (required > 1)}" if required else "any number of parts"
 
-        return f"{total} parts" if required == total else f"{required} to {total} parts"
+        count = str(total) if required == total else f"{required} to {total}"
+        return f"{count if total else 'no'} part{'s' * (total != 1)}"
 
 
 @dataclass(frozen=True)

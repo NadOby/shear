@@ -30,7 +30,7 @@ class _Line:
             if token.kind != "op":
                 continue
 
-            if token.value == "[" and self.follows_a_name(at):
+            if token.value == "[" and self.follows_a_value(at):
                 opened.append(None)
             elif token.value in ("(", "["):
                 opened.append(at)
@@ -44,8 +44,8 @@ class _Line:
         # The groups that may open, in the order of the text.
         self.groups = [at for at in self.commas if self.close[at] - at > SMALL]
 
-    def follows_a_name(self, at: int) -> bool:
-        """Whether a call or an index starts here: it stands directly after its value."""
+    def follows_a_value(self, at: int) -> bool:
+        """Whether the ``[`` here is an index, which stands directly after its value."""
 
         before = self.text[at - 1:at]
         return before.isalnum() or before in tuple('_`")]')

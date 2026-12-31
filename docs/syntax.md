@@ -101,8 +101,8 @@ expression that uses only names, literals, comparisons, `and`, `or`, `not`, an i
 arithmetic, `len`, parts, fields, slices, `++` and `inspect`. The clauses are stored in the
 `signature` relation after the types, conditions as code in the input format. `with` is an
 ordinary name wherever no `{` follows it. A block that text cannot say prints as a
-comment. That happens if `result` is also the name of a function or cell, or if a stored
-condition holds a value that text cannot write, such as bytes. An edit of
+comment. That happens if `result` is also the name of a function or cell, if a parameter in a
+condition has the name of a shape or record, or if a stored condition holds a value that text cannot write, such as bytes. An edit of
 such a text with `reconcile` is refused, because it would remove the block unseen.
 
 Indentation is by spaces, consistent within a block; tabs are rejected.
@@ -438,8 +438,8 @@ well-formed code; and the general `apply(value, tuple)` form where a
 variadic `apply` cannot be printed as a local call.
 
 Lists print in `[ ]`. Lists joined by `++` print with `...` if at least one of them is
-written out. They keep `++` if the shorter text would give other code: if a list that is
-written out is empty, or if two of them stand side by side.
+written out. All of them keep `++` if the shorter text would give other code: if a list that
+is written out is empty, or if two of them stand side by side.
 
 A list prints as a shape if its first part is the literal text of the shape's first part and
 the number of the other parts fits. This follows from the list and the declared types alone,

@@ -3,13 +3,15 @@
 import random
 import unittest
 from pathlib import Path
+from time import perf_counter
 
 from shear import ContractRejected, EntityID, State, canonical_serialize, canonicalize
+from shear.conditions import Clauses
 from shear.lang import Function, function_of, load, run
 from shear.reconcile import reconcile
 from shear.runtime import Runtime
 from shear.syntax import SourceError, parse, render, render_program
-from shear.syntax.types import tag_of
+from shear.syntax.types import Signature, signature_relation, tag_of
 from shear.values import Value
 
 F = EntityID("f")
@@ -110,7 +112,7 @@ class SpreadTests(unittest.TestCase):
                 ("[a] ++ b", "[a, ...b]"), ("a ++ [b]", "[...a, b]"), ("a ++ b", "a ++ b"), ("a ++ b ++ c", "a ++ b ++ c"),
                 ("a ++ b ++ [1, 2] ++ c", "[...a, ...b, 1, 2, ...c]"), ("[a] ++ (b ++ c)", "[a, ...(b ++ c)]"),
                 ("[a] ++ ([b] ++ c)", "[a, ...[b, ...c]]"), ("[a] ++ [b]", "[a] ++ [b]"), ("[] ++ a", "[] ++ a"),
-                ("a ++ []", "a ++ []"), ("[a] ++ [b] ++ c", "[a] ++ [b] ++ c"), ("[a] ++ b ++ []", "[a, ...b] ++ []"),
+                ("a ++ []", "a ++ []"), ("[a] ++ [b] ++ c", "[a] ++ [b] ++ c"), ("[a] ++ b ++ []", "[a] ++ b ++ []"),
                 ("[a] ++ (b if c else a)", "[a, ...(b if c else a)]"), ("([a] ++ b)[0]", "[a, ...b][0]"),
                 ("[a] ++ a(1) ++ b[1]", "[a, ...a(1), ...b[1]]"), ("a + ([a] ++ b)", "a + [a, ...b]"),
                 ("quote([a] ++ b)", "quote([a, ...b])"), ("a ++ (b ++ [c])", "a ++ [...b, c]")):
@@ -125,6 +127,26 @@ class SpreadTests(unittest.TestCase):
         # This literal is code, which prints as a quote.
         self.assertEqual(printed(("concat", lit(("arg", "x")), A)), "quote(x) ++ a")
         self.assertEqual(printed(("concat", ("tuple", A), lit(("arg", "x")))), "[a, ...quote(x)]")
+
+    def test_deep_and_long_joins(self):
+        deep, long, data = A, A, "1"
+        for at in range(100):
+            deep = "concat", ("tuple", B), deep
+            data = f"[{data}]"
+        self.assertEqual("".join(printed(deep).split()).replace(",]", "]"), "[b,..." * 100 + "a" + "]" * 100)
+        self.assertEqual("".join(printed(body(data)).split()).replace(",]", "]"), data)
+        code = lit(("add", *[("arg", "x")] * 2))
+        start = perf_counter()
+        for at in range(1000):
+            long = "concat", long, code if at % 2 else B
+        self.assertEqual(" ".join(printed(long).split()).replace("( ", "(").replace(" )", ")"), "a" + " ++ b ++ quote(x + x)" * 500)
+        parts = ["1"] * 20_000
+        self.assertEqual(len(body(f"[{', '.join(parts)}]")), 20_001)
+        self.assertLess(perf_counter() - start, 20)
+
+    def test_a_literal_in_a_quote_is_not_a_list(self):
+        self.assertEqual(printed(("quote", ("concat", A, lit((1, 2))))),
+                         'raw(["quote", ["concat", ["arg", "a"], ["lit", [1, 2]]]])')
 
     def test_a_broken_join_prints_as_raw(self):
         self.assertEqual(printed(("concat", ("tuple", A))), 'raw(["concat", ["tuple", ["arg", "a"]]])')
@@ -149,8 +171,8 @@ class CapitalTests(unittest.TestCase):
     def test_a_shape_without_parts(self):
         self.assertEqual(body("[POP, POP(), Nil, Nil()]", types=CODE), body('[["POP"], ["POP"], ["nil"], ["nil"]]'))
         self.assertEqual(everything(parse("type T =\n    POP()\n    A(x)\n")), everything(parse("type T =\n    POP\n    A(x)\n")))
-        for text, message in (("EVAL", "'EVAL' takes 1 parts in parentheses"), ("TRY", "in parentheses"),
-                              ("Pair", "'Pair' takes 2 parts"), ("POP(1)", "takes 2 parts"), ("EVLA(1)", "unknown name 'EVLA'"),
+        for text, message in (("EVAL", "'EVAL' takes 1 part in parentheses"), ("TRY", "'TRY' takes any number of parts in parentheses"),
+                              ("Pair", "'Pair' takes 2 parts"), ("POP(1)", "'POP' takes no parts or 2 parts$"), ("CALL()", "'CALL' takes 2 to 3 parts or 1 part$"), ("EVLA(1)", "unknown name 'EVLA'"),
                               ("PUP", "unknown name 'PUP'")):
             with self.subTest(text=text), self.assertRaisesRegex(SourceError, message):
                 body(text, types=CODE)
@@ -170,6 +192,14 @@ class CapitalTests(unittest.TestCase):
                 self.assertEqual(body(text, types=CODE), body(old))
         self.assertEqual(printed(lit((("POP",), ("EVAL", 1)))), '[["POP"], ["EVAL", 1]]')
         self.assertEqual(printed(lit((("POP",), ("EVAL", 1))), types=CODE), "[POP, EVAL(1)]")
+
+    def test_shapes_with_unusual_names(self):
+        types = "type T =\n    `a b`(x)\n    `if`\n\ntype U =\n    TRY(a)\n    `F`\n    B(x?)\n\ntype V =\n    TRY\n    f\n    b\n\n"
+        for old, text in (('["a b", 1]', "`a b`(1)"), ('["if"]', "`if`"), ('["TRY"]', "TRY"), ('["TRY", 1]', "TRY(1)"),
+                          ('["f"]', "F"), ('["b"]', "B()"), ('["b", 1]', "B(1)")):
+            with self.subTest(old=old):
+                self.assertEqual(printed(body(old), types=types), text)
+                self.assertEqual(body(text, types=types), body(old))
 
     def test_data_keeps_its_lists(self):
         text = CODE.replace("record", 'record') + 'cell c: tuple = ["POP"]\n'
@@ -202,6 +232,8 @@ class CapitalTests(unittest.TestCase):
         self.assertEqual(body("Both(1)", types=types), body("[1]"))
         self.assertEqual(printed(("tuple", lit("both"), lit(1)), types=types), '["both", 1]')
         self.assertEqual(printed(("arg", "Both"), ("Both",), types), 'raw(["arg", "Both"])')
+        self.assertEqual(printed(("tuple", lit("u")), types=types), "U")
+        self.assertEqual(printed(("tuple", lit("u")), types="type T =\n    U\n\nrecord U(y)\n\n"), '["u"]')
         # The name of a union means nothing in code.
         union = types.replace("    U\n", "")
         self.assertEqual(printed(("arg", "U"), ("U",), union), "U")
@@ -271,6 +303,16 @@ class ConditionTests(unittest.TestCase):
                       ('requires: t[0] == "node"', "guarantees: t.left < 1")):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(SourceError, "may have any shape"):
                 self.program(*wrong, params="t: T")
+
+    def test_a_condition_with_code_as_data(self):
+        """``quote`` is not part of conditions, so the literal prints as a list."""
+        state = self.program("requires: a == 1", params="a")
+        name = EntityID("f.signature")
+        made = signature_relation(F, Signature((("a", None),), None, Clauses(("eq", ("arg", "a"), lit(("lit", 1))))))
+        state = State.create({**state.values, name: Value.create(name, made)}, state.ownership)
+        text = render_program(load(state))
+        self.assertIn('requires: a == ["lit", 1],', text)
+        self.assertEqual(render_program(load(parse(text))), text)
 
     def test_mistakes(self):
         for lines, message in ((("requires: a < b", "requires: f(1, 2)"), "cannot call a function"),

@@ -1,4 +1,4 @@
-source_blob = "ab54e537f59ddc8bfa9d89dee2b706826bcc906f"
+source_blob = "26de32f0fa6c0c40d8e0520a39687a3ebe63e595"
 
 [[survivor]]
 kind = "constant"
@@ -336,16 +336,6 @@ reason = """
 This raises the reported precedence of a field from 4 to 5. No caller requires
 more than 4, so the comparison never adds or removes parentheses and the text
 is the same.
-"""
-
-[[survivor]]
-kind = "constant"
-source = ") + \"]\", 4"
-occurrence = 0
-classification = "equivalent"
-reason = """
-The number says how tightly the text holds together. Nothing asks for more than
-4, so 5 gives the same text.
 """
 
 [[survivor]]

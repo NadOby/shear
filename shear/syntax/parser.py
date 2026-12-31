@@ -1106,44 +1106,43 @@ class _Parser:
         self.expect_op(")")
         raise AssertionError("unreachable")
 
-    def items(self, element: Callable[[], Any]) -> list[Any]:
-        """Read what follows ``[``, up to and including the ``]``."""
+    def another(self) -> bool:
+        """Whether a list goes on after one of its parts; consumes the ``]`` if not."""
 
-        found: list[Any] = []
+        if self.accept_op(","):
+            return not self.accept_op("]")
 
-        while not self.accept_op("]"):
-            found.append(element())
-
-            if not self.accept_op(","):
-                self.expect_op("]")
-                break
-
-        return found
+        self.expect_op("]")
+        return False
 
     def list_parts(self) -> Any:
-        """``[a, ...b, c]``: the lists between the dots and what the dots spread, joined."""
+        """What follows ``[``: ``a, ...b, c]`` joins the lists between the dots and what the dots spread."""
 
         start = self.peek(-1)
         joined: list[Any] = []
+        written: list[Any] | None = None  # the list that the next part belongs to
+        more = not self.accept_op("]")
 
-        for spread, node in self.items(lambda: (self.accept_dots(), self.expr())):
-            if spread:
-                joined.append((True, node))
-            elif joined and not joined[-1][0]:
-                joined[-1] = False, (*joined[-1][1], node)
+        while more:
+            if self.accept_dots():
+                joined.append(self.expr())
+                written = None
             else:
-                joined.append((False, ("tuple", node)))
+                if written is None:
+                    joined.append(written := ["tuple"])
 
-        if not joined:
-            return ("tuple",)
+                written.append(self.expr())
 
-        if len(joined) == 1 and joined[0][0]:
+            more = self.another()
+
+        if len(joined) == 1 and written is None:
             raise self.error("a list of one spread value is that value: write it without '[...' and ']'", start)
 
-        whole = joined[0][1]
+        parts = [tuple(one) if isinstance(one, list) else one for one in joined]
+        whole = parts[0] if parts else ("tuple",)
 
-        for _, node in joined[1:]:
-            whole = "concat", whole, node
+        for one in parts[1:]:
+            whole = "concat", whole, one
 
         return whole
 
@@ -1227,15 +1226,17 @@ class _Parser:
         name = token.value
         shapes = [self.records[name]] if name in self.records else self.variant_shapes[name]
 
+        takes = " or ".join(dict.fromkeys(shape.parts_text() for shape in shapes))
+
         if not call and (name in self.records or all(shape.fields for shape in shapes)):
-            raise self.error(f"{name!r} takes {shapes[-1].parts_text()} in parentheses", token)
+            raise self.error(f"{name!r} takes {takes} in parentheses", token)
 
         args = self.call_args() if call else []
         # Two types may share a shape name: the tuple is the same for both.
         shape = next((one for one in shapes if one.accepts(len(args))), None)
 
         if shape is None:
-            raise self.error(f"{name!r} takes {shapes[-1].parts_text()}", token)
+            raise self.error(f"{name!r} takes {takes}", token)
 
         tag = () if shape.tag is None else (("lit", shape.tag),)
         return ("tuple", *tag, *args)
@@ -1505,7 +1506,14 @@ class _Parser:
             return self.parenthesized(self.data, tuple)
 
         if token.kind == "op" and token.value == "[":
-            return tuple(self.items(self.data))
+            items = []
+            more = not self.accept_op("]")
+
+            while more:
+                items.append(self.data())
+                more = self.another()
+
+            return tuple(items)
 
         if (
             token.kind == "name"
