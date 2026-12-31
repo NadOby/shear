@@ -1,6 +1,7 @@
 # The constraint evaluator of shear/examples/constraint_evaluator.py with types and contracts
-# (GH-310). The code is the same. Every function is proven to give a verdict, and to never
-# leave more budget than it got: without a limit there is none after it either.
+# (GH-310). The code is the same. It is proven that every verdict is one of the three below,
+# and that no function leaves more budget than it got: without a limit there is none after it
+# either.
 #
 # The parts of a constraint come from a map, and no type describes those. So the functions
 # that take such a part check it when they are called.

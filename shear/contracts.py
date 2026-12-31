@@ -465,6 +465,7 @@ class _Walk:
     def claimed(self, clause: str, program: Program, contract: EntityID, node: EntityID, condition: Any,
                 scope: Scope, store: Store, must_fix: str) -> Failure | None:
         code = self.code(condition)
+        store = self.recalled(store)
 
         if self.holds(code, scope, store):
             return None
@@ -1113,22 +1114,23 @@ class _Walk:
 
         return kind in ("lt", "eq") and self.compares(kind, True, roles, scope, store)
 
-    def case(self, condition: Any, truth: bool, scope: Scope, store: Store) -> Store | None:
-        """The store of one case of a proof.
-
-        What a call guarantees may have cases too, and the store kept only what they have in
-        common. So each guarantee is learned again, in the order of the calls: a store holds
-        the symbol of a call only where the call has happened, and then the calls in its
-        arguments have happened too.
-        """
+    def case(self, condition: Any, truth: bool, scope: Scope, store: Store | None) -> Store | None:
+        """The store of one case of a proof."""
 
         if store is None:
             return None
 
-        return self.ask(f"case {truth}", condition, scope, store, lambda: self._case(condition, truth, scope, store))
+        return self.ask(f"case {truth}", condition, scope, store,
+                        lambda: self.recalled(self.learn(condition, truth, scope, store)))
 
-    def _case(self, condition: Any, truth: bool, scope: Scope, store: Store) -> Store | None:
-        store = self.learn(condition, truth, scope, store)
+    def recalled(self, store: Store | None) -> Store | None:
+        """The store with all that the calls before it guarantee.
+
+        What a call guarantees may have cases, and the store kept only what they have in
+        common. So each guarantee is learned again, in the order of the calls: a store holds
+        the symbol of a call only where the call has happened, and then the calls in its
+        arguments have happened too.
+        """
 
         for symbol, (_, _, arguments) in reversed(self.guarantees.items()):
             if store is not None and symbol in store:

@@ -24,9 +24,10 @@ writes [lists, instructions and several conditions](docs/syntax.md) in a friendl
 the functions of `lower_op.shear` are [proven to return instructions](docs/experimental/GH-306.md).
 GH-310 does the same for the [constraint evaluator](docs/experimental/GH-310.md).
 
-The owner agreed on the next steps: contracts on the machine written in SHEAR, and after that a verbose mode that prints
-all contracts. The design of [comments in the graph](https://github.com/NadOby/shear/issues/307)
-is approved with low priority. The graph is the baseline: each text form has one meaning in it.
+The owner agreed on the next steps: contracts on the machine written in SHEAR, and after
+that a verbose mode that prints all contracts. The design of [comments in the
+graph](https://github.com/NadOby/shear/issues/307) is approved with low priority. The graph
+is the baseline: each text form has one meaning in it.
 
 Program text has [shorter spellings](docs/syntax.md) since GH-284 and GH-287.
 

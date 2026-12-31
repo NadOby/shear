@@ -225,6 +225,22 @@ class CasesTests(Case):
                 self.accept(some + need + main.replace("some(x) if e else 1", call))
                 self.accept(some + need + main.replace("need(x, d)", "need(x, d) if e else 0").replace("some(x) if e else 1", call))
 
+    def test_a_claim_without_cases_knows_as_much(self):
+        some = block("some(x: none | int) -> int", "guarantees: x != none", body='raise("none", 0) if x == none else x')
+        need = block("need(x: none | int, d: bool)", "requires: x != none", body="0")
+        main = "fn main(a: none | int, d: bool):\n    let b = some(a)\n    need(a, d)\n"
+        for condition in ("x != none", "x != none if d else x != none", "x != none if d else true"):
+            for call in ("some(a)", "less(some(a))"):
+                with self.subTest(condition=condition, call=call):
+                    text = self.LESS + some + need.replace("requires: x != none", "requires: " + condition) + main.replace("some(a)", call)
+                    self.accept(text)
+                    self.refuse(text.replace(f"let b = {call}", f"let b = {call} if d else 1").replace("need(a, d)", "need(a, not d)"))
+
+    def test_a_case_that_is_false(self):
+        need = block("need(x: none | int, y: none | int)", "requires: not (y != none if x == none else y > x)", body="0")
+        self.accept(self.LESS + need + "fn main(x: none | int):\n    need(x, less(x))\n")
+        self.refuse(self.LESS + need + "fn main(x: none | int):\n    need(less(x), x)\n")
+
     def test_a_call_in_an_argument_has_happened(self):
         main = "fn main(x: none | int, y: none | int, d: bool):\n    need(x, less(less(x) if d else y))\n"
         self.refuse(self.LESS + self.NEED + main)
