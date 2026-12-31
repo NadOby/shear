@@ -1,4 +1,4 @@
-source_blob = "29834ddf0711947a5fe708418ea5b8495dcf84ef"
+source_blob = "19603908402aa47bbafac735ce53981eeb601afb"
 
 [[survivor]]
 kind = "constant"
@@ -275,4 +275,13 @@ classification = "unspecified"
 reason = """
 The exact limit is not specified. That there is one, and that the oldest argument is
 forgotten, is specified.
+"""
+
+[[survivor]]
+kind = "compare"
+source = "text.append(\"(\" if kind is tuple else \"<\")"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The two signs only have to differ. The text is hashed and not shown or stored.
 """

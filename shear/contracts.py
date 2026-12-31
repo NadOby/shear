@@ -20,6 +20,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from itertools import count
+from threading import Lock
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping
 
@@ -27,7 +28,7 @@ from . import conditions, facts, linear
 from .canonical import CanonicalNode, canonicalize, canonical_serialize
 from .cells import cell_declaration
 from .conditions import CHECK, NO_CLAUSES, RESULT, Clauses, Code, code_of
-from .constraints import Constraint, ConstraintResult, IntRange, Named, kind_of
+from .constraints import Constraint, ConstraintResult, IntRange, IsKind, Named, kind_of
 from .facts import ANY, BOOL, INT, SATISFIED, UNKNOWN, VIOLATED, Exact, Fact, Kind, Range, Types
 from .identity import EntityID
 from .linear import Form
@@ -271,10 +272,12 @@ class Program:
         The names in a type have one meaning in a state, so nothing gets out of date.
         """
 
-        try:
-            key = entity, name, sha256(repr(arg).encode("utf-8", "surrogatepass")).digest()
-        except (ValueError, RecursionError):  # Python does not print very large integers
+        content = _digest(arg)
+
+        if content is None:
             return check()
+
+        key = entity, name, content
 
         if key in self._fitting:
             return SATISFIED
@@ -282,10 +285,11 @@ class Program:
         result = check()
 
         if result is SATISFIED:
-            if len(self._fitting) >= REMEMBERED:
-                del self._fitting[next(iter(self._fitting))]
+            with _REMEMBERING:
+                if len(self._fitting) >= REMEMBERED:
+                    del self._fitting[next(iter(self._fitting))]
 
-            self._fitting[key] = None
+                self._fitting[key] = None
 
         return result
 
@@ -338,6 +342,43 @@ class _During:
         return old if old[1] == new[1] else (facts.union(old[0], new[0]), (old[1], new[1]))
 
 
+def _digest(content: CanonicalNode) -> bytes | None:
+    """A short name for canonical content, or None if it has none.
+
+    Different contents never get the same text. A part that is shared is written once, because
+    closures that hold the same closures twice would otherwise take exponential time.
+    """
+
+    text: list[str] = []
+    seen: dict[int, int] = {}
+
+    def write(value: Any) -> None:
+        kind = type(value)
+
+        if kind is not tuple and kind is not CanonicalNode:
+            if kind not in PLAIN:  # one made by the host may print as something else
+                raise TypeError
+
+            text.append(repr(value))
+        elif id(value) in seen:
+            text.append(f"#{seen[id(value)]}")
+        else:
+            seen[id(value)] = len(seen)
+            text.append("(" if kind is tuple else "<")
+
+            for part in value:
+                write(part)
+
+            text.append(")")
+
+    try:
+        write(content)
+    except (TypeError, ValueError, RecursionError):  # Python does not print very large integers
+        return None
+
+    return sha256(" ".join(text).encode()).digest()
+
+
 def program_of(state: State) -> Program:
     """Built once for each state, like the decoded records of its values."""
 
@@ -356,6 +397,8 @@ def program_of(state: State) -> Program:
 Place = tuple[int, tuple]
 Scope = Mapping[str, int]
 Store = Mapping[int, Any]
+PLAIN = {type(None), bool, int, str}
+_REMEMBERING = Lock()
 REMEMBERED = 1024  # arguments that are known to fit, for one program
 LEARNING = 12  # nested conditions that are looked into
 RELATIONS = -1  # the key in a store for what is known between integers
@@ -1795,7 +1838,7 @@ def refused_argument(
         try:
             arg = canonicalize(arg)
 
-            if lasting and isinstance(arg, CanonicalNode):
+            if lasting and isinstance(arg, CanonicalNode) and not isinstance(constraint, IsKind):
                 result = program.fitting(entity, name, arg, lambda: evaluate(constraint, arg))
             else:
                 result = evaluate(constraint, arg)

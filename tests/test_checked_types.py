@@ -2,12 +2,15 @@
 (docs/experimental/GH-302-plan.md)."""
 
 import random
+import sys
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from shear import ActivationRejected, ContractRejected, EntityID, Runtime
 from shear import contracts, facts, machine
+from shear.canonical import CanonicalNode
 from shear.constraints import (
     AllOf, ConstraintResult, EvaluationContext, Evaluator, External, IntRange, IsKind, Length, Named, Rest)
 from shear.contracts import check_state
@@ -262,6 +265,72 @@ class RememberedTests(Case):
         self.assertIn("t of f needs", second)
         limited = Runtime(program(self.TEXT), EvaluationContext(budget=50))
         self.assertEqual(self.checks(limited, *[("f", (1, 2), 0)] * 2), (2, [2, 2]))
+
+    def test_what_is_not_known_is_not_remembered(self):
+        runtime = Runtime(changed(program(self.TEXT), {E("Row"): External("nobody")}))
+        count, (first, second) = self.checks(runtime, *[("f", (1, 2), 0)] * 2)
+        self.assertEqual((count, first), (2, second))
+        self.assertIn("t of f needs", first)
+
+    def test_a_context_with_its_own_rules_is_asked_each_time(self):
+        answers = [ConstraintResult.SATISFIED, ConstraintResult.VIOLATED]
+
+        class Own(EvaluationContext):
+            def evaluate_constraint(self, constraint, subject):
+                return answers.pop(0)
+
+        _, (first, second) = self.checks(Runtime(program(self.TEXT), Own()), *[("f", (1, 2), 0)] * 2)
+        self.assertEqual(first, 2)
+        self.assertIn("t of f needs", second)
+
+    def test_values_that_only_look_alike(self):
+        class Masked(str):
+            __repr__ = lambda self: "'a'"
+
+        class Hidden(int):
+            __repr__ = lambda self: "1"
+
+        def node(kind, *parts):
+            return CanonicalNode(("__type__", kind, parts))
+
+        text = 'record T(k: "a"...)\nrecord N(k: int in 0..5 ...)\nrecord L(k: tuple...)\n'
+        runtime = Runtime(program(text.replace(" ...)", "...)") + "".join(
+            f"fn {name}(x: {kind}):\n    0\n" for name, kind in (("t", "T"), ("n", "N"), ("l", "L")))))
+        for name, right, wrong in (("t", (Masked("a"),), (Masked("evil"),)), ("t", ("a",), (Masked("evil"),)),
+                                   ("n", (Hidden(1),), (Hidden(99),)), ("n", (1,), (Hidden(99),)),
+                                   ("l", node("tuple", ("__type__", "list", ())), ([],))):
+            with self.subTest(name=name, wrong=wrong):
+                _, (first, second) = self.checks(runtime, (name, right), (name, wrong))
+                self.assertEqual(first, 0)
+                self.assertIn(f"x of {name} needs", second)
+
+    def test_shared_parts_are_read_once(self):
+        runtime = Runtime(program("""\
+record Any(parts...)
+fn eat(f: Any):
+    0
+fn grow(f, n):
+    let g = f[0]
+    let h = f[0]
+    if n > 0:
+        grow((closure() captures(g, h): (g, h),), n - 1)
+    else:
+        f
+fn main(n):
+    apply(ref(eat), [grow((closure() captures(): 1,), n)])
+"""))
+        self.assertEqual([run(runtime, E("main"), 60) for _ in range(2)], [0, 0])
+        self.assertEqual(len(contracts.program_of(runtime.active.state)._fitting), 1)
+
+    def test_several_threads(self):
+        runtime = Runtime(program(self.TEXT))
+        before = sys.getswitchinterval()
+        self.addCleanup(sys.setswitchinterval, before)
+        sys.setswitchinterval(1e-6)
+        with mock.patch.object(contracts, "REMEMBERED", 2), ThreadPoolExecutor(4) as pool:
+            results = [pool.submit(lambda one=one: [run(runtime, E("f"), (one, at), 0) for at in range(300)]) for one in range(4)]
+            self.assertTrue(all(one.result() == [2] * 300 for one in results))
+        self.assertEqual(len(contracts.program_of(runtime.active.state)._fitting), 2)
 
     def test_the_oldest_is_forgotten(self):
         runtime = Runtime(program(self.TEXT))
