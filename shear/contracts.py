@@ -369,7 +369,7 @@ class _Walk:
         self.names: dict[tuple, int] = {}
         self.factors: dict[Any, frozenset[Form]] = {}  # of the atoms that are products
         self.promises: dict[int, tuple] = {}  # relations that hold if a symbol has a value
-        self.guarantees: dict[int, tuple[Code, Scope]] = {}  # the condition behind them
+        self.guarantees: dict[int, tuple[Code, Scope, Store]] = {}  # the condition behind them, and its arguments
         self.asked: dict[Any, tuple] | None = None  # the answers about one claim
         self.codes: dict[int, Code] = {}
 
@@ -578,6 +578,7 @@ class _Walk:
 
         for one in ways:
             names, inside = self.arguments(one.params, args, scope, store)
+            before = inside
 
             if inside is not None:
                 inside = {**inside, symbol: result}
@@ -592,8 +593,9 @@ class _Walk:
         if inside is None:
             return ()
 
-        if len(ways) == 1:
-            self.guarantees[symbol] = self.code(ways[0].clauses.guarantees), {**names, RESULT: symbol}
+        if len(ways) == 1 and ways[0].clauses.guarantees is not None:
+            arguments = {one: fact for one, fact in before.items() if one not in store}
+            self.guarantees[symbol] = self.code(ways[0].clauses.guarantees), {**names, RESULT: symbol}, arguments
 
         self.name(node, symbol, inside[symbol])
         self.promises[symbol] = tuple(one for one in inside[RELATIONS] if one not in store[RELATIONS])
@@ -957,6 +959,9 @@ class _Walk:
 
         if kind == "eq" and (pair := self.pair(roles, scope, store)) is not None and not all(
                 isinstance(term, Form) for term in pair):
+            if not truth and len(pair) == 1:  # no value differs from itself
+                return None
+
             pairs = store.get(EQUALS, frozenset())
 
             if len(pairs) < RELATED:
@@ -1010,8 +1015,8 @@ class _Walk:
             return ways[0] if ways else None
 
         one, other = ways
-        found = {symbol: facts.union(one[symbol], other[symbol])
-                 for symbol in one if symbol >= 0 and symbol in other}
+        found = {symbol: fact if fact is other[symbol] else facts.union(fact, other[symbol])
+                 for symbol, fact in one.items() if symbol >= 0 and symbol in other}
         common = [relation for relation in one[RELATIONS] if relation in other[RELATIONS]]
 
         for held, way in ((one, other), (other, one)):
@@ -1064,7 +1069,7 @@ class _Walk:
 
     # -- whether a condition holds
 
-    def ask(self, question: str, node: Any, scope: Scope, store: Store, answer: Callable[[], bool]) -> bool:
+    def ask(self, question: str, node: Any, scope: Scope, store: Store, answer: Callable[[], Any]) -> Any:
         """The answer to a question about a claim, which often comes up many times."""
 
         key = question, node, id(scope), id(store)
@@ -1113,12 +1118,23 @@ class _Walk:
 
         What a call guarantees may have cases too, and the store kept only what they have in
         common. So each guarantee is learned again, in the order of the calls: a store holds
-        the symbol of a call only where the call has happened.
+        the symbol of a call only where the call has happened, and then the calls in its
+        arguments have happened too.
         """
 
+        if store is None:
+            return None
+
+        return self.ask(f"case {truth}", condition, scope, store, lambda: self._case(condition, truth, scope, store))
+
+    def _case(self, condition: Any, truth: bool, scope: Scope, store: Store) -> Store | None:
         store = self.learn(condition, truth, scope, store)
 
-        for symbol, (code, names) in self.guarantees.items():
+        for symbol, (_, _, arguments) in reversed(self.guarantees.items()):
+            if store is not None and symbol in store:
+                store = {**arguments, **store}
+
+        for symbol, (code, names, _) in self.guarantees.items():
             if store is not None and symbol in store:
                 store = self.learn(code, True, names, store)
 

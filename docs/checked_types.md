@@ -72,9 +72,14 @@ sum too. A claim about integers holds if its opposite contradicts the relations,
 and the promises of the calls that are involved. So after `a < b`, the value `b - a` is an
 `int in 1..`.
 
+A guarantee may say something else in each case, as `result == none if x == none else result <= x`.
+A proof that looks at one case learns the guarantees of the calls before it for that case. This
+needs calls that have certainly happened: after `let a = f(x) if d else x`, the guarantee of `f`
+says nothing in cases.
+
 Tests with `==` and `!=` are remembered for values of any type. After `if a == b:`, a function
 that requires `a == b` can be called. Two values are also equal if they are made in the same
-way, such as two times `(x, 1)`. Of two different tuples one is not empty.
+way, such as two times `(x, 1)`, and no value differs from itself. Of two different tuples one is not empty.
 
 The arithmetic is exact for integers that are only added, except that it may give up. It
 keeps up to 64 relations and 64 equations, and a proof that needs too many steps is Unknown. A product of two

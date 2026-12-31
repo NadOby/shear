@@ -2,9 +2,10 @@
 
     python3 -m tests.conditions_fuzz [SEED] [PROGRAMS]
 
-There are three kinds: functions that call each other, often guarded by the condition they
+There are four kinds: functions that call each other, often guarded by the condition they
 need and sometimes by a wrong one, single claims that follow from some tests or fail to
-by one, and claims behind tests that call functions or compare values of any type. The checker
+by one, claims behind tests that call functions or compare values of any type, and claims
+that follow from promises with several cases. The checker
 accepts or refuses each program. In an accepted program every call is observed: the
 arguments must have their types, the condition must hold for them and the guarantee for the
 result, as a second, plain evaluator sees them. In half of the runs another version of the program is
@@ -81,7 +82,7 @@ def true(node, names):
 
 class Writer:
     def __init__(self, rng):
-        self.rng, self.serial = rng, 0
+        self.rng, self.serial, self.start = rng, 0, rng.randrange(3)
         self.lines = {}
         for at in range(rng.randrange(2, 5)):
             kinds = tuple(rng.choice(KINDS) for _ in range(rng.randrange(1, 4)))
@@ -232,7 +233,7 @@ fn either(x: int, y: int) -> int:
     ATOMS = ("a", "b", "c", "len(t)", "len(u)")
 
     def __init__(self, rng):
-        self.rng, self.serial = rng, 0
+        self.rng, self.serial, self.start = rng, 0, rng.randrange(3)
         self.scope = [*self.ATOMS, "0"]
 
     def side(self):
@@ -457,8 +458,104 @@ def small(value, most=400):
 KNOWN = {}  # the signatures of the last version
 
 
+class Cased:
+    """Promises with several cases, handed from one call to the next.
+
+    The calls happen in any order, some only in one way, with values that may be ``none``.
+    A claim compares two of the values, or stands where the checker thinks nothing arrives.
+    """
+
+    HEAD = """\
+type Limit = none | int
+record Step(done: bool, left: Limit)
+"""
+    # Each function in some versions. Each version keeps its own promise, if it gives a result.
+    HELPERS = {
+        "less": ("(x: Limit) -> Limit", (
+            ("result == none if x == none else result < x", "none if x == none else x - 1"),
+            ("result == none if x == none else result <= x", "x"),
+            ("result == 0 if x == none else (result == none or result < x)", "0 if x == none else (none if x < 1 else x - 2)"),
+            ("result == none or (x != none and result < x)", "none"))),
+        "step": ("(x: Limit) -> Step", (
+            ("result.left == none if x == none else result.left <= x",
+             "[true, none] if x == none else ([false, x] if x < 1 else [true, x - 1])"),
+            ("result.left == x if result.done else x == none", "[false, x] if x == none else [true, x]"),
+            ("(result.done and result.left == none) if x == none else (not result.done or result.left < x)",
+             "[true, none] if x == none else ([false, none] if x == 0 else [true, x - 1])"))),
+        "pick": ("(d: bool, x: Limit, y: Limit) -> Limit", (
+            ("result == x if d else result == y", "x if d else y"),
+            ("result == x or (not d and result == y)", "x if d else y"),
+            ("result == y if x == none else result == x", "y if x == none else x"))),
+        "sign": ("(x: Limit) -> int", (
+            ("result == 2 if x == none else (result == 1 if x > 0 else (result == 0 if x == 0 else result == -1))",
+             "2 if x == none else (1 if x > 0 else (0 if x == 0 else -1))"),
+            ("result == 0 if x == none else result > x", "0 if x == none else x + 1"))),
+        "fits": ("(x: Limit, y: Limit) -> bool", (
+            ("(x != none and y != none and x < y) if result else true", "x != none and y != none and x < y"),
+            ("x == none if result else (y == none or x != none)", 'x == none if x == none or y == none else (false if x < 3 else raise("no", x))'))),
+        "next": ("() -> Limit", (("result == none or result > 0", "let now = n\n    none if now == 0 else now"), ("result != none and result >= 0", "n"))),
+    }
+
+    def __init__(self, rng):
+        self.rng, self.serial, self.start = rng, 0, rng.randrange(3)
+        self.versions = {name: rng.randrange(len(ways)) for name, (_, ways) in self.HELPERS.items()}
+
+    def heads(self):
+        found = [self.HEAD, f"cell n: int in 0.. = {self.start}\n"]
+        for name, (line, ways) in self.HELPERS.items():
+            promise, body = ways[self.versions[name]]
+            found.append(f"fn {name}{line}:\n    with {{ guarantees: {promise} }}\n    {body}\n")
+        return "".join(found)
+
+    def call(self, limits, flags):
+        rng = self.rng
+        a, b = (f"less({rng.choice(limits)})" if rng.random() < 0.2 else rng.choice(limits) for _ in "ab")
+        return rng.choice(((f"less({a})", "limit"), (f"less({a})", "limit"), (f"step({a})", "step"), (f"step({a})", "step"),
+                           (f"pick({rng.choice(flags)}, {a}, {b})", "limit"), (f"sign({a})", "limit"),
+                           (f"fits({a}, {b})", "flag"), (f"step(step({a}).left)", "step"), ("next()", "limit"), (a, "limit")))
+
+    def test(self, limits, flags, depth=1):
+        rng = self.rng
+        if depth and rng.random() < 0.4:
+            one, two = self.test(limits, flags, 0), self.test(limits, flags, 0)
+            return rng.choice((f"({one} and {two})", f"({one} or {two})", f"(not {one})"))
+        a, b = rng.choice(limits), rng.choice(limits)
+        return rng.choice((f"{a} == none", f"{a} == none", f"{a} != none", f"{a} == {b}", f"{a} == {rng.choice((0, 1, 2))}",
+                           f"({a} != none and {a} > {rng.choice((0, 1))})", f"({a} != none and {b} != none and {a} < {b})",
+                           rng.choice(flags), f"fits({a}, {b})"))
+
+    def body(self, depth, pad, limits, flags):
+        rng = self.rng
+        if not depth:
+            latest = limits[-3:]  # so that a claim is often about what the calls gave
+            return f"{pad}{'never()' if rng.random() < 0.3 else f'need({rng.choice(limits)}, {rng.choice(latest)})'}\n"
+        if rng.random() < 0.65:
+            self.serial += 1
+            made = f"v{self.serial}"
+            value, kind = self.call(limits, flags)
+            if kind == "limit" and rng.random() < 0.25:  # a call that happens only sometimes
+                value = f"{value} if {self.test(limits, flags)} else {rng.choice(limits)}"
+            text = f"{pad}let {made} = {value}\n"
+            limits = [*limits, *([made] if kind == "limit" else [f"{made}.left"] if kind == "step" else [])]
+            flags = [*flags, *([made] if kind == "flag" else [f"{made}.done"] if kind == "step" else [])]
+            return text + self.body(depth - 1, pad, limits, flags)
+        ways = [self.body(depth - 1, pad + "    ", limits, flags), f"{pad}    0\n"]
+        rng.shuffle(ways)
+        return f"{pad}if {self.test(limits, flags)}:\n{ways[0]}{pad}else:\n{ways[1]}"
+
+    def main(self):
+        rng = self.rng
+        claim = rng.choice(("y == none if x == none else y <= x", "y == none if x == none else y < x", "y == none or x != none",
+                            "x == none or y != none", "x == y", "x != y", "x == none or y == none or y <= x", "y != none", "y == none",
+                            "y != none and y >= 0", "y == x or y == none", "x != none if y == none else y > 0"))
+        return (f"fn need(x: Limit, y: Limit):\n    with {{ requires: {claim} }}\n    0\n"
+                f"fn never():\n    with {{ requires: false }}\n    0\n"
+                f"fn main(a: Limit, b: Limit, d: bool):\n{self.body(rng.randrange(2, 6), '    ', ['a', 'b'], ['d'])}")
+
+
 class Fuzz:
     def __init__(self):
+        self.cased = self.cased_reached = self.uncased = 0
         self.proven = self.unproven = self.reached = self.mixed = self.dropped = 0
         self.accepted = self.refused = self.calls = self.checked = self.updates = self.blocked = self.results = 0
 
@@ -509,6 +606,25 @@ class Fuzz:
         self.mixed += 1
         for _ in range(40):
             self.observed(rng, state, "main", writer.arguments(), None, runtime)
+
+    def cases(self, rng):
+        writer = Cased(rng)
+        main = writer.main()
+        state = load(parse(writer.heads() + main))
+        try:
+            runtime = Runtime(state)
+        except ContractRejected:
+            self.uncased += 1
+            return
+        self.cased += 1
+        for name in rng.sample(tuple(writer.HELPERS), 3):
+            writer.versions[name] = rng.randrange(len(writer.HELPERS[name][1]))
+        newer, before = reconcile(state, writer.heads() + main), self.checked
+        for turn in range(40):
+            args = [rng.choice((None, None, -1, 0, 1, 2, 3)), rng.choice((None, 0, 1, 2, 3)), rng.random() < 0.5]
+            # A run that activates the newer version gets a runtime of its own.
+            self.observed(rng, state, "main", args, newer if turn % 2 else None, None if turn % 2 else runtime)
+        self.cased_reached += self.checked > before
 
     def newer(self, rng, writer, parts, state):
         new = dict(parts)
@@ -582,12 +698,12 @@ def main():
     for at in range(options.programs):
         try:
             rng = random.Random(options.seed * 100_003 + at)
-            (fuzz.program, fuzz.tight, fuzz.mix, fuzz.tight)[at % 4](rng)
+            (fuzz.program, fuzz.tight, fuzz.mix, fuzz.tight, fuzz.cases)[at % 5](rng)
         except BaseException:
             print(f"problem in program {at} of seed {options.seed}", flush=True)
             raise
     print(", ".join(f"{name} {count}" for name, count in vars(fuzz).items()))
-    assert fuzz.accepted > options.programs // 40 and fuzz.reached > options.programs // 40 and fuzz.mixed > options.programs // 40 and fuzz.checked and fuzz.results and fuzz.updates and fuzz.blocked, (
+    assert fuzz.accepted > options.programs // 40 and fuzz.reached > options.programs // 40 and fuzz.mixed > options.programs // 40 and fuzz.cased_reached > options.programs // 100 and fuzz.checked and fuzz.results and fuzz.updates and fuzz.blocked, (
         "too little was tested")
 
 
