@@ -2,12 +2,12 @@
 
     python3 -m tests.conditions_fuzz [SEED] [PROGRAMS]
 
-There are two kinds: functions that call each other, often guarded by the condition they
-need and sometimes by a wrong one, and single claims that follow from some tests or fail to
-by one. The checker
+There are three kinds: functions that call each other, often guarded by the condition they
+need and sometimes by a wrong one, single claims that follow from some tests or fail to
+by one, and claims behind tests that call functions or compare values of any type. The checker
 accepts or refuses each program. In an accepted program every call is observed: the
-condition must hold for the arguments and the guarantee for the result, as a second,
-plain evaluator sees them. In half of the runs another version of the program is
+arguments must have their types, the condition must hold for them and the guarantee for the
+result, as a second, plain evaluator sees them. In half of the runs another version of the program is
 activated while callers are still running.
 """
 
@@ -21,6 +21,7 @@ from shear.lang import LanguageError, _decode, load, run
 from shear.reconcile import reconcile
 from shear.syntax import parse, render_program
 from shear.syntax.types import read
+from tests.checked_types_fuzz import fits
 
 INTS = (-3, -1, 0, 1, 2, 3, 4, 7)
 TUPLES = ((), (1,), (0, 2), (3, 1, 2), (1, (2, 3)), ((), 5, -1, 4))
@@ -135,8 +136,10 @@ class Writer:
     def call(self, scope, depth):
         """A call and the condition that it needs."""
         name = self.rng.choice(tuple(self.lines))
-        kinds, _, requires, _, _ = self.lines[name]
-        args = [self.value(kind, scope, depth) for kind in kinds]
+        kinds, _, requires, _, policy = self.lines[name]
+        other = [one for one, kind in scope.items() if not kind]
+        args = [self.rng.choice(other) if other and policy and self.rng.random() < 0.4 else self.value(kind, scope, depth)
+                for kind in kinds]
         return name, args, requires.format(*args, r="0")
 
     def body(self, name, scope, depth, indent):
@@ -289,6 +292,129 @@ fn either(x: int, y: int) -> int:
                 f"fn main(a: int, b: int, c: int, t: tuple, u: tuple):\n{text}{pad}need({', '.join(args)})\n{ends}")
 
 
+class Mixed:
+    """A claim behind tests that call functions, some of which fail, or that compare values
+    which may be a tuple or something else. A claim that is always wrong finds a way that
+    the checker thinks impossible."""
+
+    HEAD = """\
+record One(p: int)
+record Two(p: int, q: int)
+cell n: int in 0.. = 2
+fn next() -> int:
+    n += 1
+fn less(x: int, y: int) -> bool:
+    with { guarantees: x < y }
+    if x < y:
+        true
+    else:
+        raise("no", x)
+fn small(x: int) -> int:
+    with { guarantees: result <= 2 and x > 0 }
+    if x > 0:
+        1
+    else:
+        raise("no", x)
+fn large(x: int) -> int:
+    with { guarantees: result > 0 and x > 0 }
+    if x > 0:
+        x
+    else:
+        raise("no", x)
+fn below(x: int, y: int) -> bool:
+    with { guarantees: result == (x < y) }
+    x < y
+fn same(x):
+    with { guarantees: result == x }
+    x
+fn never(x):
+    with { requires: false }
+    0
+"""
+    KINDS = ("", "", "One | int", "Two | int", "One | none", "Two | none", "tuple", "int in 0..1 | tuple", "str | Two")
+    VALUES = (0, 1, 2, -1, (), (0,), (1,), (0, 1), (1, 1), None, "", "ab", True)
+
+    def __init__(self, rng):
+        self.rng, self.serial, self.calls = rng, 0, rng.random() < 0.5
+        self.kinds = ["int", "int", rng.choice(("int", "int in 0..")), "bool"] if self.calls else [
+            rng.choice(self.KINDS) for _ in range(rng.randrange(3, 6))]
+        self.names = list("abcdef"[:len(self.kinds)])
+        self.truths = ["d"] if self.calls else []
+
+    def one(self):
+        """A name. One is much more frequent, so that tests and claims are often about the same."""
+        names = [name for name in self.names if name not in self.truths]
+        return names[0] if self.calls and self.rng.random() < 0.4 else self.rng.choice(names)
+
+    def test(self, depth, pure=False):
+        rng = self.rng
+        if depth > 0 and rng.random() < 0.7:
+            a, b = self.test(depth - 1, pure), self.test(depth - 1, pure)
+            return rng.choice((f"({a} and {b})", f"({a} and {b})", f"({a} or {b})", f"(not {a})"))
+        a, b = self.one(), self.one()
+        if not self.calls:
+            return rng.choice((f"{a} == {b}", f"{a} == {b}", f"{a} == {b}", f"{a} != {b}", f"{a} == ({b},)", f"len({a}) == len({b})",
+                               f"len({a}) < 2", f"{a} == {rng.choice(('()', '1', 'none'))}", f"{a} == {b} ++ {self.one()}"))
+        if self.truths and not pure and rng.random() < 0.35:
+            return rng.choice(self.truths)
+        if pure or rng.random() < 0.4:
+            return f"{a} {rng.choice(('<', '<=', '==', '!='))} {rng.choice((b, '0', '1', f'{b} + 1'))}"
+        # What the last two promise decides these tests, wherever the call happened.
+        return rng.choice((f"less({a}, {b})", f"below({a}, {b})", *[f"small({a}) > {rng.choice('1222')}", f"large({a}) > {rng.choice('0001')}"] * 3,
+                           f"large({a}) <= {b}", f"next() > {a}", f"small({a}) * {b} > 2"))
+
+    def body(self, depth, pad):
+        rng = self.rng
+        if not depth:
+            return f"{pad}{f'never({self.one()})' if rng.random() < (0.2 if self.calls else 0.4) else f'need({self.one()}, {self.one()})'}\n"
+        if rng.random() < 0.3:
+            self.serial += 1
+            made, known = f"v{self.serial}", (list(self.names), list(self.truths))
+            if rng.random() < 0.5:
+                text = f"{pad}let {made} = {self.test(2)}\n"
+                self.truths.append(made)
+            else:
+                text = f"{pad}let {made} = {f'large({self.one()})' if self.calls else f'same({self.one()})'}\n"
+            self.names.append(made)
+            text += self.body(depth - 1, pad)
+            self.names, self.truths = known
+            return text
+        if self.calls and rng.random() < 0.6:  # a call that happens only sometimes
+            test = f"{self.test(0)} {rng.choice(('and', 'or'))} {self.test(0)}"
+        elif self.calls or rng.random() < 0.3:
+            test = self.test(2)
+        else:  # many values are equal
+            chain = rng.sample(self.names, min(len(self.names), rng.randrange(3, 6)))
+            test = " and ".join(f"{a} == {b}" for a, b in zip(chain, chain[1:]))
+        ways = [self.body(depth - 1, pad + "    "), f"{pad}    0\n"]
+        rng.shuffle(ways)
+        return f"{pad}if {test}:\n{ways[0]}{pad}else:\n{ways[1]}"
+
+    def program(self):
+        rng = self.rng
+        params = ", ".join(f"{name}: {kind}" if kind else name for name, kind in zip(self.names, self.kinds))
+        known = self.names, self.truths
+        self.names, self.truths = ["x", "y"], []
+        claim = self.test(1, True) if rng.random() < 0.2 else rng.choice(
+            ("x > 0", "x > 0", "x > 0", "x > 0", "x < y", "x <= 2") if self.calls else ("x == y", "x != y", "not (x == y and x == 1)"))
+        self.names, self.truths = known
+        return (f"{self.HEAD}fn need(x, y):\n    with {{ requires: {claim} }}\n    0\n"
+                f"fn main({params}):\n{self.body(rng.randrange(1, 4), '    ')}")
+
+    def arguments(self):
+        rng = self.rng
+        few = rng.sample(self.VALUES, 2)  # so that values are often equal
+        choices = {"int": range(-2, 4), "int in 0..": range(4), "bool": (True, False), "One | int": (0, 1, 2, (0,), (1,)),
+                   "Two | int": (0, 1, 2, (0, 1), (1, 1)), "One | none": (None, (0,), (1,)), "Two | none": (None, (0, 1), (1, 1)),
+                   "tuple": ((), (0,), (1,), (0, 1), (1, 1)), "int in 0..1 | tuple": (0, 1, (), (1,)), "str | Two": ("", "ab", (0, 1))}
+        found = []
+        for kind in self.kinds:
+            fit = choices.get(kind, self.VALUES)
+            both = [one for one in few if any(repr(one) == repr(other) for other in fit)]
+            found.append(rng.choice(both if both and rng.random() < 0.7 else fit))
+        return found
+
+
 class Enough(Exception):
     """A run that would not end soon."""
 
@@ -310,7 +436,7 @@ KNOWN = {}  # the signatures of the last version
 
 class Fuzz:
     def __init__(self):
-        self.proven = self.unproven = self.reached = 0
+        self.proven = self.unproven = self.reached = self.mixed = self.dropped = 0
         self.accepted = self.refused = self.calls = self.checked = self.updates = self.blocked = self.results = 0
 
     def program(self, rng):
@@ -330,14 +456,14 @@ class Fuzz:
         newer = self.newer(rng, writer, parts, state)
         for name, (kinds, *_) in writer.lines.items():
             for turn in range(10):
-                args = [rng.choice(TUPLES if kind == "tuple" else INTS) for kind in kinds]
+                args = [rng.choice(TUPLES if kind == "tuple" or not kind and rng.random() < 0.3 else INTS) for kind in kinds]
                 self.observed(rng, state, name, args, newer if turn % 2 else None)
 
     def tight(self, rng):
         text = Tight(rng).program()
         state = load(parse(text))
         try:
-            Runtime(state)
+            runtime = Runtime(state)
         except ContractRejected:
             self.unproven += 1
             return
@@ -346,8 +472,20 @@ class Fuzz:
         before = self.checked
         for _ in range(60):
             args = [rng.randrange(-2, 4) for _ in "abc"] + [rng.choice(small)[1] for _ in "tu"]
-            self.observed(rng, state, "main", args, None)
+            self.observed(rng, state, "main", args, None, runtime)
         self.reached += self.checked > before
+
+    def mix(self, rng):
+        writer = Mixed(rng)
+        state = load(parse(writer.program()))
+        try:
+            runtime = Runtime(state)
+        except ContractRejected:
+            self.dropped += 1
+            return
+        self.mixed += 1
+        for _ in range(40):
+            self.observed(rng, state, "main", writer.arguments(), None, runtime)
 
     def newer(self, rng, writer, parts, state):
         new = dict(parts)
@@ -358,8 +496,8 @@ class Fuzz:
             new[name] = writer.function(name)
         return reconcile(state, HEAD + "".join(new.values()))
 
-    def observed(self, rng, state, name, args, newer):
-        runtime, original = Runtime(state), machine._open
+    def observed(self, rng, state, name, args, newer, runtime=None):
+        runtime, original = runtime or Runtime(state), machine._open
         at, seen = rng.randrange(1, 5), 0
 
         def contract(version, entity):
@@ -367,7 +505,7 @@ class Fuzz:
                 KNOWN.clear()
                 KNOWN[version.id] = read(version).signatures
             found = KNOWN[version.id].get(entity)
-            return None if found is None else ([name for name, _ in found.params], found.clauses)
+            return None if found is None else (found.params, found.clauses)
 
         def opened(activation, given, *more, **others):
             nonlocal seen
@@ -378,7 +516,10 @@ class Fuzz:
             version, entity = activation.hold.version.state, activation.entity
             found = contract(version, entity)
             if found is not None:
-                clauses, names = found[1], dict(zip(found[0], values))
+                clauses, names = found[1], {one: value for (one, _), value in zip(found[0], values)}
+                for (one, constraint), value in zip(found[0], values):
+                    assert constraint is None or fits(constraint, value, version), (
+                        f"{one} of {entity.value} is {value!r}", name, args, render_program(version), render_program(state))
                 assert true(clauses.requires, names), (
                     f"{entity.value}{tuple(values)}", name, args, render_program(version), render_program(state))
                 self.checked += clauses.requires is not None
@@ -404,7 +545,7 @@ class Fuzz:
         if found is not None and found[1].guarantees is not None:
             clauses = found[1]
             self.results += 1
-            names = {**dict(zip(found[0], args)), "result": _decode(answer)}
+            names = {**{one: value for (one, _), value in zip(found[0], args)}, "result": _decode(answer)}
             assert true(clauses.guarantees, names), (f"{name}{tuple(args)} gave {answer!r}", render_program(state))
 
 
@@ -418,12 +559,12 @@ def main():
     for at in range(options.programs):
         try:
             rng = random.Random(options.seed * 100_003 + at)
-            fuzz.program(rng) if at % 4 == 0 else fuzz.tight(rng)
+            (fuzz.program, fuzz.tight, fuzz.mix, fuzz.tight)[at % 4](rng)
         except BaseException:
             print(f"problem in program {at} of seed {options.seed}", flush=True)
             raise
     print(", ".join(f"{name} {count}" for name, count in vars(fuzz).items()))
-    assert fuzz.accepted > options.programs // 40 and fuzz.reached > options.programs // 40 and fuzz.checked and fuzz.results and fuzz.updates and fuzz.blocked, (
+    assert fuzz.accepted > options.programs // 40 and fuzz.reached > options.programs // 40 and fuzz.mixed > options.programs // 40 and fuzz.checked and fuzz.results and fuzz.updates and fuzz.blocked, (
         "too little was tested")
 
 

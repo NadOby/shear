@@ -1,10 +1,11 @@
 """GH-304: conditions and policies in a ``with`` block (docs/checked_types.md section 7)."""
 
 import random
+import time
 import unittest
 from itertools import product
 
-from shear import ContractRejected, EntityID, Runtime, linear
+from shear import ContractRejected, EntityID, Runtime, bytecode, linear, machine
 from shear.conditions import NO_CLAUSES, code_of, holds, parts_of, problem, read_clauses
 from shear.lang import Function, LanguageError, _decode, define, load, run
 from shear.reconcile import reconcile
@@ -306,7 +307,6 @@ class CheckTests(Case):
         old = "fn step():\n    1\n" + block("f(a: int)", "requires: 0 < a", "on_unknown: check", body="a")
         main = "fn main(x: int):\n    if 0 < x:\n        step()\n        let r = f(x)\n        r\n    else:\n        0\n"
         from unittest import mock
-        from shear import machine
         for x, expected in ((9, 9), (3, None)):
             runtime = Runtime(program(old + main))
             newer = reconcile(runtime.active.state, old.replace("0 < a", "5 < a") + main.replace("0 < x", "5 < x"))
@@ -325,6 +325,106 @@ class CheckTests(Case):
                     self.assertEqual(run(runtime, E("main"), x), expected)
 
 
+class ReviewTests(Case):
+    """Programs that an earlier version of the checker judged wrongly."""
+
+    def test_a_call_that_may_not_have_happened_promises_nothing(self):
+        text = (block("g(n: int) -> int", "requires: n > 0", body="n")
+                + block("low(n: int) -> int", "guarantees: result <= 3 and n > 0",
+                        body='if n > 0:\n        1\n    else:\n        raise("bad", n)')
+                + block("pos(n: int) -> int", "guarantees: result > 0 and n > 0",
+                        body='if n > 0:\n        n\n    else:\n        raise("bad", n)'))
+        end = "        0\n    else:\n        g(n)\n"
+        self.refuse(text + f"fn f(c: bool, n: int):\n    if c and low(n) > 3:\n{end}", result="unknown")
+        self.refuse(text + "fn f(c: bool, n: int):\n    if c or pos(n) > 0:\n        g(n)\n    else:\n        0\n", result="unknown")
+        self.refuse(text + f"fn f(c: bool, n: int):\n    let ok = c and low(n) > 3\n    if ok:\n{end}", result="unknown")
+        self.refuse(text + f"fn f(c: bool, n: int):\n    if c and low(n) * n > 3:\n{end}", result="unknown")
+        self.accept(text + f"fn f(c: bool, n: int):\n    if low(n) > 3 and c:\n{end}")
+
+    def test_only_values_with_a_length_have_equal_lengths(self):
+        head = "record A(p: int)\nrecord B(p: int, q: int)\n"
+        for one, other, value in (("A | int", "B | int", 5), ("A | none", "B | none", None)):
+            self.refuse(head + f"fn f(p: {one}, q: {other}, a, b, x) -> int in 1..:\n"
+                                  "    if x == a and x == b and a == p and b == q:\n        0 - 1\n    else:\n        2\n")
+            runtime = self.accept(head + block("r(a, b)", "requires: a == b", "on_unknown: check")
+                                  + f"fn f(a: {one}, b: {other}):\n    r(a, b)\n")
+            self.assertEqual(run(runtime, E("f"), value, value), 1)
+            self.assertFails(runtime, "f", value, (1, 2) if value is None else 6, clause="requires")
+        self.refuse(head + block("r(a, b, c, d)", "requires: not (a == b and a == c and b == d)")
+                    + "fn f(a: A | int, b: B | int, x, y):\n    r(x, y, a, b)\n", result="unknown")
+        self.refuse(block("r(a: tuple, b: tuple)", "requires: a == b") + "fn f(x):\n    r((x,), (x, x))\n", result="violated")
+
+    def test_the_order_of_parts_does_not_matter(self):
+        for clause in ("result[0] == x and len(result) == 2", "len(result) == 2 and result[0] == x"):
+            self.accept(block("f(x: int)", f"guarantees: {clause}", body="(x, 1)"))
+        for clause in ("a == b and true", "true and a == b", "a == b or false", "false or a == b", "not a != b"):
+            self.accept(block("q(a, b)", f"requires: {clause}") + "fn f(x):\n    q(x, x)\n")
+
+    def test_what_is_known_of_any_values_is_passed_on(self):
+        for clause in ("a == b", "a != b", 'not (a == 3 or a == "x")', "(a, 1) == (b, 1)", "(a == 1) == (b == 2)"):
+            with self.subTest(clause=clause):
+                need = block("q(a, b)", f"requires: {clause}")
+                self.accept(need + block("f(a, b)", f"requires: {clause}", body="q(a, b)"))
+                self.accept(need + f"fn f(a, b):\n    if {clause}:\n        q(a, b)\n    else:\n        0\n")
+                self.refuse(need + f"fn f(a, b):\n    if {clause}:\n        0\n    else:\n        q(a, b)\n")
+                self.refuse(need + f"fn f(a, b, c):\n    if {clause}:\n        q(c, b)\n    else:\n        0\n")
+        self.refuse(block("q(a, b)", "requires: a == b") + "fn f(a, b, c):\n    if c == 1 or a == b:\n        q(a, b)\n    else:\n        0\n",
+                    result="unknown")
+        self.accept(block("less(a: int, b: int) -> bool", "guarantees: result == (a < b)", body="a < b"))
+        self.refuse(block("less(a: int, b: int) -> bool", "guarantees: result == (a < b)", body="b < a"))
+        self.accept(block("pair(x)", "guarantees: result == (x, 1)", body="(x, 1)"))
+        self.refuse(block("pair(x)", "guarantees: result == (x, 1)", body="(x, 2)"))
+
+    def test_only_one_tuple_is_empty(self):
+        last = "fn last(items: tuple):\n    if items == ():\n        0\n    else:\n        pick(items, len(items) - 1)\n"
+        self.accept(PICK + last)
+        self.refuse(PICK + last.replace("()", "(1,)", 1))
+        self.refuse(PICK + last.replace("- 1", "- 2"))
+        self.accept(PICK + "fn one(a: tuple, b: tuple):\n    if a != b:\n        pick(a ++ b, 0)\n    else:\n        0\n")
+        self.accept(block("same(a: tuple, b: tuple)", "requires: len(a) == len(b)")
+                    + "fn f(a: tuple, b):\n    if a == b:\n        same(a, b)\n    else:\n        0\n")
+
+    def test_many_conditions(self):
+        many = " and ".join(f"x != {at}" for at in range(1000, 1040))
+        text = block("q(x: int)", f"requires: {many}") + f"fn f(x: int):\n    if {many}:\n        q(x)\n    else:\n        0\n"
+        self.accept(text)
+        self.refuse(text.replace(f"if {many}", "if " + many.replace("x != 1000", "x != 999")), result="unknown",
+                    failed=("if", ("eq", ("arg", "x"), ("lit", 1000)), ("lit", False), ("lit", True)))
+
+    def test_products_of_products_do_not_take_long(self):
+        lets = "".join(f"    let v{at + 1} = v{at} * (v{at} + 1)\n" for at in range(40))
+        start = time.perf_counter()
+        self.accept(f"fn f(a: int, b: int) -> int:\n    let v0 = a\n{lets}    if v40 < b or v40 < a:\n        1\n    else:\n        2\n")
+        self.assertLess(time.perf_counter() - start, 20)
+
+    def test_types_are_checked_too_when_it_happens(self):
+        runtime = self.accept(block("g(n: int in 1..)", "on_unknown: check", body="n") + "fn f(x):\n    g(x)\n")
+        self.assertEqual(run(runtime, E("f"), 3), 3)
+        for wrong in (-3, "x", None):
+            self.assertFails(runtime, "f", wrong, clause="requires", contract=E("g"), parameter="n")
+
+    def test_a_test_that_is_not_a_truth_value_fails(self):
+        for clause in ("(a == a) if a else (a == a)", "a and true", "a or true", "not a"):
+            text = block("q(a)", f"requires: {clause}")
+            with self.subTest(clause=clause):
+                self.refuse(text + "fn f(n: int):\n    q(n)\n")
+                self.refuse(text + "fn f(n):\n    q(n)\n", result="unknown")
+
+    def test_a_check_is_not_code_of_the_run(self):
+        # The one who runs a program may supply the code of its nodes. It knows none of a check.
+        text = block("g(a: int, b: int)", "requires: a < b", "on_unknown: check", body="b") + "fn f(a, b):\n    g(a, b)\n"
+        runtime, asked = self.accept(text), []
+
+        def resolver(state, entity, owner):
+            asked.append(owner)
+            return bytecode.lower_value(state.values[entity], entity, owner)
+
+        self.assertEqual(machine.run(runtime, E("f"), 1, 2, resolver=resolver), 2)
+        with self.assertRaises(LanguageError):
+            machine.run(runtime, E("f"), 2, 1, resolver=resolver)
+        self.assertEqual(set(asked), {E("f"), E("g")})
+
+
 class UpdateTests(Case):
     STEP = "fn step():\n    1\n"
     MAIN = "fn main(t: tuple):\n    if len(t) > 1:\n        step()\n        let r = f(t)\n        need(r)\n    else:\n        0\n"
@@ -334,7 +434,6 @@ class UpdateTests(Case):
     def update(self, old, new):
         """Activate ``new`` while ``main`` of ``old`` is in ``step``."""
         from unittest import mock
-        from shear import machine
         runtime = Runtime(program(old))
         newer = reconcile(runtime.active.state, new)
         outcome = []
@@ -419,6 +518,25 @@ fn f(e: Edge, i: int, `if`) -> tuple:
             self.assertEqual(parse(text), one)
         self.assertEqual(run(self.accept("fn f(with):\n    let result = with\n    result\n"), E("f"), 3), 3)
 
+    def test_with_is_a_name_elsewhere(self):
+        text = "fn f(with):\n    with == 1\nfn g(with):\n    let a = 1\n    with\n"
+        self.assertEqual(run(self.accept(text), E("f"), 1), True)
+        self.assertEqual(run(self.accept(text), E("g"), 3), 3)
+        with self.assertRaises(SourceError):
+            parse("fn f(a):\n    a {\n    }\n")
+
+    def test_a_parameter_with_the_name_of_the_result(self):
+        text = """\
+record Edge(to: str, tier: int)
+
+fn f(result: Edge):
+    with {
+        requires: result.tier < 3,
+    }
+    1
+"""
+        self.assertEqual(render_program(program(text)), text)
+
     def test_mistakes(self):
         for clauses, message in (
             ("requries: true", "expected a clause (requires, guarantees, on_unknown), found 'requries'"),
@@ -446,6 +564,7 @@ fn f(e: Edge, i: int, `if`) -> tuple:
             ("fn f(a):\n    if a:\n        with { requires: true }\n        1\n    else:\n        2\n", "must come first"),
             ("fn f(a):\n    with { requires: true }\n", "needs a body"),
             ("fn f(a):\n    with { requires: true\n    1\n", "'{' is never closed"),
+            ("fn f(a):\n    with { requires: (a } == 1 }\n    1\n", "'(' is never closed"),
             ("fn f(result):\n    with { guarantees: true }\n    1\n", "'result' is the result"),
             ("cell result: int = 1\nfn f():\n    with { guarantees: true }\n    1\n", "'result' is the result"),
         ):
@@ -470,7 +589,7 @@ class StoredTests(Case):
 
     def test_a_block_that_means_nothing_is_refused(self):
         Runtime(self.stored((("requires", ("lit", True)),)))
-        for clauses in (1, ((),), (("requries", ("lit", True)),), (("on_unknown", "allow"),), (("requires", 3),),
+        for clauses in (1, ((),), (1,), ("on",), (("requires", ()),), (("requires", (1, 2)),), (("requries", ("lit", True)),), (("on_unknown", "allow"),), (("requires", 3),),
                         (("requires", ("arg", "b")),), (("requires", ("call", "f", 1)),), (("requires", ("lt", ("lit", 1))),),
                         (("requires", ("lit", True)), ("requires", ("lit", True))), (("requires", ("arg", "result")),)):
             with self.subTest(clauses=clauses):
@@ -478,6 +597,15 @@ class StoredTests(Case):
                     Runtime(self.stored(clauses))
                 self.assertIn("cannot be read", str(caught.exception))
                 self.assertNotIn("with", render_program(self.stored(clauses)))
+
+    def test_a_signature_with_more_in_it_is_not_read(self):
+        state = program(block("f(a)", "requires: a == 1"))
+        held = relation_of(state.values[E("f.signature")])
+        broken = Relation(held.kind, held.roles, ((("a", None),), None, (("requires", ("lit", True)),), 1))
+        state = transform_with_mapping(state, {E("f.signature"): broken}, {one: one for one in state.values}).destination
+        self.assertNotIn("with", render_program(state))
+        with self.assertRaises(ContractRejected):
+            Runtime(state)
 
     def test_programs_without_a_block_are_stored_as_before(self):
         held = relation_of(parse("fn f(a: int):\n    a\n").values[E("f.signature")])
@@ -491,6 +619,24 @@ class StoredTests(Case):
         self.assertEqual(list(parts_of(both)), [a, b, c])
         self.assertEqual(list(parts_of(("if", a, b, ("lit", 0)))), [("if", a, b, ("lit", 0))])
         self.assertEqual(code_of(both).roles["then"].source, c)
+
+    def test_a_parameter_cannot_be_the_result(self):
+        self.assertEqual(read_clauses((("requires", ("arg", "result")),), ("result",)).requires, ("arg", "result"))
+        with self.assertRaises(ValueError):
+            read_clauses((("guarantees", ("lit", True)),), ("result",))
+
+    def test_checks_are_kept_for_a_while(self):
+        from unittest import mock
+        from shear import conditions
+        with mock.patch.object(conditions, "_CHECKS", type(conditions._CHECKS)()), mock.patch.object(conditions, "_KEPT", 2):
+            first, second, _ = [conditions.check_of((), ("lit", at)) for at in range(3)]
+            self.assertEqual(len(conditions._CHECKS), 2)
+            self.assertIs(conditions.check_of((), ("lit", 1)), second)
+            self.assertIsNot(conditions.check_of((), ("lit", 0)), first)
+
+    def test_parts_with_equal_content_are_two_parts(self):
+        same = code_of(("lt", ("arg", "a"), ("arg", "a")))
+        self.assertNotEqual(same.roles["left"], same.roles["right"])
 
     def test_the_check_is_a_function(self):
         less = ("lt", ("arg", "a"), ("lit", 3))
@@ -524,9 +670,14 @@ class LinearTests(unittest.TestCase):
             ((*linear.at_most(zero, a), *linear.less(a, linear.number(3)), *linear.different(a, zero),
               *linear.different(a, one)), False),
             (linear.different(a, a), True),
+            # 0 and 1 are excluded, each seen from its own side.
+            ((*linear.at_most(zero, a), *linear.at_most(a, one), *linear.different(a, zero), *linear.different(one, a)), True),
+            ((*linear.at_most(zero, a), *linear.at_most(a, one), *linear.different(zero, a), *linear.different(a, one)), True),
+            ((*linear.at_most(zero, a), *linear.at_most(a, one + 1), *linear.different(a, zero),
+              *linear.different(one + 1, a)), False),
         ):
             with self.subTest(relations=relations):
-                self.assertEqual(linear.contradictory(relations), expected)
+                self.assertIs(linear.contradictory(relations), expected)
 
     def test_forms(self):
         a, b = map(linear.atom, "ab")
@@ -566,9 +717,12 @@ class LinearTests(unittest.TestCase):
             for name in rng.sample(names, 6):
                 form += name.times(rng.choice((-3, -2, 2, 3, 5)))
             relations.append(("le", form))
-        self.assertFalse(linear.contradictory(relations))
-        huge = linear.number(2 ** 600)
-        self.assertFalse(linear.contradictory((*linear.less(linear.atom("a"), huge), *linear.less(huge, linear.atom("a")))))
+        self.assertIs(linear.contradictory(relations), False)
+        a, b = linear.atom("a"), linear.atom("b")
+        for bits, known in ((512, True), (513, False)):
+            huge = 2 ** (bits - 1)
+            self.assertIs(linear.contradictory((("le", a + huge), ("le", a.times(-1)))), known)
+            self.assertIs(linear.contradictory((("le", a.times(huge) + b + 1), ("le", a.times(-1)), ("le", b.times(-1)))), known)
 
 
 if __name__ == "__main__":

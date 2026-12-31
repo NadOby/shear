@@ -183,6 +183,7 @@ class Program:
         self.malformed: list[Failure] = []
         self._callees: dict[EntityID, Callee] = {}
         self.newest = self  # the version that new calls enter
+        self._unproven: dict[EntityID, frozenset[EntityID] | None] = {}
 
         for entity, value in state.values.items():
             relation = relation_of(value)
@@ -248,6 +249,18 @@ class Program:
             )
 
         return self._callees[entity]
+
+    def unproven(self, function: EntityID, node: EntityID) -> bool:
+        """Whether a call of this version is checked when it happens."""
+
+        if function not in self._unproven:
+            try:
+                self._unproven[function] = _answer(self, self, function).checks
+            except RecursionError:
+                self._unproven[function] = None
+
+        checks = self._unproven[function]
+        return checks is None or node in checks
 
     def cell(self, entity: EntityID) -> tuple[Fact, Any]:
         """What reading a cell gives, and its key."""
@@ -319,6 +332,7 @@ Store = Mapping[int, Any]
 LEARNING = 12  # nested conditions that are looked into
 RELATIONS = -1  # the key in a store for what is known between integers
 RELATED = 64  # relations kept in one store
+EQUALS = -2  # the key for pairs of terms that were found equal or different
 DESCRIBED = 4  # tuples inside tuples whose parts are described
 
 
@@ -330,8 +344,8 @@ class _Walk:
     the other. Values never change, so all of this stays true once it is known.
 
     A result that has no name, such as that of a call, gets a symbol too, in ``made``.
-    ``given`` holds the fact of each symbol where it was made. ``same`` and ``sums`` say
-    what a place is: another place, or a sum of others.
+    ``given`` holds the fact of each symbol where it was made. ``same``, ``sums`` and
+    ``terms`` say what a place is: another place, a sum of others, or an expression.
 
     The parts of a condition of a ``with`` block are ``Code`` and are followed like nodes.
     """
@@ -352,7 +366,11 @@ class _Walk:
         self.given: dict[int, Fact] = {}
         self.same: dict[Place, Place] = {}
         self.sums: dict[Place, Form] = {}
+        self.terms: dict[Place, Any] = {}  # what a place was made of
+        self.names: dict[tuple, int] = {}
+        self.factors: dict[Any, frozenset[Form]] = {}  # of the atoms that are products
         self.promises: dict[int, tuple] = {}  # relations that hold if a symbol has a value
+        self.asked: dict[Any, tuple] | None = None  # the answers about one claim
         self.codes: dict[int, Code] = {}
 
     def run(self) -> tuple[Failure, ...]:
@@ -437,6 +455,15 @@ class _Walk:
               scope: Scope, store: Store, must_fix: str) -> Failure | None:
         """The failure of a condition, or None if it holds."""
 
+        self.asked = {}
+
+        try:
+            return self.claimed(clause, program, contract, node, condition, scope, store, must_fix)
+        finally:
+            self.asked = None
+
+    def claimed(self, clause: str, program: Program, contract: EntityID, node: EntityID, condition: Any,
+                scope: Scope, store: Store, must_fix: str) -> Failure | None:
         code = self.code(condition)
 
         if self.holds(code, scope, store):
@@ -460,12 +487,15 @@ class _Walk:
 
             store = self.learn(part, True, scope, store)
 
-        part, wrong, store = unsure or (code, False, store)
+        if unsure is None:
+            return None
+
+        part, wrong, store = unsure
         note = _condition_text(program, contract, part.source)
         known = "; ".join(dict.fromkeys(
             f"{_condition_text(program, contract, one.source)} is {_fact_text(self.again(one, scope, store))}"
             for one in _places(part)
-        )) if store is not None else ""
+        ))
         return Failure(
             clause, contract, (self.entity, node), VIOLATED if wrong else UNKNOWN, must_fix,
             failed=part.source, condition=condition, note=note + (f", but {known}" if known else ""))
@@ -663,6 +693,9 @@ class _Walk:
             self.links[symbol] = self.same[symbol, ()] = place
         elif self.node(node).kind in ("if", "eq", "lt"):
             self.tests[symbol] = node, scope
+
+            if store is not None and (term := self.term(node, scope, store)) is not None:
+                self.terms[symbol, ()] = term
         elif store is not None:
             self.describe((symbol, ()), node, scope, store, DESCRIBED)
 
@@ -681,6 +714,9 @@ class _Walk:
             return
 
         relation = self.node(node)
+
+        if (term := self.term(node, scope, store)) is not None:
+            self.terms[place] = term
 
         if (found := self.sum(node, scope, store)) is not None:
             self.sums[place] = found
@@ -744,7 +780,9 @@ class _Walk:
             if not left.terms or not right.terms:
                 return left.times(right.constant) if not right.terms else right.times(left.constant)
 
-            return linear.atom(("mul", frozenset({left, right})))
+            name = self.interned("mul", frozenset({left, right}))
+            self.factors[name] = frozenset({left, right})
+            return linear.atom(name)
 
         place = self.place(node, scope)
         return None if place is None else self.sum_at(place, store)
@@ -776,6 +814,43 @@ class _Walk:
 
         return self.sum_at((place[0], (*place[1], "len")), store)
 
+    def term(self, node: Any, scope: Scope, store: Store) -> Any | None:
+        """What an expression is made of. Equal terms have equal values."""
+
+        relation = self.node(node)
+        kind, roles = relation.kind, relation.roles
+
+        if (found := self.sum(node, scope, store)) is not None:
+            return found
+
+        if kind == "lit":
+            return self.interned("lit", canonical_serialize(relation.payload))
+
+        if kind in ("tuple", "eq", "lt"):
+            parts = roles["items"] if kind == "tuple" else (roles["left"], roles["right"])
+            terms = tuple(self.term(one, scope, store) for one in parts)
+            return None if None in terms else self.interned(kind, terms)
+
+        place = self.place(node, scope)
+
+        if place is None:
+            return None
+
+        place = self.origin(place)
+        return self.terms.get(place, ("at", place))
+
+    def interned(self, *parts: Any) -> tuple[str, int]:
+        """A short name for a term or a product. One that holds others twice, which hold
+        others twice, would take long to compare."""
+
+        return "made of", self.names.setdefault(parts, len(self.names))
+
+    def sized(self, node: Any, scope: Scope, store: Store) -> bool:
+        """Whether every value that an expression can have has a length."""
+
+        kinds = facts.kinds(self.again(node, scope, store))
+        return bool(kinds) and facts.INDEXABLE.issuperset(kinds)
+
     def around(self, store: Store, relations: Iterable[linear.Relation]) -> list[linear.Relation]:
         """``relations`` with all that is known about their atoms.
 
@@ -786,6 +861,7 @@ class _Walk:
         found = [*store[RELATIONS], *relations]
         todo = [name for _, form in found for name in form.atoms()]
         seen = set()
+        known: dict[Any, Range] = {}
 
         while todo:
             name = todo.pop()
@@ -794,14 +870,14 @@ class _Walk:
                 continue
 
             seen.add(name)
-            limits = self.limits(name, store)
+            limits = self.limits(name, store, known)
 
             for bound, sign in ((limits.low, -1), (limits.high, 1)):
                 if bound is not None:
                     found.append(("le", linear.atom(name).times(sign) - sign * bound))
 
-            if name[0] == "mul":
-                todo += [one for form in name[1] for one in form.atoms()]
+            if name in self.factors:
+                todo += [one for form in self.factors[name] for one in form.atoms()]
             elif name[0] in self.promises and ("promised", name[0]) not in seen:
                 seen.add(("promised", name[0]))
                 found += self.promises[name[0]]
@@ -809,20 +885,26 @@ class _Walk:
 
         return found
 
-    def limits(self, name: Any, store: Store) -> Range:
-        """The range of an atom, from the facts."""
+    def limits(self, name: Any, store: Store, known: dict[Any, Range]) -> Range:
+        """The range of an atom, from the facts. ``known`` keeps the answers, since a
+        product can hold the same product many times."""
 
-        if name[0] != "mul":
-            return facts.bounds(facts.follow(self.read(name[0], store), name[1])) or Range()
+        if name not in known:
+            if name not in self.factors:
+                known[name] = facts.bounds(facts.follow(self.read(name[0], store), name[1])) or Range()
+            else:
+                ranges = [self.limits_of(form, store, known) for form in self.factors[name]]
+                (found,) = _arithmetic("mul", ranges[0], ranges[-1])
+                known[name] = Range(*(
+                    None if one is None or one.bit_length() > linear.BITS else one for one in (found.low, found.high)))
 
-        ranges = [self.limits_of(form, store) for form in name[1]]
-        return _arithmetic("mul", ranges[0], ranges[-1])[0]
+        return known[name]
 
-    def limits_of(self, form: Form, store: Store) -> Range:
+    def limits_of(self, form: Form, store: Store, known: dict[Any, Range]) -> Range:
         found = Range(form.constant, form.constant)
 
         for name, factor in form.terms:
-            (scaled,) = _arithmetic("mul", self.limits(name, store), Range(factor, factor))
+            (scaled,) = _arithmetic("mul", self.limits(name, store, known), Range(factor, factor))
             (found,) = _arithmetic("add", found, scaled)
 
         return found
@@ -863,7 +945,22 @@ class _Walk:
             elif relation not in kept and len(kept) < RELATED:
                 kept = (*kept, relation)
 
-        return store if kept is store[RELATIONS] else {**store, RELATIONS: kept}
+        store = store if kept is store[RELATIONS] else {**store, RELATIONS: kept}
+
+        if kind == "eq" and (pair := self.pair(roles, scope, store)) is not None and not all(
+                isinstance(term, Form) for term in pair):
+            pairs = store.get(EQUALS, frozenset())
+
+            if len(pairs) < RELATED:
+                store = {**store, EQUALS: pairs | {(truth, pair)}}
+
+        return store
+
+    def pair(self, roles: Mapping[str, Any], scope: Scope, store: Store) -> frozenset | None:
+        """The terms of the two sides of an equation."""
+
+        terms = {self.term(roles[role], scope, store) for role in ("left", "right")}
+        return None if None in terms else frozenset(terms)
 
     def compared(self, kind: str, truth: bool, roles: Mapping[str, Any], scope: Scope,
                  store: Store) -> tuple[linear.Relation, ...]:
@@ -875,13 +972,26 @@ class _Walk:
 
             return linear.equal(left, right) if truth else linear.different(left, right)
 
-        if kind == "eq" and truth:  # equal values have equal lengths
-            left, right = (self.size(roles[role], scope, store) for role in ("left", "right"))
+        sides = roles["left"], roles["right"]
+
+        # Equal values have equal lengths, if they have one.
+        if kind == "eq" and truth and any(self.sized(side, scope, store) for side in sides):
+            left, right = (self.size(side, scope, store) for side in sides)
 
             if left is not None and right is not None:
                 return linear.equal(left, right)
 
+        # There is only one tuple without parts, so one of two different tuples has some.
+        if kind == "eq" and not truth and all(self.tuples(side, scope, store) for side in sides):
+            left, right = (self.size(side, scope, store) for side in sides)
+
+            if left is not None and right is not None:
+                return linear.less(linear.NOTHING, left + right)
+
         return ()
+
+    def tuples(self, node: Any, scope: Scope, store: Store) -> bool:
+        return facts.kinds(self.again(node, scope, store)) == ("tuple",)
 
     def joined(self, ways: list[Store | None]) -> Store | None:
         """What holds whichever way was taken."""
@@ -893,15 +1003,37 @@ class _Walk:
 
         one, other = ways
         found = {symbol: facts.union(one[symbol], other[symbol])
-                 for symbol in one if symbol != RELATIONS and symbol in other}
+                 for symbol in one if symbol >= 0 and symbol in other}
         common = [relation for relation in one[RELATIONS] if relation in other[RELATIONS]]
 
         for held, way in ((one, other), (other, one)):
             common += [relation for relation in held[RELATIONS]
-                       if relation not in common and self.follows(relation, way)]
+                       if relation not in common and self.happened(relation[1], way) and self.follows(relation, way)]
 
         found[RELATIONS] = tuple(common[:RELATED])
+        found[EQUALS] = one.get(EQUALS, frozenset()) & other.get(EQUALS, frozenset())
         return found
+
+    def happened(self, form: Form, store: Store) -> bool:
+        """Whether the calls that a sum speaks of have happened here. If one has not, what
+        it promises about its arguments may be wrong."""
+
+        todo, seen = form.atoms(), set()
+
+        while todo:
+            name = todo.pop()
+
+            if name in seen:
+                continue
+
+            seen.add(name)
+
+            if name in self.factors:
+                todo += [one for factor in self.factors[name] for one in factor.atoms()]
+            elif name[0] in self.promises and name[0] not in store:
+                return False
+
+        return True
 
     def follows(self, relation: linear.Relation, store: Store) -> bool:
         kind, form = relation
@@ -910,6 +1042,19 @@ class _Walk:
 
     # -- whether a condition holds
 
+    def ask(self, question: str, node: Any, scope: Scope, store: Store, answer: Callable[[], bool]) -> bool:
+        """The answer to a question about a claim, which often comes up many times."""
+
+        if self.asked is None:
+            return answer()
+
+        key = question, node, id(scope), id(store)
+
+        if key not in self.asked:
+            self.asked[key] = answer(), scope, store  # both are kept, so no other can get their id
+
+        return self.asked[key][0]
+
     def holds(self, node: Any, scope: Scope, store: Store | None, ran: bool = False) -> bool:
         """Whether a condition is certainly true. ``ran`` says that it was evaluated
         without failing, so only its answer counts."""
@@ -917,6 +1062,9 @@ class _Walk:
         if store is None:
             return True
 
+        return self.ask(f"holds {ran}", node, scope, store, lambda: self._holds(node, scope, store, ran))
+
+    def _holds(self, node: Any, scope: Scope, store: Store, ran: bool) -> bool:
         relation = self.node(node)
         kind, roles = relation.kind, relation.roles
 
@@ -927,10 +1075,19 @@ class _Walk:
             return True
 
         if kind == "if":
-            return all(
-                self.holds(roles[role], scope, self.learn(roles["cond"], truth, scope, store), True)
-                for role, truth in (("then", True), ("else", False))
-            )
+            yes, no = (self.learn(roles["cond"], truth, scope, store) for truth in (True, False))
+            then, other = (self._literal(roles[role]) for role in ("then", "else"))
+
+            if other is False and then is not True:  # and
+                return self.holds(roles["cond"], scope, store, True) and self.holds(roles["then"], scope, yes, True)
+
+            if then is True and other is not False:  # or
+                return self.holds(roles["cond"], scope, store, True) or self.holds(roles["else"], scope, no, True)
+
+            if then is False and other is True:  # not
+                return self.fails(roles["cond"], scope, store)
+
+            return self.holds(roles["then"], scope, yes, True) and self.holds(roles["else"], scope, no, True)
 
         if kind == "arg":
             place = self.place(node, scope)
@@ -944,10 +1101,20 @@ class _Walk:
 
         return self.impossible(store)
 
+    def _literal(self, node: Any) -> Any:
+        relation = self.node(node)
+        return relation.payload if relation.kind == "lit" and isinstance(relation.payload, bool) else None
+
     def fails(self, node: Any, scope: Scope, store: Store | None) -> bool:
         """Whether a condition is certainly not true."""
 
-        if store is None or not facts.meet(self.again(node, scope, store), facts.value(True)):
+        if store is None:
+            return True
+
+        return self.ask("fails", node, scope, store, lambda: self._fails(node, scope, store))
+
+    def _fails(self, node: Any, scope: Scope, store: Store) -> bool:
+        if not facts.meet(self.again(node, scope, store), facts.value(True)):
             return True
 
         relation = self.node(node)
@@ -965,17 +1132,18 @@ class _Walk:
     def compares(self, kind: str, truth: bool, roles: Mapping[str, Any], scope: Scope, store: Store) -> bool:
         """Whether a comparison certainly has the answer ``truth``."""
 
-        if kind == "eq" and truth:
-            places = [self.place(roles[role], scope) for role in ("left", "right")]
-
-            if None not in places and self.origin(places[0]) == self.origin(places[1]):
+        if kind == "eq" and (pair := self.pair(roles, scope, store)) is not None:
+            if truth and len(pair) == 1 or (truth, pair) in store.get(EQUALS, ()):
                 return True
 
+        if kind == "eq" and truth:
             # There is only one tuple without parts.
-            if all(facts.kinds(self.again(roles[role], scope, store)) == ("tuple",) for role in ("left", "right")):
+            if all(self.tuples(roles[role], scope, store) for role in ("left", "right")):
                 sizes = [self.size(roles[role], scope, store) for role in ("left", "right")]
-                return None not in sizes and all(
-                    self.refuted(store, linear.less(linear.NOTHING, size)) for size in sizes)
+
+                if None not in sizes and all(
+                        self.refuted(store, linear.less(linear.NOTHING, size)) for size in sizes):
+                    return True
 
         opposite = self.compared(kind, not truth, roles, scope, store)
 
@@ -995,6 +1163,9 @@ class _Walk:
         if store is None:
             return True
 
+        return self.ask("defined", node, scope, store, lambda: self._defined(node, scope, store))
+
+    def _defined(self, node: Any, scope: Scope, store: Store) -> bool:
         relation = self.node(node)
         kind, roles = relation.kind, relation.roles
 
@@ -1275,7 +1446,7 @@ class _Walk:
         if store is None or depth > LEARNING:
             return store
 
-        known = {} if known is None else known
+        known = (self.asked if self.asked is not None else {}) if known is None else known
         question = node, truth, id(store)
 
         if question not in known:
@@ -1289,6 +1460,12 @@ class _Walk:
         kind, roles = relation.kind, relation.roles
 
         if kind == "if":
+            # What ``and`` joins is all true, and what ``or`` joins is all false.
+            for role, other in (("then", "else"), ("else", "then")):
+                if self._literal(roles[other]) is (not truth) and self._literal(roles[role]) is None:
+                    way = self.learn(roles["cond"], role == "then", scope, store, depth + 1, known)
+                    return self.learn(roles[role], truth, scope, way, depth, known)
+
             ways = []
 
             for role, first in (("then", True), ("else", False)):
@@ -1536,7 +1713,7 @@ def unproven(caller: State, function: EntityID, node: EntityID, called: State, t
         return False
 
     # Nothing is remembered about old code that calls a newer version.
-    return caller is not called or node in _answer(program, program, function).checks
+    return caller is not called or program.unproven(function, node)
 
 
 def refused_argument(

@@ -15,10 +15,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import gcd
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
 ROWS = 200  # kept at a time; the others are forgotten
-STEPS = 4000  # rows made for one answer
+STEPS = 10_000  # rows made for one answer
 BITS = 512  # of a number in a row
 
 
@@ -89,15 +89,13 @@ class _Spent(Exception):
 class _Rows:
     """Rows ``terms + constant <= 0``, with the greatest constant for the same terms."""
 
-    def __init__(self) -> None:
+    def __init__(self, steps: Iterator[int]) -> None:
         self.held: dict[frozenset, int] = {}
         self.false = False
-        self.steps = STEPS
+        self.steps = steps
 
     def add(self, form: Form) -> None:
-        self.steps -= 1
-
-        if self.steps < 0:
+        if next(self.steps, None) is None:
             raise _Spent
 
         terms, constant = form.terms, form.constant
@@ -121,8 +119,8 @@ class _Rows:
             self.held[terms] = constant
 
 
-def _no_solution(forms: Iterable[Form]) -> bool:
-    rows = _Rows()
+def _no_solution(forms: Iterable[Form], steps: Iterator[int]) -> bool:
+    rows = _Rows(steps)
 
     for form in forms:
         rows.add(form)
@@ -163,9 +161,10 @@ def contradictory(relations: Iterable[Relation]) -> bool:
     relations = tuple(relations)
     forms = [form for kind, form in relations if kind == "le"]
     apart = [form for kind, form in relations if kind == "ne"]
+    steps = iter(range(STEPS))
 
     try:
-        if _no_solution(forms):
+        if _no_solution(forms, steps):
             return True
 
         # What is not 0 and cannot be above 0 is below it, and the other way round.
@@ -173,9 +172,9 @@ def contradictory(relations: Iterable[Relation]) -> bool:
             left = []
 
             for form in apart:
-                if _no_solution((*forms, NOTHING - form + 1)):
+                if _no_solution((*forms, NOTHING - form + 1), steps):
                     forms.append(form + 1)
-                elif _no_solution((*forms, form + 1)):
+                elif _no_solution((*forms, form + 1), steps):
                     forms.append(NOTHING - form + 1)
                 else:
                     left.append(form)
@@ -183,7 +182,7 @@ def contradictory(relations: Iterable[Relation]) -> bool:
             if len(left) == len(apart):
                 return False
 
-            if _no_solution(forms):
+            if _no_solution(forms, steps):
                 return True
 
             apart = left
