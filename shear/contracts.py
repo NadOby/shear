@@ -340,12 +340,12 @@ class _Walk:
     """Follow the code of one function, with a fact for each name.
 
     ``store`` holds the fact of each symbol, and is None where nothing can arrive.
-    ``links`` holds the place that a symbol was read from: a test of one teaches about
-    the other. Values never change, so all of this stays true once it is known.
+    ``same`` holds the earlier place that a place was read from: a test of one teaches
+    about the other. Values never change, so all of this stays true once it is known.
 
     A result that has no name, such as that of a call, gets a symbol too, in ``made``.
-    ``given`` holds the fact of each symbol where it was made. ``same``, ``sums`` and
-    ``terms`` say what a place is: another place, a sum of others, or an expression.
+    ``given`` holds the fact of each symbol where it was made. ``sums`` and ``terms`` say
+    that a place is a sum of others, or an expression.
 
     The parts of a condition of a ``with`` block are ``Code`` and are followed like nodes.
     """
@@ -354,7 +354,6 @@ class _Walk:
         self.program, self.interface, self.entity = program, interface, entity
         self.failures: list[Failure] = []
         self.used: dict[tuple[str, EntityID], Any] = {}  # what the answer depends on
-        self.links: dict[int, Place] = {}
         self.tests: dict[int, tuple[EntityID, Scope]] = {}  # names that hold a condition
         self.symbols = count()
         self.quiet = 0  # above 0 while a condition is looked at again
@@ -370,6 +369,7 @@ class _Walk:
         self.names: dict[tuple, int] = {}
         self.factors: dict[Any, frozenset[Form]] = {}  # of the atoms that are products
         self.promises: dict[int, tuple] = {}  # relations that hold if a symbol has a value
+        self.guarantees: dict[int, tuple[Code, Scope]] = {}  # the condition behind them
         self.asked: dict[Any, tuple] | None = None  # the answers about one claim
         self.codes: dict[int, Code] = {}
 
@@ -592,6 +592,9 @@ class _Walk:
         if inside is None:
             return ()
 
+        if len(ways) == 1:
+            self.guarantees[symbol] = self.code(ways[0].clauses.guarantees), {**names, RESULT: symbol}
+
         self.name(node, symbol, inside[symbol])
         self.promises[symbol] = tuple(one for one in inside[RELATIONS] if one not in store[RELATIONS])
         return inside[symbol]
@@ -617,13 +620,32 @@ class _Walk:
     # -- names and places
 
     def read(self, symbol: int, store: Store) -> Fact:
-        known = store[symbol] if symbol in store else self.given[symbol]
+        return self.fact_at((symbol, ()), store)
 
-        if symbol in self.links:
-            origin, path = self.links[symbol]
-            known = facts.meet(known, facts.follow(self.read(origin, store), path))
+    def fact_at(self, place: Place | None, store: Store) -> Fact:
+        """All that is known about a place, also by its earlier names."""
 
-        return known
+        known = None
+
+        while place is not None:
+            symbol, path = place
+            fact = facts.follow(store[symbol] if symbol in store else self.given[symbol], path)
+            known = fact if known is None else facts.meet(known, fact)
+            place = self.earlier(place)
+
+        return ANY if known is None else known
+
+    def earlier(self, place: Place) -> Place | None:
+        """The same place by the name it had before."""
+
+        symbol, path = place
+
+        for end in range(len(path), -1, -1):
+            if (symbol, path[:end]) in self.same:
+                first, before = self.same[symbol, path[:end]]
+                return first, (*before, *path[end:])
+
+        return None
 
     def place(self, node: EntityID, scope: Scope) -> Place | None:
         """The place that an expression reads, if a test of it can teach something."""
@@ -668,11 +690,7 @@ class _Walk:
             symbol, path = place
             left = facts.teach(store[symbol] if symbol in store else self.given[symbol], path, lesson)
             store = {**store, symbol: left} if left else None
-            place = None
-
-            if symbol in self.links:
-                origin, before = self.links[symbol]
-                place = origin, (*before, *path)
+            place = self.earlier(place)
 
         return store
 
@@ -690,7 +708,7 @@ class _Walk:
 
         if place is not None:
             store = self.promised_by(node, self.teach(store, place, lambda old: old))
-            self.links[symbol] = self.same[symbol, ()] = place
+            self.same[symbol, ()] = place
         elif self.node(node).kind in ("if", "eq", "lt"):
             self.tests[symbol] = node, scope
 
@@ -730,17 +748,8 @@ class _Walk:
     def origin(self, place: Place) -> Place:
         """The same place by the name that it had first."""
 
-        again = True
-
-        while again:
-            again = False
-            symbol, path = place
-
-            for end in range(len(path), -1, -1):
-                if (symbol, path[:end]) in self.same:
-                    first, before = self.same[symbol, path[:end]]
-                    place, again = (first, (*before, *path[end:])), True
-                    break
+        while (before := self.earlier(place)) is not None:
+            place = before
 
         return place
 
@@ -752,8 +761,7 @@ class _Walk:
         if place in self.sums:
             return self.sums[place]
 
-        symbol, path = place
-        whole = facts.kinds(facts.follow(self.read(symbol, store), path)) == ("int",)
+        whole = facts.kinds(self.fact_at(place, store)) == ("int",)
         return linear.atom(place) if whole else None
 
     def sum(self, node: Any, scope: Scope, store: Store) -> Form | None:
@@ -808,7 +816,7 @@ class _Walk:
         place = self.place(node, scope)
 
         if place is None or not any(
-                kind in facts.INDEXABLE for kind in facts.kinds(facts.follow(self.read(place[0], store), place[1]))):
+                kind in facts.INDEXABLE for kind in facts.kinds(self.fact_at(place, store))):
             return None
 
         return self.sum_at((place[0], (*place[1], "len")), store)
@@ -891,7 +899,7 @@ class _Walk:
 
         if name not in known:
             if name not in self.factors:
-                known[name] = facts.bounds(facts.follow(self.read(name[0], store), name[1])) or Range()
+                known[name] = facts.bounds(self.fact_at(name, store)) or Range()
             else:
                 ranges = [self.limits_of(form, store, known) for form in self.factors[name]]
                 (found,) = _arithmetic("mul", ranges[0], ranges[-1])
@@ -1042,7 +1050,7 @@ class _Walk:
                 return False
 
             measured = path[-1:] == ("len",)
-            kinds = facts.kinds(facts.follow(self.read(symbol, store), path[:-1] if measured else path))
+            kinds = facts.kinds(self.fact_at((symbol, path[:-1] if measured else path), store))
 
             if not kinds or not (facts.INDEXABLE if measured else {"int"}).issuperset(kinds):
                 return False
@@ -1084,7 +1092,7 @@ class _Walk:
             return True
 
         if kind == "if":
-            yes, no = (self.learn(roles["cond"], truth, scope, store) for truth in (True, False))
+            yes, no = (self.case(roles["cond"], truth, scope, store) for truth in (True, False))
             then, other = (self._literal(roles[role]) for role in ("then", "else"))
 
             if then is False and other is True:  # not
@@ -1099,6 +1107,22 @@ class _Walk:
                 return self.true(*test, store)
 
         return kind in ("lt", "eq") and self.compares(kind, True, roles, scope, store)
+
+    def case(self, condition: Any, truth: bool, scope: Scope, store: Store) -> Store | None:
+        """The store of one case of a proof.
+
+        What a call guarantees may have cases too, and the store kept only what they have in
+        common. So each guarantee is learned again, in the order of the calls: a store holds
+        the symbol of a call only where the call has happened.
+        """
+
+        store = self.learn(condition, truth, scope, store)
+
+        for symbol, (code, names) in self.guarantees.items():
+            if store is not None and symbol in store:
+                store = self.learn(code, True, names, store)
+
+        return store
 
     def tested(self, place: Place) -> tuple[Any, Scope] | None:
         """The condition whose answer a place holds, with its scope."""
@@ -1123,7 +1147,7 @@ class _Walk:
         kind, roles = relation.kind, relation.roles
 
         if kind == "if":
-            yes, no = (self.learn(roles["cond"], truth, scope, store) for truth in (True, False))
+            yes, no = (self.case(roles["cond"], truth, scope, store) for truth in (True, False))
             return (
                 (self.fails(roles["then"], scope, yes) or self.fails(roles["cond"], scope, store))
                 and (self.fails(roles["else"], scope, no) or self.true(roles["cond"], scope, store))
@@ -1159,7 +1183,7 @@ class _Walk:
                 self.defined(roles["cond"], scope, store)
                 and set(self.again(roles["cond"], scope, store)) <= set(BOOL)
                 and all(
-                    self.defined(roles[role], scope, self.learn(roles["cond"], truth, scope, store))
+                    self.defined(roles[role], scope, self.case(roles["cond"], truth, scope, store))
                     for role, truth in (("then", True), ("else", False))
                 )
             )
@@ -1336,11 +1360,9 @@ class _Walk:
             one = facts.only(left)
             return facts.value(True) if one is not None and one == facts.only(right) else BOOL
 
-        if kind == "len":
-            return facts.follow(found["tuple"], ("len",))
-
-        if kind == "item":
-            return _item(found["tuple"], found["index"])
+        if kind in ("len", "item"):
+            fact = facts.follow(found["tuple"], ("len",)) if kind == "len" else _item(found["tuple"], found["index"])
+            return facts.meet(fact, self.fact_at(self.place(node, scope), store))
 
         if kind == "slice":
             return self.slice(roles, found, scope)
