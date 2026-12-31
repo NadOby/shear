@@ -236,6 +236,16 @@ class CasesTests(Case):
                     self.accept(text)
                     self.refuse(text.replace(f"let b = {call}", f"let b = {call} if d else 1").replace("need(a, d)", "need(a, not d)"))
 
+    def test_a_guarantee_can_show_that_a_claim_is_wrong(self):
+        zero = block("zero(x: none | int) -> int", "guarantees: x == none", body='0 if x == none else raise("no", 0)')
+        main = "fn main(a: none | int):\n    let b = zero(a)\n    need(a)\n"
+        for condition in ("x == 5", "x != none"):
+            need = block("need(x)", f"requires: {condition}", "on_unknown: check", body="0")
+            with self.subTest(condition=condition):
+                error = self.refuse(zero + need + main, result="violated", contract=E("need"))
+                self.assertIn(f"need needs {condition}, but x is none (at", str(error))
+                self.accept(zero + need + main.replace("let b = zero(a)", "let b = 0"))
+
     def test_a_case_that_is_false(self):
         need = block("need(x: none | int, y: none | int)", "requires: not (y != none if x == none else y > x)", body="0")
         self.accept(self.LESS + need + "fn main(x: none | int):\n    need(x, less(x))\n")
