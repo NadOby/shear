@@ -246,6 +246,18 @@ class CasesTests(Case):
                 self.assertIn(f"need needs {condition}, but x is none (at", str(error))
                 self.accept(zero + need + main.replace("let b = zero(a)", "let b = 0"))
 
+    def test_several_conditions_in_a_case(self):
+        for condition in ("true if result == none else i <= result and result < len(items)",
+                          "result == none or (i <= result and result < len(items))",
+                          "not (i > result or result >= len(items)) if result != none else true"):
+            find = block("find(items: tuple, value, i: int in 0..) -> none | int in 0..", f"guarantees: {condition}",
+                         body="(i if items[i] == value else find(items, value, i + 1)) if i < len(items) else none")
+            with self.subTest(condition=condition):
+                self.accept(find)
+                self.refuse(find.replace("value, i + 1", "value, 0"))
+                self.refuse(find.replace("(i if", "(i + 1 if"))
+                self.refuse(find.replace("else none", "else i"))
+
     def test_a_case_that_is_false(self):
         need = block("need(x: none | int, y: none | int)", "requires: not (y != none if x == none else y > x)", body="0")
         self.accept(self.LESS + need + "fn main(x: none | int):\n    need(x, less(x))\n")

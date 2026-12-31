@@ -1175,7 +1175,10 @@ class _Walk:
             if then is False and other is True:  # not
                 return self.fails(roles["cond"], scope, store)
 
-            return self.true(roles["then"], scope, yes) and self.true(roles["else"], scope, no)
+            return (
+                (self.true(roles["then"], scope, yes) or self.fails(roles["cond"], scope, store))
+                and (self.true(roles["else"], scope, no) or self.true(roles["cond"], scope, store))
+            )
 
         if kind == "arg":
             place = self.place(node, scope)
