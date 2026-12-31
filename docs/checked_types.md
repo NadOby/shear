@@ -205,6 +205,7 @@ cell. [syntax.md](syntax.md) lists what it may contain.
 - The checker does not claim that the operations in a body succeed. `requires: i < len(e)`
   makes `e[i]` safe, but nothing refuses an `e[i]` that is not.
 
-**Open:** which form the policies for a violation and for an update that breaks running code
-get. They have their defaults: a structured error, and the update is refused and can be
+**Open:**
+
+Which form the policies for a violation and for an update that breaks running code get. They have their defaults: a structured error, and the update is refused and can be
 tried again.
