@@ -7,6 +7,7 @@ import re
 from typing import Any, Callable
 
 from ..cells import CellDeclaration, cell_declaration
+from ..conditions import RESULT
 from ..identity import EntityID
 from ..lang import (
     _ARITY,
@@ -18,7 +19,7 @@ from ..state import State
 from .lexer import RESERVED
 from .layout import laid_out
 from .forms import _FALSE, _ONE, _TRUE, _ZERO, _map_links, _tup
-from .types import Described, Known, Type, constraint_entities, read, tag_test, type_name, type_text
+from .types import Described, Known, Signature, Type, constraint_entities, read, tag_test, type_name, type_text
 
 
 _IDENTIFIER = re.compile(r"[^\W\d]\w*")
@@ -1004,6 +1005,7 @@ def _render(
     returns = "" if signature is None else annotation(" -> ", signature.result)
     lines = [
         f"fn {_name(function.value)}({params}){returns}:",
+        *([] if signature is None else _with_block(renderer, signature, code.params)),
         *renderer.block(
             code.body,
             frozenset(code.params),
@@ -1011,6 +1013,47 @@ def _render(
         ),
     ]
     return "\n".join(lines) + "\n"
+
+
+def _with_block(renderer: _Renderer, signature: Signature, params: tuple[str, ...]) -> list[str]:
+    """The ``with`` block of a function, or a comment if the syntax cannot write it."""
+
+    written = signature.clauses.written()
+
+    try:
+        clauses = [
+            f"        {name}: {held if isinstance(held, str) else _condition(renderer, signature, params, held)},"
+            for name, held in written
+        ]
+    except _NoSyntax:
+        return ["    # with: not expressible in the syntax"]
+
+    return ["    with {", *clauses, "    }"] if written else []
+
+
+def _condition(renderer: _Renderer, signature: Signature, params: tuple[str, ...], node: Any) -> str:
+    env = renderer.env if RESULT in params else renderer.env.declare(RESULT, signature.result)
+    return renderer.knowing(
+        env, lambda: renderer.operand(node, frozenset((*params, RESULT)), 0, True, 0))
+
+
+def condition_text(state: State, function: EntityID, node: Any) -> str:
+    """A condition of a function, or a part of one, for people."""
+
+    described = read(state)
+    signature = described.signatures.get(function, Signature((), None))
+    env = Known(described.types, lambda name: None)
+
+    for name, constraint in signature.params:
+        env = env.declare(name, constraint)
+
+    params = function_at(state, function).params
+    renderer = _Renderer({}, frozenset(), env)
+
+    try:
+        return _condition(renderer, signature, params, node)
+    except _NoSyntax:
+        return repr(node)
 
 
 def render(

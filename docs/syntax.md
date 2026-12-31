@@ -31,6 +31,7 @@ A program text is a sequence of declarations:
     record NAME(FIELD, ...)
     cell NAME: TYPE = LITERAL
     fn NAME(PARAM[: TYPE], ...) [-> TYPE]:
+        [with { CLAUSE: VALUE, ... }]
         BLOCK
 
 `LITERAL` is a data literal (section 3).
@@ -82,13 +83,27 @@ and the printer ignore names that do not fit the constraint or the parameters.
 Types of parameters and results are proven before the program is activated
 ([checked_types.md](checked_types.md)). The runtime checks the types of cells.
 
+**The `with` block** is the first statement of a declared function and adds to its
+contract ([checked_types.md](checked_types.md) section 7).
+
+    requires: CONDITION       about the parameters
+    guarantees: CONDITION     about the parameters and `result`
+    on_unknown: refuse        or `check`
+
+Each clause appears at most once, and an unknown one is an error. A condition is an
+expression that uses only names, literals, comparisons, `and`, `or`, `not`, an inline `if`,
+arithmetic, `len`, parts, fields, slices, `++` and `inspect`. The clauses are stored in the
+`signature` relation after the types, conditions as code in the input format. `with` is an
+ordinary name wherever no `{` follows it. A block that text cannot say, because `result` is
+also the name of a function or cell, prints as a comment.
+
 Indentation is by spaces, consistent within a block; tabs are rejected.
 `#` starts a comment to the end of the line.
 
-Between `(` and its `)` a line may end anywhere. The indentation of the next
-lines, blank lines and comments mean nothing there. The last part of a list in
-parentheses may have a comma after it. A `(` without its `)` is an error at
-that `(`, reported before any other error in the text.
+Between `(` and its `)`, or `{` and its `}`, a line may end anywhere. The indentation of
+the next lines, blank lines and comments mean nothing there. The last part of such a list
+may have a comma after it. A `(` or `{` that is never closed is an error at that place,
+reported before any other error in the text.
 
 ### Decimal conversion
 
