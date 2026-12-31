@@ -86,3 +86,13 @@ reason = """
 The false result of private _Parser.accept_dots. Its callers only test whether
 it is true, for which False and None are the same.
 """
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 2
+classification = "equivalent"
+reason = """
+The false result of private _Parser.another. Its callers only test whether it is
+true, for which False and None are the same.
+"""

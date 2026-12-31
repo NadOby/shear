@@ -20,6 +20,7 @@ type Instruction =
     EVAL(code)
     CALL(target, count: int, note?)
     TRY(kinds...)
+    FILL(a, b, rest...)
     POP
     Nil
 
@@ -83,7 +84,7 @@ class ListTests(unittest.TestCase):
                 ("[...a]", "a list of one spread value is that value"), ("[..a]", "unexpected '..'"),
                 ("...a", "unexpected '..'"), ("[.. .a]", "unexpected '..'"), ("a(...b)", "unexpected '..'"),
                 ("(...a, b)", "unexpected '..'"), ("raw([...a])", "expected a data literal"),
-                ("raw(+)", "expected a data literal"), ("raw(`[`)", "expected a data literal")):
+                ("raw(+)", "expected a data literal"), ("raw(+ 1])", "expected a data literal"), ("raw(`[`)", "expected a data literal")):
             with self.subTest(text=text), self.assertRaisesRegex(SourceError, message):
                 body(text)
         with self.assertRaises(SourceError) as caught:
@@ -114,6 +115,7 @@ class SpreadTests(unittest.TestCase):
                 ("[a] ++ ([b] ++ c)", "[a, ...[b, ...c]]"), ("[a] ++ [b]", "[a] ++ [b]"), ("[] ++ a", "[] ++ a"),
                 ("a ++ []", "a ++ []"), ("[a] ++ [b] ++ c", "[a] ++ [b] ++ c"), ("[a] ++ b ++ []", "[a] ++ b ++ []"),
                 ("[a] ++ (b if c else a)", "[a, ...(b if c else a)]"), ("([a] ++ b)[0]", "[a, ...b][0]"),
+                ("a + b ++ c", "a + b ++ c"), ("[a if b else c] ++ a", "[a if b else c, ...a]"),
                 ("[a] ++ a(1) ++ b[1]", "[a, ...a(1), ...b[1]]"), ("a + ([a] ++ b)", "a + [a, ...b]"),
                 ("quote([a] ++ b)", "quote([a, ...b])"), ("a ++ (b ++ [c])", "a ++ [...b, c]")):
             with self.subTest(old=old):
@@ -173,7 +175,7 @@ class CapitalTests(unittest.TestCase):
         self.assertEqual(everything(parse("type T =\n    POP()\n    A(x)\n")), everything(parse("type T =\n    POP\n    A(x)\n")))
         for text, message in (("EVAL", "'EVAL' takes 1 part in parentheses"), ("TRY", "'TRY' takes any number of parts in parentheses"),
                               ("Pair", "'Pair' takes 2 parts"), ("POP(1)", "'POP' takes no parts or 2 parts$"), ("CALL()", "'CALL' takes 2 to 3 parts or 1 part$"), ("EVLA(1)", "unknown name 'EVLA'"),
-                              ("PUP", "unknown name 'PUP'")):
+                              ("PUP", "unknown name 'PUP'"), ("FILL(1)", "takes at least 2 parts$")):
             with self.subTest(text=text), self.assertRaisesRegex(SourceError, message):
                 body(text, types=CODE)
 

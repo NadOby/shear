@@ -367,3 +367,23 @@ reason = """
 The number says how tightly the text holds together. Nothing asks for more than
 4, so 5 gives the same text.
 """
+
+[[survivor]]
+kind = "constant"
+source = "return \"[\" + \", \".join(texts) + \"]\", 4"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The number says how tightly the text holds together. Nothing asks for more than
+4, so 5 gives the same text.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return \"quote(\" + self.expr(value, locs, 2, True)[0] + \")\""
+occurrence = 1
+classification = "equivalent"
+reason = """
+The mode of a template without holes. It is compared with 0 and 1 only, so 3 means
+the same as 2.
+"""
