@@ -103,6 +103,11 @@ semantic and security gates.
 
       python3 -B -m tests.checked_types_fuzz [SEED] [PROGRAMS]
 
+  The same with conditions in `with` blocks, also after changing `shear/linear.py` or
+  `shear/conditions.py`:
+
+      python3 -B -m tests.conditions_fuzz [SEED] [PROGRAMS]
+
 - Every ordinary `tests/test_*.py` module must appear in exactly one lane in
   `tests/lanes.py`. Adding a test module without assigning it to a lane, listing
   it twice, or leaving a stale lane entry makes CI fail.
@@ -185,9 +190,11 @@ semantic and security gates.
   code-node continuity to `lang.define`, treats a bare top-level rename as
   remove plus create, and rejects cell declaration edits until migration
   semantics are specified (`docs/name_resolution.md`).
-- `facts.py`, `contracts.py`: types on function lines (`docs/checked_types.md`).
-  `facts` describes the possible values of an expression and judges them against a
-  constraint; `contracts` follows each function and proves its calls and results, also for
+- `facts.py`, `linear.py`, `conditions.py`, `contracts.py`: contracts of functions
+  (`docs/checked_types.md`). `facts` describes the possible values of an expression and
+  judges them against a constraint; `linear` decides whether sums of integers can satisfy
+  some relations; `conditions` holds the clauses of a `with` block and makes the function
+  that checks a condition at run time; `contracts` follows each function and proves its calls and results, also for
   code that is still running. `runtime` imports it when it checks, because it reads graph
   form.
 - `cells.py`, `runtime.py`: `CellDeclaration(constraint, initial)`;

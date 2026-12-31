@@ -1,5 +1,6 @@
 # The node compiler's lower_op with types and match (GH-298), and the functions that
-# call it (GH-302). Every type here is proven before the program is activated.
+# call it (GH-302), with their conditions (GH-304). Every contract here is proven before the
+# program is activated.
 # tests/types_text_acceptance.py compares it with shear/examples/compiler_source.py.
 
 type Expr =
@@ -195,27 +196,37 @@ fn arithmetic(name, instruction, left: Child, right: Child, mode: Mode) -> tuple
 fn failure(problem) -> tuple:
     (("RAISE", problem), ("END",))
 
+# In mode 0 a child must be a whole expression, and no type says so. So calls that are not
+# proven are checked when they happen.
 fn lower(e: Expr) -> tuple:
+    with {
+        on_unknown: check,
+    }
     lower_op(e, 0)
 
 fn compile_node(d: Descriptor) -> tuple:
     lower_op(d.e, 1)
 
-# In mode 0 a child must be a whole expression. Nothing in the types says so, so apply
-# asks for a check when it happens.
 fn child(x: Child, mode: Mode):
     if mode == 0:
-        apply(ref(lower), (x,))
+        lower(x)
     else:
         x
 
 fn evals(e: Children, i: int in 0.., acc: tuple, mode: Mode) -> tuple:
+    with {
+        requires: i <= len(e),
+        guarantees: len(result) == len(acc) + len(e) - i,
+    }
     if i < len(e):
         evals(e, i + 1, acc ++ (("EVAL", child(e[i], mode)),), mode)
     else:
         acc
 
 fn seq_code(e: Children, i: int in 0.., mode: Mode) -> tuple:
+    with {
+        requires: i < len(e),
+    }
     if i == len(e) - 1:
         (("GOTO", child(e[i], mode)),)
     else:

@@ -47,7 +47,10 @@ _INT = re.compile(r"\d+")
 _STRING = re.compile(r'"(?:[^"\\\x00-\x1f]|\\.)*"')
 
 
-_OPS = ("==", "!=", "<=", ">=", "+=", "->", "-=", "..", "++", "(", ")", "[", "]", ",", ":", "=", "+", "-", "*", "<", ">", ".", "|", "?")
+_OPS = ("==", "!=", "<=", ">=", "+=", "->", "-=", "..", "++", "(", ")", "[", "]", "{", "}", ",", ":", "=", "+", "-", "*", "<", ">", ".", "|", "?")
+
+
+_CLOSING = {"(": ")", "{": "}"}
 
 
 _NAME_ESCAPES = {"\\": "\\", "`": "`", "n": "\n", "r": "\r", "t": "\t"}
@@ -90,13 +93,13 @@ def _scan_name(line: str, start: int, number: int) -> tuple[str, int]:
 def tokenize(text: str) -> list[Token]:
     """Split program text into tokens, with INDENT and DEDENT for blocks.
 
-    Inside parentheses the end of a line and the next indentation mean nothing.
+    Inside parentheses and braces the end of a line and the next indentation mean nothing.
     """
 
     tokens: list[Token] = []
     indents = [0]
     lines = text.split("\n")
-    opened: list[Token] = []  # each "(" without its ")"
+    opened: list[Token] = []  # each "(" or "{" that is not closed yet
 
     for number, raw_line in enumerate(lines, 1):
         line = raw_line[:-1] if raw_line.endswith("\r") else raw_line
@@ -165,9 +168,9 @@ def tokenize(text: str) -> list[Token]:
                     if line.startswith(op, pos):
                         tokens.append(Token("op", op, number, column))
 
-                        if op == "(":
+                        if op in _CLOSING:
                             opened.append(tokens[-1])
-                        elif op == ")" and opened:
+                        elif opened and op == _CLOSING[opened[-1].value]:
                             opened.pop()
 
                         pos += len(op)
@@ -179,7 +182,7 @@ def tokenize(text: str) -> list[Token]:
             tokens.append(Token("newline", None, number, len(line) + 1))
 
     if opened:
-        raise SourceError("'(' is never closed", opened[-1].line, opened[-1].column)
+        raise SourceError(f"{opened[-1].value!r} is never closed", opened[-1].line, opened[-1].column)
 
     last = len(lines)
 

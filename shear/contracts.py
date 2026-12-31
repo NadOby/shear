@@ -1,10 +1,11 @@
-"""Prove the types on function lines before a program is activated (docs/checked_types.md).
+"""Prove the contracts of functions before a program is activated (docs/checked_types.md).
 
-A function's types are a ``signature`` relation beside it: a constraint, or None, for
-each parameter and one for the result. ``check_state`` proves that every call and every
-result keeps them, and ``check_running`` that code which is still running can go on with
-a new version. Both follow each function once and keep facts about its names
-(``shear/facts.py``). Only Satisfied is accepted.
+A function's contract is a ``signature`` relation beside it: a constraint, or None, for
+each parameter and one for the result, and the clauses of its ``with`` block.
+``check_state`` proves that every call and every result keeps them, and ``check_running``
+that code which is still running can go on with a new version. Both follow each function
+once. They keep facts about its names (``shear/facts.py``) and relations between its
+integers (``shear/linear.py``). Only Satisfied is accepted.
 
 Calls that cannot be seen in advance are checked when they happen, by
 ``refused_argument``: from the host, through ``apply`` or ``trial``, and in closures.
@@ -21,12 +22,14 @@ from itertools import count
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping
 
-from . import facts
-from .canonical import canonicalize
+from . import conditions, facts, linear
+from .canonical import canonicalize, canonical_serialize
 from .cells import cell_declaration
-from .constraints import Constraint, ConstraintResult, kind_of
-from .facts import ANY, BOOL, INT, SATISFIED, VIOLATED, Exact, Fact, Kind, Range, Types
+from .conditions import CHECK, NO_CLAUSES, RESULT, Clauses, Code, code_of
+from .constraints import Constraint, ConstraintResult, IntRange, Named, kind_of
+from .facts import ANY, BOOL, INT, SATISFIED, UNKNOWN, VIOLATED, Exact, Fact, Kind, Range, Types
 from .identity import EntityID
+from .linear import Form
 from .lang import _decode, _definition_of, _node_at, function_of
 from .relations import relation_of
 from .state import State
@@ -47,10 +50,11 @@ class Failure:
     must_fix: str  # "caller" or "function"
     parameter: str | None = None
     constraint: Constraint | None = None
-    failed: Constraint | None = None
+    failed: Any = None  # the part of the constraint or condition that fails
     got: tuple[str, ...] | None = None  # the possible kinds
     running: bool = False
     note: str = field(default="", compare=False)  # what arrives, for people
+    condition: Any = None  # of a ``with`` block, instead of the constraint
 
     def facts(self) -> tuple[tuple[str, Any], ...]:
         """What a program can know about the failure. A fact that does not apply is left out."""
@@ -62,6 +66,7 @@ class Failure:
             "must_fix": self.must_fix,
             "parameter": self.parameter,
             "constraint": self.constraint,
+            "condition": self.condition,
             "failed": self.failed,
             "got": self.got,
             "running": True if self.running else None,
@@ -80,7 +85,9 @@ class Failure:
                 else (f"the old {wanted}", f"the new {given}")
             )
 
-        if self.clause == "requires":
+        if self.condition is not None:
+            text = f"{name} {'needs' if self.clause == 'requires' else 'promises'} {self.note}"
+        elif self.clause == "requires":
             text = f"{self.parameter} of {name} needs {wanted} and gets {given}"
         elif self.clause == "guarantees":
             text = f"{name} promises {wanted} and returns {given}"
@@ -157,6 +164,7 @@ class Callee:
     typed: bool
     types: Types
     key: Any
+    clauses: Clauses = NO_CLAUSES
     past: Callee | None = None  # what the same call met before an update
 
 
@@ -170,8 +178,12 @@ class Program:
         self.state = state
         self.types = Types(state)
         self.signatures: dict[EntityID, tuple[Mapping[str, Constraint | None], Constraint | None]] = {}
+        self.clauses: dict[EntityID, Clauses] = {}  # of functions with a ``with`` block
+        self.lenient: set[EntityID] = set()  # functions with ``on_unknown: check``
         self.malformed: list[Failure] = []
         self._callees: dict[EntityID, Callee] = {}
+        self.newest = self  # the version that new calls enter
+        self._unproven: dict[EntityID, frozenset[EntityID] | None] = {}
 
         for entity, value in state.values.items():
             relation = relation_of(value)
@@ -194,11 +206,12 @@ class Program:
             return  # not loaded yet, so it cannot run
 
         try:
-            params, result = _decode(payload)
+            params, result, *stored = _decode(payload)
             params = {name: None if one is None else Constraint.from_content(one) for name, one in params}
             result = None if result is None else Constraint.from_content(result)
+            clauses = conditions.read_clauses(*stored, tuple(params)) if stored else NO_CLAUSES
         except (TypeError, ValueError, IndexError):
-            problem = "has types that cannot be read"
+            problem = "has a contract that cannot be read"
         else:
             if definition is None:
                 problem = "has types and is not a function"
@@ -208,6 +221,13 @@ class Program:
                 problem = "has types twice"
             else:
                 self.signatures[target] = MappingProxyType(params), result
+
+                if clauses != NO_CLAUSES:
+                    self.clauses[target] = clauses
+
+                if clauses.on_unknown == CHECK:
+                    self.lenient.add(target)
+
                 return
 
         self.malformed.append(Failure(
@@ -220,12 +240,27 @@ class Program:
             params = None if definition is None else definition.params
             types, result = self.signatures.get(entity, (_NO_TYPES, None))
             needs = tuple(types.get(name) for name in params or ())
+            clauses = self.clauses.get(entity, NO_CLAUSES)
             self._callees[entity] = Callee(
                 params, needs, self.types.fact(result), entity in self.signatures, self.types,
-                (params, entity in self.signatures, *map(self.types.mark, (*needs, result))),
+                (params, entity in self.signatures, *map(self.types.mark, (*needs, result)),
+                 canonical_serialize(clauses.written())),
+                clauses,
             )
 
         return self._callees[entity]
+
+    def unproven(self, function: EntityID, node: EntityID) -> bool:
+        """Whether a call of this version is checked when it happens."""
+
+        if function not in self._unproven:
+            try:
+                self._unproven[function] = _answer(self, self, function).checks
+            except RecursionError:
+                self._unproven[function] = None
+
+        checks = self._unproven[function]
+        return checks is None or node in checks
 
     def cell(self, entity: EntityID) -> tuple[Fact, Any]:
         """What reading a cell gives, and its key."""
@@ -264,6 +299,7 @@ class _During:
 
     def __init__(self, old: Program, new: Program) -> None:
         self.old, self.new = old, new
+        self.newest = new
 
     def callee(self, entity: EntityID) -> Callee:
         old, new = self.old.callee(entity), self.new.callee(entity)
@@ -292,8 +328,12 @@ def program_of(state: State) -> Program:
 # A place is a symbol and a path from it. Every parameter and ``let`` has a symbol.
 Place = tuple[int, tuple]
 Scope = Mapping[str, int]
-Store = Mapping[int, Fact]
+Store = Mapping[int, Any]
 LEARNING = 12  # nested conditions that are looked into
+RELATIONS = -1  # the key in a store for what is known between integers
+RELATED = 64  # relations kept in one store
+EQUALS = -2  # the key for pairs of terms that were found equal or different
+DESCRIBED = 4  # tuples inside tuples whose parts are described
 
 
 class _Walk:
@@ -302,6 +342,12 @@ class _Walk:
     ``store`` holds the fact of each symbol, and is None where nothing can arrive.
     ``links`` holds the place that a symbol was read from: a test of one teaches about
     the other. Values never change, so all of this stays true once it is known.
+
+    A result that has no name, such as that of a call, gets a symbol too, in ``made``.
+    ``given`` holds the fact of each symbol where it was made. ``same``, ``sums`` and
+    ``terms`` say what a place is: another place, a sum of others, or an expression.
+
+    The parts of a condition of a ``with`` block are ``Code`` and are followed like nodes.
     """
 
     def __init__(self, program: Program, interface: Any, entity: EntityID) -> None:
@@ -313,6 +359,19 @@ class _Walk:
         self.symbols = count()
         self.quiet = 0  # above 0 while a condition is looked at again
         self.closed = 0  # above 0 inside a closure
+        self.checks: set[EntityID] = set()  # calls that are checked when they happen
+        self.made: dict[Any, int] = {}
+        self.visited: set[Any] = set()
+        self.shared: set[Any] = set()  # nodes that are used in two places
+        self.given: dict[int, Fact] = {}
+        self.same: dict[Place, Place] = {}
+        self.sums: dict[Place, Form] = {}
+        self.terms: dict[Place, Any] = {}  # what a place was made of
+        self.names: dict[tuple, int] = {}
+        self.factors: dict[Any, frozenset[Form]] = {}  # of the atoms that are products
+        self.promises: dict[int, tuple] = {}  # relations that hold if a symbol has a value
+        self.asked: dict[Any, tuple] | None = None  # the answers about one claim
+        self.codes: dict[int, Code] = {}
 
     def run(self) -> tuple[Failure, ...]:
         definition = _definition_of(self.program.state.values[self.entity])
@@ -321,10 +380,24 @@ class _Walk:
 
         for name in definition.params:
             scope[name] = self.symbol()
-            store[scope[name]] = self.program.types.fact(types.get(name))
+            store[scope[name]] = self.given[scope[name]] = self.program.types.fact(types.get(name))
 
-        self.value(definition.body, scope, None if () in store.values() else store, True)
+        store = None if () in store.values() else {**store, RELATIONS: ()}
+        self.params, self.clauses = scope, self.program.clauses.get(self.entity, NO_CLAUSES)
+
+        if self.clauses.requires is not None:
+            store = self.learn(self.code(self.clauses.requires), True, scope, store)
+
+        self.value(definition.body, scope, store, True)
         return tuple(self.failures)
+
+    def code(self, condition: Any) -> Code:
+        """The parts of a condition, which keep their identity in one walk."""
+
+        if id(condition) not in self.codes:
+            self.codes[id(condition)] = code_of(condition)
+
+        return self.codes[id(condition)]
 
     def symbol(self) -> int:
         return next(self.symbols)
@@ -337,17 +410,98 @@ class _Walk:
     # -- claims
 
     def judge(self, clause: str, contract: EntityID, node: EntityID, parameter: str | None,
-              constraint: Constraint, fact: Fact, types: Types, must_fix: str) -> None:
+              constraint: Constraint, fact: Fact, types: Types, must_fix: str, scope: Scope,
+              store: Store) -> bool:
+        """Whether a claim about a type needs a check when the program runs."""
+
         result = facts.judge(fact, constraint, types)
 
-        if result is SATISFIED or self.closed and result is not VIOLATED:
-            return
+        if (
+            result is SATISFIED
+            or self.closed and result is not VIOLATED
+            or result is not VIOLATED and self.within(node, constraint, scope, store, types)
+            or self.impossible(store)
+        ):
+            return False
+
+        if clause == "requires" and result is not VIOLATED and self.callee(contract).clauses.on_unknown == CHECK:
+            return True
 
         self.failures.append(Failure(
             clause, contract, (self.entity, node), result, must_fix, parameter, constraint,
             facts.failing(fact, constraint, types), facts.kinds(fact), note=_fact_text(fact)))
+        return False
 
-    def call(self, node: EntityID, target: EntityID, args: list[tuple[EntityID, Fact]]) -> Fact:
+    def within(self, node: EntityID, constraint: Constraint, scope: Scope, store: Store, types: Types) -> bool:
+        """Whether relations show that an integer is in the range of its type."""
+
+        seen = set()
+
+        while isinstance(constraint, Named) and constraint not in seen:
+            seen.add(constraint)
+            constraint = types.definition(constraint.entity)
+
+        if not isinstance(constraint, IntRange):
+            return False
+
+        found = self.sum(node, scope, store)
+        return (
+            found is not None
+            and (constraint.min is None or self.refuted(store, linear.less(found, linear.number(constraint.min))))
+            and (constraint.max is None or self.refuted(store, linear.less(linear.number(constraint.max), found)))
+        )
+
+    def claim(self, clause: str, program: Program, contract: EntityID, node: EntityID, condition: Any,
+              scope: Scope, store: Store, must_fix: str) -> Failure | None:
+        """The failure of a condition, or None if it holds."""
+
+        self.asked = {}
+
+        try:
+            return self.claimed(clause, program, contract, node, condition, scope, store, must_fix)
+        finally:
+            self.asked = None
+
+    def claimed(self, clause: str, program: Program, contract: EntityID, node: EntityID, condition: Any,
+                scope: Scope, store: Store, must_fix: str) -> Failure | None:
+        code = self.code(condition)
+
+        if self.holds(code, scope, store):
+            return None
+
+        unsure = None
+
+        # Name the first part that is wrong, or else the first that is not known.
+        for part in _joined(code):
+            if store is None:
+                break
+
+            if not self.holds(part, scope, store):
+                wrong = self.fails(part, scope, store)
+
+                if wrong or unsure is None:
+                    unsure = part, wrong, store
+
+                if wrong:
+                    break
+
+            store = self.learn(part, True, scope, store)
+
+        if unsure is None:
+            return None
+
+        part, wrong, store = unsure
+        note = _condition_text(program, contract, part.source)
+        known = "; ".join(dict.fromkeys(
+            f"{_condition_text(program, contract, one.source)} is {_fact_text(self.again(one, scope, store))}"
+            for one in _places(part)
+        ))
+        return Failure(
+            clause, contract, (self.entity, node), VIOLATED if wrong else UNKNOWN, must_fix,
+            failed=part.source, condition=condition, note=note + (f", but {known}" if known else ""))
+
+    def call(self, node: EntityID, target: EntityID, args: list[tuple[EntityID, Fact]], scope: Scope,
+             store: Store | None) -> Fact:
         if any(not fact for _, fact in args):
             return ()
 
@@ -364,17 +518,106 @@ class _Walk:
                     note=f"takes {len(callee.params)} argument(s) and gets {len(args)}"))
             else:
                 for name, constraint, (at, fact) in zip(callee.params, callee.needs, args):
-                    if constraint is not None:
-                        self.judge("requires", target, at, name, constraint, fact, callee.types, "caller")
+                    if constraint is not None and self.judge(
+                            "requires", target, at, name, constraint, fact, callee.types, "caller", scope, store):
+                        self.checks.add(node)
 
-        result = callee.result if fits else ()
-        past = callee.past
-        return result if past is None or len(past.params or ()) != len(args) else facts.union(result, past.result)
+                if callee.clauses.requires is not None:
+                    self.required(node, target, callee, args, scope, store)
+
+        past = callee.past if callee.past is not None and len(callee.past.params or ()) == len(args) else None
+        ways = [one for one in (callee if fits else None, past) if one is not None]
+        result = facts.union(*(one.result for one in ways))
+
+        if self.quiet or store is None or not result or all(one.clauses.guarantees is None for one in ways):
+            return result
+
+        return self.promised(node, ways, args, result, scope, store)
+
+    def arguments(self, params: tuple[str, ...], args: list[tuple[EntityID, Fact]], scope: Scope,
+                  store: Store) -> tuple[Scope, Store | None]:
+        """The names of a function that is called, for its conditions."""
+
+        names = {}
+
+        for name, (at, fact) in zip(params, args):
+            names[name], store = self.bind(at, fact, scope, store)
+
+        return names, store
+
+    def required(self, node: EntityID, target: EntityID, callee: Callee, args: list[tuple[EntityID, Fact]],
+                 scope: Scope, store: Store) -> None:
+        """Claim the condition that a function requires."""
+
+        names, inside = self.arguments(callee.params, args, scope, store)
+
+        for name, constraint in zip(callee.params, callee.needs):
+            if constraint is not None and inside is not None:  # a claim of its own
+                learned = facts.meet(self.read(names[name], inside), callee.types.fact(constraint))
+                inside = {**inside, names[name]: learned} if learned else None
+
+        program = self.interface.newest
+        failure = self.claim(
+            "requires", program, target, node, callee.clauses.requires, names, inside, "caller")
+
+        if failure is None or failure.result is not VIOLATED and self.closed:
+            return
+
+        if failure.result is not VIOLATED and callee.clauses.on_unknown == CHECK:
+            self.checks.add(node)
+        else:
+            self.failures.append(failure)
+
+    def promised(self, node: EntityID, ways: list[Callee], args: list[tuple[EntityID, Fact]], result: Fact,
+                 scope: Scope, store: Store) -> Fact:
+        """The result of a call after what its function guarantees."""
+
+        symbol = self.symbol()
+        self.given[symbol] = result
+        found = []
+
+        for one in ways:
+            names, inside = self.arguments(one.params, args, scope, store)
+
+            if inside is not None:
+                inside = {**inside, symbol: result}
+
+            if one.clauses.guarantees is not None:
+                inside = self.learn(self.code(one.clauses.guarantees), True, {**names, RESULT: symbol}, inside)
+
+            found.append(inside)
+
+        inside = self.joined(found)
+
+        if inside is None:
+            return ()
+
+        self.name(node, symbol, inside[symbol])
+        self.promises[symbol] = tuple(one for one in inside[RELATIONS] if one not in store[RELATIONS])
+        return inside[symbol]
+
+    def promised_by(self, node: Any, store: Store | None) -> Store | None:
+        """The store after a call, with what it promises about its arguments."""
+
+        found = self.promises.get(self.made.get(node), ())
+
+        if store is None or not found:
+            return store
+
+        return {**store, RELATIONS: tuple(dict.fromkeys((*store[RELATIONS], *found)))[:RELATED]}
+
+    def name(self, node: Any, symbol: int, fact: Fact) -> None:
+        """Give the value of a node a symbol."""
+
+        self.given[symbol] = fact
+
+        if node not in self.shared:
+            self.made[node] = symbol
 
     # -- names and places
 
     def read(self, symbol: int, store: Store) -> Fact:
-        known = store[symbol]
+        known = store[symbol] if symbol in store else self.given[symbol]
 
         if symbol in self.links:
             origin, path = self.links[symbol]
@@ -394,6 +637,9 @@ class _Walk:
         if relation.kind == "len":
             found = self.place(relation.roles["tuple"], scope)
             return None if found is None else (found[0], (*found[1], "len"))
+
+        if node in self.made:
+            return self.made[node], ()
 
         if relation.kind == "item":
             at = self.node(relation.roles["index"])
@@ -420,7 +666,7 @@ class _Walk:
 
         while store is not None and place is not None:
             symbol, path = place
-            left = facts.teach(store[symbol], path, lesson)
+            left = facts.teach(store[symbol] if symbol in store else self.given[symbol], path, lesson)
             store = {**store, symbol: left} if left else None
             place = None
 
@@ -430,10 +676,531 @@ class _Walk:
 
         return store
 
+    def bind(self, node: Any, fact: Fact, scope: Scope, store: Store | None) -> tuple[int, Store | None]:
+        """A new symbol for the value of an expression that was followed."""
+
+        symbol = self.symbol()
+        self.given[symbol] = fact
+
+        if store is None or not fact:
+            return symbol, None
+
+        store = {**store, symbol: fact}
+        place = self.place(node, scope)
+
+        if place is not None:
+            store = self.promised_by(node, self.teach(store, place, lambda old: old))
+            self.links[symbol] = self.same[symbol, ()] = place
+        elif self.node(node).kind in ("if", "eq", "lt"):
+            self.tests[symbol] = node, scope
+
+            if store is not None and (term := self.term(node, scope, store)) is not None:
+                self.terms[symbol, ()] = term
+        elif store is not None:
+            self.describe((symbol, ()), node, scope, store, DESCRIBED)
+
+        return symbol, store
+
+    # -- relations between integers
+
+    def describe(self, place: Place, node: Any, scope: Scope, store: Store, deeper: int) -> None:
+        """Say what a place is by the expression that made it."""
+
+        symbol, path = place
+        origin = self.place(node, scope)
+
+        if origin is not None:
+            self.same[place] = origin
+            return
+
+        relation = self.node(node)
+
+        if (term := self.term(node, scope, store)) is not None:
+            self.terms[place] = term
+
+        if (found := self.sum(node, scope, store)) is not None:
+            self.sums[place] = found
+        elif (found := self.size(node, scope, store)) is not None:
+            self.sums[symbol, (*path, "len")] = found
+
+            if relation.kind == "tuple" and deeper:
+                for at, item in enumerate(relation.roles["items"][:facts.PARTS]):
+                    self.describe((symbol, (*path, at)), item, scope, store, deeper - 1)
+
+    def origin(self, place: Place) -> Place:
+        """The same place by the name that it had first."""
+
+        again = True
+
+        while again:
+            again = False
+            symbol, path = place
+
+            for end in range(len(path), -1, -1):
+                if (symbol, path[:end]) in self.same:
+                    first, before = self.same[symbol, path[:end]]
+                    place, again = (first, (*before, *path[end:])), True
+                    break
+
+        return place
+
+    def sum_at(self, place: Place, store: Store) -> Form | None:
+        """The integer at a place, or None if it may be something else."""
+
+        place = self.origin(place)
+
+        if place in self.sums:
+            return self.sums[place]
+
+        symbol, path = place
+        whole = facts.kinds(facts.follow(self.read(symbol, store), path)) == ("int",)
+        return linear.atom(place) if whole else None
+
+    def sum(self, node: Any, scope: Scope, store: Store) -> Form | None:
+        """An expression as a sum, or None if it is not known to be an integer."""
+
+        relation = self.node(node)
+        kind, roles = relation.kind, relation.roles
+
+        if kind == "lit":
+            return linear.number(relation.payload) if type(relation.payload) is int else None
+
+        if kind == "len":
+            return self.size(roles["tuple"], scope, store)
+
+        if kind in ("add", "sub", "mul"):
+            left, right = (self.sum(roles[role], scope, store) for role in ("left", "right"))
+
+            if left is None or right is None:
+                return None
+
+            if kind != "mul":
+                return left + right if kind == "add" else left - right
+
+            if not left.terms or not right.terms:
+                return left.times(right.constant) if not right.terms else right.times(left.constant)
+
+            name = self.interned("mul", frozenset({left, right}))
+            self.factors[name] = frozenset({left, right})
+            return linear.atom(name)
+
+        place = self.place(node, scope)
+        return None if place is None else self.sum_at(place, store)
+
+    def size(self, node: Any, scope: Scope, store: Store) -> Form | None:
+        """The length of the value of an expression that has one."""
+
+        relation = self.node(node)
+        kind, roles = relation.kind, relation.roles
+
+        if kind == "tuple":
+            return linear.number(len(roles["items"]))
+
+        if kind == "inspect":
+            return linear.number(2)
+
+        if kind in ("concat", "slice"):
+            first, second = (("left", "right") if kind == "concat" else ("stop", "start"))
+            measure = self.size if kind == "concat" else self.sum
+            a, b = measure(roles[first], scope, store), measure(roles[second], scope, store)
+            return None if a is None or b is None else a + b if kind == "concat" else a - b
+
+        place = self.place(node, scope)
+
+        if place is None or not any(
+                kind in facts.INDEXABLE for kind in facts.kinds(facts.follow(self.read(place[0], store), place[1]))):
+            return None
+
+        return self.sum_at((place[0], (*place[1], "len")), store)
+
+    def term(self, node: Any, scope: Scope, store: Store) -> Any | None:
+        """What an expression is made of. Equal terms have equal values."""
+
+        relation = self.node(node)
+        kind, roles = relation.kind, relation.roles
+
+        if (found := self.sum(node, scope, store)) is not None:
+            return found
+
+        if kind == "lit":
+            return self.interned("lit", canonical_serialize(relation.payload))
+
+        if kind in ("tuple", "eq", "lt"):
+            parts = roles["items"] if kind == "tuple" else (roles["left"], roles["right"])
+            terms = tuple(self.term(one, scope, store) for one in parts)
+            return None if None in terms else self.interned(kind, terms)
+
+        place = self.place(node, scope)
+
+        if place is None:
+            return None
+
+        place = self.origin(place)
+        return self.terms.get(place, ("at", place))
+
+    def interned(self, *parts: Any) -> tuple[str, int]:
+        """A short name for a term or a product. One that holds others twice, which hold
+        others twice, would take long to compare."""
+
+        return "made of", self.names.setdefault(parts, len(self.names))
+
+    def sized(self, node: Any, scope: Scope, store: Store) -> bool:
+        """Whether every value that an expression can have has a length."""
+
+        kinds = facts.kinds(self.again(node, scope, store))
+        return bool(kinds) and facts.INDEXABLE.issuperset(kinds)
+
+    def around(self, store: Store, relations: Iterable[linear.Relation]) -> list[linear.Relation]:
+        """``relations`` with all that is known about their atoms.
+
+        What a call promises holds only where the call has happened. So it is added only
+        for a symbol that something else already speaks of.
+        """
+
+        found = [*store[RELATIONS], *relations]
+        todo = [name for _, form in found for name in form.atoms()]
+        seen = set()
+        known: dict[Any, Range] = {}
+
+        while todo:
+            name = todo.pop()
+
+            if name in seen:
+                continue
+
+            seen.add(name)
+            limits = self.limits(name, store, known)
+
+            if limits.low is not None:
+                found += linear.at_most(linear.number(limits.low), linear.atom(name))
+
+            if limits.high is not None:
+                found += linear.at_most(linear.atom(name), linear.number(limits.high))
+
+            if name in self.factors:
+                todo += [one for form in self.factors[name] for one in form.atoms()]
+            elif name[0] in self.promises:
+                found += self.promises[name[0]]
+                todo += [one for _, form in self.promises[name[0]] for one in form.atoms()]
+
+        return found
+
+    def limits(self, name: Any, store: Store, known: dict[Any, Range]) -> Range:
+        """The range of an atom, from the facts. ``known`` keeps the answers, since a
+        product can hold the same product many times."""
+
+        if name not in known:
+            if name not in self.factors:
+                known[name] = facts.bounds(facts.follow(self.read(name[0], store), name[1])) or Range()
+            else:
+                ranges = [self.limits_of(form, store, known) for form in self.factors[name]]
+                (found,) = _arithmetic("mul", ranges[0], ranges[-1])
+                known[name] = Range(*(
+                    None if one is None or one.bit_length() > linear.BITS else one for one in (found.low, found.high)))
+
+        return known[name]
+
+    def limits_of(self, form: Form, store: Store, known: dict[Any, Range]) -> Range:
+        found = Range(form.constant, form.constant)
+
+        for name, factor in form.terms:
+            (scaled,) = _arithmetic("mul", self.limits(name, store, known), Range(factor, factor))
+            (found,) = _arithmetic("add", found, scaled)
+
+        return found
+
+    def refuted(self, store: Store, relations: Iterable[linear.Relation]) -> bool:
+        """Whether these relations cannot hold here."""
+
+        return linear.contradictory(self.around(store, relations))
+
+    def impossible(self, store: Store | None) -> bool:
+        """Whether relations show that nothing arrives here."""
+
+        return store is None or bool(store[RELATIONS]) and self.refuted(store, ())
+
+    def integers(self, node: Any, scope: Scope, store: Store | None) -> Store | None:
+        """The store after an expression has a value: what it adds up are integers."""
+
+        relation = self.node(node)
+
+        if relation.kind in ("add", "sub", "mul"):
+            for role in ("left", "right"):
+                part = relation.roles[role]
+                store = self.teach(store, self.place(part, scope), lambda old: facts.meet(old, INT))
+                store = self.integers(part, scope, store)
+
+        return store
+
+    def related(self, kind: str, truth: bool, roles: Mapping[str, Any], scope: Scope, store: Store) -> Store | None:
+        """The store after a comparison has been ``truth``, with what it says about sums."""
+
+        relations = self.compared(kind, truth, roles, scope, store)
+        kept = store[RELATIONS]
+
+        for relation in relations:
+            if not relation[1].terms:
+                if linear.contradictory((relation,)):
+                    return None
+            else:
+                kept = dict.fromkeys((*kept, relation))
+
+        store = {**store, RELATIONS: tuple(kept)[:RELATED]} if relations else store
+
+        if kind == "eq" and (pair := self.pair(roles, scope, store)) is not None and not all(
+                isinstance(term, Form) for term in pair):
+            pairs = store.get(EQUALS, frozenset())
+
+            if len(pairs) < RELATED:
+                store = {**store, EQUALS: pairs | {(truth, pair)}}
+
+        return store
+
+    def pair(self, roles: Mapping[str, Any], scope: Scope, store: Store) -> frozenset | None:
+        """The terms of the two sides of an equation."""
+
+        terms = {self.term(roles[role], scope, store) for role in ("left", "right")}
+        return None if None in terms else frozenset(terms)
+
+    def compared(self, kind: str, truth: bool, roles: Mapping[str, Any], scope: Scope,
+                 store: Store) -> tuple[linear.Relation, ...]:
+        left, right = (self.sum(roles[role], scope, store) for role in ("left", "right"))
+
+        if left is not None and right is not None:
+            if kind == "lt":
+                return linear.less(left, right) if truth else linear.at_most(right, left)
+
+            return linear.equal(left, right) if truth else linear.different(left, right)
+
+        sides = roles["left"], roles["right"]
+
+        # Equal values have equal lengths, if they have one.
+        if kind == "eq" and truth and any(self.sized(side, scope, store) for side in sides):
+            left, right = (self.size(side, scope, store) for side in sides)
+
+            if left is not None and right is not None:
+                return linear.equal(left, right)
+
+        # There is only one tuple without parts, so one of two different tuples has some.
+        if kind == "eq" and not truth and all(self.tuples(side, scope, store) for side in sides):
+            left, right = (self.size(side, scope, store) for side in sides)
+
+            if left is not None and right is not None:
+                return linear.less(linear.NOTHING, left + right)
+
+        return ()
+
+    def tuples(self, node: Any, scope: Scope, store: Store) -> bool:
+        return facts.kinds(self.again(node, scope, store)) == ("tuple",)
+
+    def joined(self, ways: list[Store | None]) -> Store | None:
+        """What holds whichever way was taken."""
+
+        ways = [way for way in ways if way is not None]
+
+        if len(ways) < 2:
+            return ways[0] if ways else None
+
+        one, other = ways
+        found = {symbol: facts.union(one[symbol], other[symbol])
+                 for symbol in one if symbol >= 0 and symbol in other}
+        common = [relation for relation in one[RELATIONS] if relation in other[RELATIONS]]
+
+        for held, way in ((one, other), (other, one)):
+            common += [relation for relation in held[RELATIONS]
+                       if relation not in common and self.means(relation[1], way) and self.follows(relation, way)]
+
+        found[RELATIONS] = tuple(common[:RELATED])
+        found[EQUALS] = one.get(EQUALS, frozenset()) & other.get(EQUALS, frozenset())
+        return found
+
+    def means(self, form: Form, store: Store) -> bool:
+        """Whether every name in a sum certainly stands for an integer here.
+
+        It does not if it is the result of a call that has not happened, or if the value
+        may be of another kind. The range of such a name speaks of a number that may not
+        exist.
+        """
+
+        todo, seen = form.atoms(), set()
+
+        while todo:
+            name = todo.pop()
+
+            if name in seen:
+                continue
+
+            seen.add(name)
+
+            if name in self.factors:
+                todo += [one for factor in self.factors[name] for one in factor.atoms()]
+                continue
+
+            symbol, path = name
+
+            if symbol in self.promises and symbol not in store:
+                return False
+
+            measured = path[-1:] == ("len",)
+            kinds = facts.kinds(facts.follow(self.read(symbol, store), path[:-1] if measured else path))
+
+            if not kinds or not (facts.INDEXABLE if measured else {"int"}).issuperset(kinds):
+                return False
+
+        return True
+
+    def follows(self, relation: linear.Relation, store: Store) -> bool:
+        kind, form = relation
+        zero = linear.NOTHING
+        return self.refuted(store, linear.less(zero, form) if kind == "le" else linear.equal(zero, form))
+
+    # -- whether a condition holds
+
+    def ask(self, question: str, node: Any, scope: Scope, store: Store, answer: Callable[[], bool]) -> bool:
+        """The answer to a question about a claim, which often comes up many times."""
+
+        key = question, node, id(scope), id(store)
+
+        if key not in self.asked:
+            self.asked[key] = answer(), scope, store  # both are kept, so no other can get their id
+
+        return self.asked[key][0]
+
+    def holds(self, node: Any, scope: Scope, store: Store) -> bool:
+        """Whether a condition certainly has a value, and is true."""
+
+        return self.defined(node, scope, store) and self.true(node, scope, store) or self.impossible(store)
+
+    def true(self, node: Any, scope: Scope, store: Store | None) -> bool:
+        """Whether a condition is certainly true if it has a value."""
+
+        return store is None or self.ask("true", node, scope, store, lambda: self._true(node, scope, store))
+
+    def _true(self, node: Any, scope: Scope, store: Store) -> bool:
+        relation = self.node(node)
+        kind, roles = relation.kind, relation.roles
+
+        if self.again(node, scope, store) == facts.value(True):
+            return True
+
+        if kind == "if":
+            yes, no = (self.learn(roles["cond"], truth, scope, store) for truth in (True, False))
+            then, other = (self._literal(roles[role]) for role in ("then", "else"))
+
+            if then is False and other is True:  # not
+                return self.fails(roles["cond"], scope, store)
+
+            return self.true(roles["then"], scope, yes) and self.true(roles["else"], scope, no)
+
+        if kind == "arg":
+            place = self.place(node, scope)
+
+            if place is not None and (test := self.tested(place)) is not None:
+                return self.true(*test, store)
+
+        return kind in ("lt", "eq") and self.compares(kind, True, roles, scope, store)
+
+    def tested(self, place: Place) -> tuple[Any, Scope] | None:
+        """The condition whose answer a place holds, with its scope."""
+
+        symbol, path = self.origin(place)
+        return None if path else self.tests.get(symbol)
+
+    def _literal(self, node: Any) -> Any:
+        relation = self.node(node)
+        return relation.payload if relation.kind == "lit" else None
+
+    def fails(self, node: Any, scope: Scope, store: Store | None) -> bool:
+        """Whether a condition is certainly not true."""
+
+        return store is None or self.ask("fails", node, scope, store, lambda: self._fails(node, scope, store))
+
+    def _fails(self, node: Any, scope: Scope, store: Store) -> bool:
+        if not facts.meet(self.again(node, scope, store), facts.value(True)):
+            return True
+
+        relation = self.node(node)
+        kind, roles = relation.kind, relation.roles
+
+        if kind == "if":
+            yes, no = (self.learn(roles["cond"], truth, scope, store) for truth in (True, False))
+            return (
+                (self.fails(roles["then"], scope, yes) or self.fails(roles["cond"], scope, store))
+                and (self.fails(roles["else"], scope, no) or self.true(roles["cond"], scope, store))
+            )
+
+        return kind in ("lt", "eq") and self.compares(kind, False, roles, scope, store)
+
+    def compares(self, kind: str, truth: bool, roles: Mapping[str, Any], scope: Scope, store: Store) -> bool:
+        """Whether a comparison certainly has the answer ``truth``."""
+
+        if kind == "eq" and (pair := self.pair(roles, scope, store)) is not None:
+            if truth and len(pair) == 1 or (truth, pair) in store.get(EQUALS, ()):
+                return True
+
+        opposite = self.compared(kind, not truth, roles, scope, store)
+
+        return bool(opposite) and self.refuted(store, opposite)
+
+    def defined(self, node: Any, scope: Scope, store: Store | None) -> bool:
+        """Whether an expression of a condition certainly has a value of the right kind."""
+
+        return store is None or self.ask("defined", node, scope, store, lambda: self._defined(node, scope, store))
+
+    def _defined(self, node: Any, scope: Scope, store: Store) -> bool:
+        relation = self.node(node)
+        kind, roles = relation.kind, relation.roles
+
+        if kind in ("lit", "arg"):
+            return True
+
+        if kind == "if":
+            return (
+                self.defined(roles["cond"], scope, store)
+                and set(self.again(roles["cond"], scope, store)) <= set(BOOL)
+                and all(
+                    self.defined(roles[role], scope, self.learn(roles["cond"], truth, scope, store))
+                    for role, truth in (("then", True), ("else", False))
+                )
+            )
+
+        operands = roles["items"] if kind == "tuple" else [roles[role] for role in _CODE[kind]]
+
+        if not all(self.defined(one, scope, store) for one in operands):
+            return False
+
+        kinds = [set(facts.kinds(self.again(one, scope, store))) for one in operands]
+
+        if kind in ("add", "sub", "mul", "lt"):
+            return kinds[0] | kinds[1] <= {"int"}
+
+        if kind == "concat":
+            return kinds[0] | kinds[1] <= {"tuple"}
+
+        if kind == "len":
+            return kinds[0] <= facts.SIZED
+
+        if kind in ("item", "slice"):
+            size = self.size(operands[0], scope, store)
+            bounds = [self.sum(one, scope, store) for one in operands[1:]]
+
+            if not kinds[0] <= facts.SIZED - {"map"} or size is None or None in bounds:
+                return False
+
+            steps = [linear.NOTHING, *bounds, size]
+            wrong = [linear.less(b, a) for a, b in zip(steps, steps[1:])]
+
+            if kind == "item":
+                wrong[-1] = linear.at_most(size, bounds[0])
+
+            return all(self.refuted(store, one) for one in wrong)
+
+        return True
+
     # -- expressions
 
-    def node(self, entity: EntityID) -> Any:
-        return _node_at(self.program.state, self.entity, entity)
+    def node(self, entity: Any) -> Any:
+        return entity if isinstance(entity, Code) else _node_at(self.program.state, self.entity, entity)
 
     def value(self, node: EntityID, scope: Scope, store: Store | None, tail: bool = False) -> Fact:
         """What an expression can be. The end of a function's body is its result."""
@@ -452,22 +1219,11 @@ class _Walk:
                     return ()  # the machine refuses a name that is in scope
 
                 fact = self.value(roles["value"], scope, store)
-                symbol = self.symbol()
-                place = self.place(roles["value"], scope)
-
-                store = {**store, symbol: fact} if fact else None
-
-                if place is not None:
-                    store = self.teach(store, place, lambda old: old)
-                    self.links[symbol] = place
-                elif self.node(roles["value"]).kind in ("if", "eq", "lt"):
-                    self.tests[symbol] = roles["value"], scope
-
+                symbol, store = self.bind(roles["value"], fact, scope, store)
                 scope, node = {**scope, name: symbol}, roles["body"]
             elif kind == "seq":
                 for item in roles["items"][:-1]:
-                    if not self.value(item, scope, store):
-                        store = None
+                    store = self.promised_by(item, store if self.value(item, scope, store) else None)
 
                 node = roles["items"][-1]
             else:
@@ -487,10 +1243,28 @@ class _Walk:
 
             return facts.union(*found)
 
+        if not self.quiet and kind in _NAMED:
+            if node in self.visited:  # it runs in two places and may give two values
+                self.shared.add(node)
+                self.made.pop(node, None)
+
+            self.visited.add(node)
+
         fact = self.operation(node, relation, scope, store)
 
-        if tail and not self.quiet and not self.closed and self.result is not None:
-            self.judge("guarantees", self.entity, node, None, self.result, fact, self.program.types, "function")
+        if not self.quiet and fact and kind in _NAMED and self.place(node, scope) is None:
+            self.name(node, self.symbol(), fact)
+
+        if tail and not self.quiet and not self.closed and fact:
+            if self.result is not None:
+                self.judge("guarantees", self.entity, node, None, self.result, fact, self.program.types, "function",
+                           scope, store)
+
+            if self.clauses.guarantees is not None:
+                symbol, inside = self.bind(node, fact, scope, store)
+                failure = self.claim("guarantees", self.program, self.entity, node, self.clauses.guarantees,
+                                     {**self.params, RESULT: symbol}, inside, "function")
+                self.failures += () if failure is None else (failure,)
 
         return fact
 
@@ -517,7 +1291,8 @@ class _Walk:
             return self.read(scope[name], store) if isinstance(name, str) and name in scope else ()
 
         if kind == "call":
-            return self.call(node, roles["target"], each(*roles["args"]))
+            found = each(*roles["args"])
+            return self.call(node, roles["target"], found, scope, store)
 
         if kind == "closure":
             self.closure(relation)
@@ -626,7 +1401,8 @@ class _Walk:
                  for name in part if isinstance(name, str)]
         scope = {name: self.symbol() for name in names}
         self.closed += 1
-        self.value(relation.roles["body"], scope, {symbol: ANY for symbol in scope.values()})
+        self.given.update(dict.fromkeys(scope.values(), ANY))
+        self.value(relation.roles["body"], scope, {**dict.fromkeys(scope.values(), ANY), RELATIONS: ()})
         self.closed -= 1
 
     # -- conditions
@@ -652,13 +1428,13 @@ class _Walk:
         if store is None or depth > LEARNING:
             return store
 
-        known = {} if known is None else known
-        question = node, truth, id(store)
+        known = (self.asked if self.asked is not None else {}) if known is None else known
+        question = node, truth, id(scope), id(store)
 
         if question not in known:
-            known[question] = store, self.learned(node, truth, scope, store, depth, known)
+            known[question] = scope, store, self.learned(node, truth, scope, store, depth, known)
 
-        return known[question][1]
+        return known[question][2]
 
     def learned(self, node: EntityID, truth: bool, scope: Scope, store: Store, depth: int,
                 known: dict) -> Store | None:
@@ -666,18 +1442,19 @@ class _Walk:
         kind, roles = relation.kind, relation.roles
 
         if kind == "if":
+            # What ``and`` joins is all true, and what ``or`` joins is all false.
+            for role, other in (("then", "else"), ("else", "then")):
+                if self._literal(roles[other]) is (not truth) and self._literal(roles[role]) is None:
+                    way = self.learn(roles["cond"], role == "then", scope, store, depth + 1, known)
+                    return self.learn(roles[role], truth, scope, way, depth, known)
+
             ways = []
 
             for role, first in (("then", True), ("else", False)):
                 way = self.learn(roles["cond"], first, scope, store, depth + 1, known)
                 ways.append(self.learn(roles[role], truth, scope, way, depth + 1, known))
 
-            ways = [way for way in ways if way is not None]
-
-            if len(ways) < 2:
-                return ways[0] if ways else None
-
-            return {symbol: facts.union(ways[0][symbol], ways[1][symbol]) for symbol in store}
+            return self.joined(ways)
 
         if kind not in ("eq", "lt"):
             if not facts.meet(self.again(node, scope, store), facts.value(truth)):
@@ -686,8 +1463,8 @@ class _Walk:
             place = self.place(node, scope)
             store = self.teach(store, place, lambda old: facts.meet(old, facts.value(truth)))
 
-            if place is not None and not place[1] and place[0] in self.tests:
-                node, scope = self.tests[place[0]]
+            if place is not None and (test := self.tested(place)) is not None:
+                node, scope = test
                 return self.learn(node, truth, scope, store, depth + 1, known)
 
             return store
@@ -717,9 +1494,9 @@ class _Walk:
             if not lesson(side):
                 return None
 
-            store = self.teach(store, self.place(roles[role], scope), lesson)
+            store = self.integers(roles[role], scope, self.teach(store, self.place(roles[role], scope), lesson))
 
-        return store
+        return None if store is None else self.related(kind, truth, roles, scope, store)
 
 
 _CODE = {  # the operands of the operations that evaluate all of them, in order
@@ -729,6 +1506,7 @@ _CODE = {  # the operands of the operations that evaluate all of them, in order
     "apply": ("function", "args"), "applyv": ("function", "args"), "quote": ("holes",), "unquote": ("expr",),
     "activate": ("values",), "trial": ("args", "values"),
 }
+_NAMED = frozenset({"call", "read", "write", "item", "apply", "applyv"})  # nodes whose value gets a symbol
 _ENTITY = facts.of_kind("entity_id")
 _STR = facts.of_kind("str")
 _TUPLE = facts.of_kind("tuple")
@@ -741,6 +1519,33 @@ _RESULTS = {
     "record": facts.union(*map(facts.of_kind, ("cell", "constraint", "relation"))),
     "activate": facts.value(None),
 }
+
+
+def _joined(code: Code) -> Iterable[Code]:
+    """The parts that ``and`` joins, in order."""
+
+    while code.kind == "if" and code.roles["else"].kind == "lit" and code.roles["else"].payload is False:
+        yield from _joined(code.roles["cond"])
+        code = code.roles["then"]
+
+    yield code
+
+
+def _places(code: Code) -> Iterable[Code]:
+    """The names, lengths and parts that a condition speaks of."""
+
+    if code.kind == "arg" or code.kind in ("len", "item") and code.roles["tuple"].kind in ("arg", "slice", "item"):
+        yield code
+        return
+
+    for part in code.roles.get("items", ()) if code.kind == "tuple" else code.roles.values():
+        yield from _places(part)
+
+
+def _condition_text(program: Program, function: EntityID, condition: Any) -> str:
+    from .syntax.printer import condition_text  # text is only for people
+
+    return condition_text(program.state, function, condition)
 
 
 def _arithmetic(kind: str, a: Range, b: Range) -> Fact:
@@ -809,22 +1614,29 @@ def _concat(left: Fact, right: Fact) -> Fact:
 
 # Answers by the code of a function, each with what it depended on. The same function is
 # checked again for every version of a program that runs for long.
-_ANSWERS: OrderedDict[Any, list[tuple[dict, tuple[Failure, ...]]]] = OrderedDict()
+_ANSWERS: OrderedDict[Any, list["Answer"]] = OrderedDict()
 _KEPT, _KEPT_EACH = 2000, 4
+
+
+@dataclass(frozen=True)
+class Answer:
+    used: dict[tuple[str, EntityID], Any]  # what the answer depends on
+    failures: tuple[Failure, ...]
+    checks: frozenset[EntityID]  # calls that are checked when they happen
 
 
 def _check(program: Program, interface: Any, entity: EntityID) -> tuple[Failure, ...]:
     """What fails in one function of ``program``, whose calls meet ``interface``."""
 
     try:
-        return _answer(program, interface, entity)
+        return _answer(program, interface, entity).failures
     except RecursionError:
         body = _definition_of(program.state.values[entity]).body
         return (Failure("signature", entity, (entity, body), ConstraintResult.UNKNOWN, "function",
                         note="is nested too deeply to check"),)
 
 
-def _answer(program: Program, interface: Any, entity: EntityID) -> tuple[Failure, ...]:
+def _answer(program: Program, interface: Any, entity: EntityID) -> Answer:
     state = program.state
     owned = state.owned_children(entity)
     code = (state.values[entity].version_id, tuple(state.values[node].version_id for node in owned),
@@ -832,20 +1644,20 @@ def _answer(program: Program, interface: Any, entity: EntityID) -> tuple[Failure
     answers = _ANSWERS.setdefault(code, [])
     _ANSWERS.move_to_end(code)
 
-    for used, failures in answers:
+    for answer in answers:
         if all((interface.callee(target).key if kind == "callee" else interface.cell(target)[1]) == key
-               for (kind, target), key in used.items()):
-            return failures
+               for (kind, target), key in answer.used.items()):
+            return answer
 
     walk = _Walk(program, interface, entity)
-    failures = walk.run()
-    answers.append((walk.used, failures))
+    answer = Answer(walk.used, walk.run(), frozenset(walk.checks))
+    answers.append(answer)
     del answers[:-_KEPT_EACH]
 
     while len(_ANSWERS) > _KEPT:
         _ANSWERS.popitem(last=False)
 
-    return failures
+    return answer
 
 
 def check_state(state: State) -> tuple[Failure, ...]:
@@ -874,6 +1686,18 @@ def check_running(old: State, new: State, running: Iterable[EntityID]) -> tuple[
     )
 
 
+def unproven(caller: State, function: EntityID, node: EntityID, called: State, target: EntityID) -> bool:
+    """Whether a call must be checked because its function allows what is not known."""
+
+    program = program_of(called)
+
+    if target not in program.lenient:
+        return False
+
+    # Nothing is remembered about old code that calls a newer version.
+    return caller is not called or program.unproven(function, node)
+
+
 def refused_argument(
     state: State,
     entity: EntityID,
@@ -881,9 +1705,11 @@ def refused_argument(
     where: Where,
     evaluate: Callable[[Constraint, Any], ConstraintResult],
 ) -> Failure | None:
-    """The first argument of a call that is not established to have its type."""
+    """What a call does not establish: the type of an argument, or the condition on them."""
 
-    callee = program_of(state).callee(entity)
+    program = program_of(state)
+    callee = program.callee(entity)
+    args = tuple(args)
 
     if not callee.typed:
         return None
@@ -908,5 +1734,16 @@ def refused_argument(
 
         return Failure(
             "requires", entity, where, result, "caller", name, constraint, failed, (kind_of(arg),), note=note)
+
+    if callee.clauses.requires is None:
+        return None
+
+    for part in conditions.parts_of(callee.clauses.requires):
+        answer = conditions.holds(callee.params, part, args)
+
+        if answer is not True:
+            return Failure(
+                "requires", entity, where, UNKNOWN if answer is None else VIOLATED, "caller",
+                failed=part, condition=callee.clauses.requires, note=_condition_text(program, entity, part))
 
     return None

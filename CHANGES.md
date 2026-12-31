@@ -5,6 +5,7 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2026-12
 - GH-296. Test the operations on semantic values and both evaluators written in SHEAR [directly](docs/contributor_reference.md#testing), and close 93 of the 96 mutation gaps found in GH-292. The other three cannot be observed.
+- GH-304. Let a function [state conditions between its parameters and its result](docs/checked_types.md) in a `with { ... }` block. They are proven before activation with exact integer arithmetic. `on_unknown: check` checks a call that cannot be decided when it happens. Types profit too: after `a < b`, `b - a` is a positive integer.
 - GH-302. [Prove the types of parameters and results](docs/checked_types.md) before a program is loaded, activated or tried, also for old code that is still running. Calls from outside are checked when they happen. Edited program text may change types and function lines.
 - GH-300. Let program text [break lines inside parentheses](docs/syntax.md), and print lines of more than 100 characters that way. The program stays the same. Lists in parentheses may end with a comma.
 - GH-298. Write [types, fields and `match`](docs/syntax.md) in program text: records, variants and unions become constraint entities with their names stored beside them. The code in the graph stays the same, cells are held to their types, and types of parameters and results are not checked yet.

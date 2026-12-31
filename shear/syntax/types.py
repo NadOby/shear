@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
+from ..conditions import NO_CLAUSES, Clauses, read_clauses
 from ..constraints import AllOf, AnyOf, Constraint, IntRange, IsKind, Length, Named, OneOf, Part, Rest, kind_of
 from ..identity import EntityID
 from ..lang import _decode, _definition_of, function_of
@@ -76,9 +77,12 @@ class Type:
 class Signature:
     params: tuple[tuple[str, Constraint | None], ...]
     result: Constraint | None
+    clauses: Clauses = NO_CLAUSES  # of the ``with`` block
 
     def typed(self) -> bool:
-        return self.result is not None or any(one is not None for _, one in self.params)
+        return (
+            self.result is not None or self.clauses != NO_CLAUSES or any(one is not None for _, one in self.params)
+        )
 
 
 def shape_of(name: str, fields: tuple[Field, ...], form: str) -> Shape:
@@ -238,7 +242,9 @@ def type_relation(entity: EntityID, declared: Type) -> Relation:
 
 
 def signature_relation(function: EntityID, signature: Signature) -> Relation:
-    return Relation(SIGNATURE_KIND, {SIGNATURE_ROLE: function}, (signature.params, signature.result))
+    written = signature.clauses.written()
+    payload = signature.params, signature.result, *((written,) if written else ())
+    return Relation(SIGNATURE_KIND, {SIGNATURE_ROLE: function}, payload)
 
 
 def _optional(node: Any) -> Constraint | None:
@@ -382,12 +388,14 @@ def read(state: State) -> Described:
             continue
 
         try:
-            params, result = _decode(found[0].payload)
+            params, result, *stored = _decode(found[0].payload)
+            names = tuple(name for name, _ in params)
 
-            if tuple(name for name, _ in params) != _params(state.values[function]):
+            if names != _params(state.values[function]) or len(stored) > 1:
                 continue
 
-            signature = Signature(tuple((name, keep(one)) for name, one in params), keep(result))
+            clauses = read_clauses(stored[0], names) if stored else NO_CLAUSES
+            signature = Signature(tuple((name, keep(one)) for name, one in params), keep(result), clauses)
         except (TypeError, ValueError):
             continue
 

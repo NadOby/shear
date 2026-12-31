@@ -624,10 +624,12 @@ from defining the contract.
 
 ## 30. Current implementation status
 
-The Python reference model implements the first part: the types of parameters
-and results are requirements and guarantees of a function's calls. They are
-constraints in a `signature` relation, and a program is activated only if they
+The Python reference model implements the first part: requirements and
+guarantees of a function's calls. They are the types of its parameters and
+result, which are constraints, and conditions between them in a `with` block.
+Both are kept in a `signature` relation, and a program is activated only if they
 are Satisfied for every call and result ([checked_types.md](checked_types.md)).
+A function may ask for a check at run time where the result is Unknown.
 
 The following remain future work beyond that part:
 

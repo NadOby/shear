@@ -18,8 +18,9 @@ types on the function line.
 [lower_op.shear](experiments/lower_op.shear) shows a compiler function in this style.
 The owner accepted the style and keeps `e.field` in the cases of a `match`. GH-300 breaks
 long lines inside parentheses. GH-302 proves the [types on function lines](docs/checked_types.md)
-before activation. The owner approved this part. Conditions in `with { ... }` and a verbose
-mode that prints all contracts come next.
+before activation. GH-304 adds conditions between parameters and a policy for what is not
+known, in a [`with { ... }` block](docs/checked_types.md) under the function line. A verbose
+mode that prints all contracts comes next.
 
 Program text has [shorter spellings](docs/syntax.md) since GH-284 and GH-287.
 

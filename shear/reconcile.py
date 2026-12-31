@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from .cells import cell_declaration
+from .conditions import NO_CLAUSES
 from .identity import EntityID
 from .lang import (
     FUNCTION_ROLE,
@@ -30,7 +31,8 @@ from .lang import (
 )
 from .relations import Endpoint, Relation, relation_of
 from .state import State
-from .syntax import parse
+from .syntax import parse, render
+from .syntax.printer import UNSAID
 from .syntax.types import (
     SIGNATURE_KIND, SIGNATURE_ROLE, TYPE_KIND, TYPE_ROLE, constraint_entities, read,
 )
@@ -394,6 +396,11 @@ def reconcile(state: State, text: str) -> TransformResult:
         after,
         parsed_links,
     )
+
+    # The text shows such a block as a comment, so any edit would remove it unseen.
+    for name, signature in read(state).signatures.items():
+        if name in after and signature.clauses != NO_CLAUSES and UNSAID in render(state, name).split("\n"):
+            raise ReconcileError(f"{name.value} has a with block that text cannot say; edit the program with define")
 
     types = {EntityID(name) for name in constraint_entities(state.values)}
 

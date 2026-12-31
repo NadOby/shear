@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Callable
 
 from ..cells import CellDeclaration, cell_declaration
+from ..conditions import CHECK, NAMES as CLAUSE_NAMES, REFUSE, RESULT, Clauses, problem
 from ..constraints import AnyOf, Constraint, IntRange, IsKind, Named, OneOf
 from ..identity import EntityID
 from ..operations import ARITY
@@ -487,21 +489,97 @@ class _Parser:
             self.env = self.env.declare(param, types.get(param))
 
         signature = Signature(tuple((param, types.get(param)) for param in params), result)
-
-        if signature.typed():
-            self.signatures[name.value] = signature
-
         self.locals = list(params)
         self.used = {}
         self.mode = _ORDINARY
-        body = self.suite()
+        self.enter_suite()
+
+        if self.is_word("with") and self.is_op("{", 1):
+            signature = replace(signature, clauses=self.with_block(signature))
+
+        body = self.block()
 
         try:
             function = Function(tuple(params), body)
         except TypeError as exc:
             raise self.error(str(exc), name) from None
 
+        if signature.typed():
+            self.signatures[name.value] = signature
+
         return name.value, function, self.used
+
+    def with_block(self, signature: Signature) -> Clauses:
+        """``with { CLAUSE: VALUE, ... }``, the first statement of a function."""
+
+        self.next()
+        self.next()
+        found: dict[str, Any] = {}
+
+        while True:
+            token = self.next()
+
+            if token.kind != "name" or token.quoted or token.value not in CLAUSE_NAMES:
+                known = ", ".join(CLAUSE_NAMES)
+                raise self.error(f"expected a clause ({known}), found {_describe(token)}", token)
+
+            if token.value in found:
+                raise self.error(f"{token.value!r} is already written", token)
+
+            self.expect_op(":")
+            found[token.value] = self.policy() if token.value == "on_unknown" else self.contract_condition(
+                signature, token)
+
+            comma = self.accept_op(",")
+
+            if self.accept_op("}"):
+                break
+
+            if not comma:
+                raise self.error("expected ',' or '}'")
+
+        self.end_of_statement()
+
+        if self.peek().kind in ("dedent", "eof"):
+            raise self.error("a function needs a body after its with block")
+
+        return Clauses(**found)
+
+    def policy(self) -> str:
+        token = self.next()
+
+        if token.kind != "name" or token.quoted or token.value not in (REFUSE, CHECK):
+            raise self.error(f"expected {REFUSE!r} or {CHECK!r}", token)
+
+        return token.value
+
+    def contract_condition(self, signature: Signature, clause: Token) -> Any:
+        """The condition of ``requires`` or ``guarantees``, which names the parameters only."""
+
+        outer, used, start = self.env, self.used, self.peek()
+
+        if clause.value == "guarantees":
+            if RESULT in self.locals or RESULT in self.kinds:
+                raise self.error("'result' is the result in a guarantee and cannot be another name here", clause)
+
+            self.locals.append(RESULT)
+            self.env = self.env.declare(RESULT, signature.result)
+
+        self.used = {}
+
+        try:
+            node = self.expr()
+            message = problem(node, self.locals)
+        finally:
+            self.env, self.used = outer, used
+
+            if clause.value == "guarantees":
+                self.locals.pop()
+
+        if message is not None:
+            raise self.error(message, start)
+
+        return node
 
     def params(self, types: dict[str, Constraint] | None = None) -> list[str]:
         """Read parameter names up to and including the closing ``)``.
@@ -552,6 +630,10 @@ class _Parser:
     # -- blocks and statements ---------------------------------------------
 
     def suite(self) -> Any:
+        self.enter_suite()
+        return self.block()
+
+    def enter_suite(self) -> None:
         if self.peek().kind != "newline":
             raise self.error("expected the end of the line after ':'")
 
@@ -561,7 +643,6 @@ class _Parser:
             raise self.error("expected an indented block")
 
         self.next()
-        return self.block()
 
     def block(self) -> Any:
         mark, env = len(self.locals), self.env
@@ -608,6 +689,9 @@ class _Parser:
 
         if self.is_word("elif") or self.is_word("else"):
             raise self.error(f"{token.value} without if")
+
+        if self.is_word("with") and self.is_op("{", 1):
+            raise self.error("a with block must come first in a declared function")
 
         if self.is_word("match") and self.peek(1).kind == "name" and self.is_op(":", 2):
             return self.match_statement()
@@ -1444,7 +1528,7 @@ def parse(text: str, base: State | None = None) -> State:
 
     The state holds the declared types, cells and functions, a links relation
     for each function that uses global names, and the names of types and the
-    signatures of functions. With ``base`` (an input-format
+    signatures and contracts of functions. With ``base`` (an input-format
     state), it also holds every entity of ``base`` that the text does not
     declare, except the links relations of functions the text declares, and
     names resolve against ``base`` too. Raises ``SourceError``.

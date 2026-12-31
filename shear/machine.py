@@ -185,15 +185,21 @@ def _check_arguments(
     """Hold a call that nothing has proven to the types of its function."""
 
     state = activation.hold.version.state
-    failure = contracts.refused_argument(
-        state,
-        activation.entity,
-        args,
-        where,
-        lambda constraint, value: _evaluate_admission_constraint(
-            constraint, value, context, state,
-        ),
-    )
+    # The check of a condition is a function of its own, not code of the run.
+    chunks = _RESOLVER.set(None)
+
+    try:
+        failure = contracts.refused_argument(
+            state,
+            activation.entity,
+            args,
+            where,
+            lambda constraint, value: _evaluate_admission_constraint(
+                constraint, value, context, state,
+            ),
+        )
+    finally:
+        _RESOLVER.reset(chunks)
 
     if failure is not None:
         raise _attach(
@@ -701,9 +707,19 @@ def _execute(
                             call_node,
                         )
 
+                    caller = activation.hold.version.state
                     hold = runtime.enter(
                         target_entity
                     )
+
+                    if proven and contracts.unproven(
+                        caller,
+                        call_function,
+                        call_node,
+                        hold.version.state,
+                        target_entity,
+                    ):
+                        proven = False
 
                     if tail:
                         released = activation.hold

@@ -7,7 +7,7 @@ from unittest import mock
 
 from shear import ContractRejected, EntityID, Runtime, facts
 from shear.constraints import IntRange, IsKind
-from shear.contracts import (Failure, Program, _definition_of, _During, _fact_text, _type_text, _Walk, _check,
+from shear.contracts import (RELATIONS, Failure, Program, _definition_of, _During, _fact_text, _type_text, _Walk, _check,
                              check_running, check_state)
 from shear.lang import Function, define, load, run
 from shear.reconcile import reconcile
@@ -67,6 +67,7 @@ def result_of(program, interface=None):
     types = program.signatures.get(EntityID("f"), ({}, None))[0]
     scope = {name: walk.symbol() for name in definition.params}
     store = {scope[name]: program.types.fact(types.get(name)) for name in definition.params}
+    store[RELATIONS] = ()
     return walk.value(definition.body, scope, store)
 
 
