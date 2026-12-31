@@ -215,6 +215,16 @@ class CasesTests(Case):
         self.accept(self.LESS + self.NEED + call.replace("need(x, a)", "need(x, a) if d else 0").replace(
             "less(x) if d else y", "less(x)"))
 
+    def test_a_call_that_may_not_have_happened_says_nothing_about_its_argument(self):
+        some = block("some(x: none | int) -> none | int", "guarantees: x != none", body='raise("none", x) if x == none else x')
+        need = block("need(x: none | int, d: bool)", "requires: x != none if d else true", body="0")
+        main = "fn main(x: none | int, d: bool, e: bool):\n    let a = some(x) if e else 1\n    need(x, d)\n"
+        for call in ("some(x)", "some(some(x))"):
+            with self.subTest(call=call):
+                self.refuse(some + need + main.replace("some(x)", call))
+                self.accept(some + need + main.replace("some(x) if e else 1", call))
+                self.accept(some + need + main.replace("need(x, d)", "need(x, d) if e else 0").replace("some(x) if e else 1", call))
+
     def test_a_call_in_an_argument_has_happened(self):
         main = "fn main(x: none | int, y: none | int, d: bool):\n    need(x, less(less(x) if d else y))\n"
         self.refuse(self.LESS + self.NEED + main)
