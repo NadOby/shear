@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from shear import EntityID
 from tests import native_functions_harness as native
 from tests.native_functions_acceptance import compare
 from tests.test_programs import PROGRAMS, program
@@ -71,6 +72,14 @@ def refusal(translator, state, name, directory):
     return None
 
 
+def enter(image, symbol, args, size):
+    """Call one entry directly, without storage: the size of a result, or the result."""
+    cells, out = native.place(args), image.out.start
+    root = out + native.ERROR_BYTES
+    given = (root + 16, out) if size else (root, 0, root, out)
+    raise AssertionError(f"{symbol} ended with {image.call(symbol, cells[-1].start, *given)[0]}")
+
+
 def check(stem, translator, proven, rng, root):
     state = program(stem)
     same, limits, refused, unending = EXPECTED[stem]
@@ -90,10 +99,12 @@ def check(stem, translator, proven, rng, root):
         assert got is not None and reason in got, f"{name} must be refused: {reason}; got {got}"
     for name, args in unending.items():
         # It must still run when the time is up: no result, no error, no lack of stack.
-        (message,) = native.run(built, made, [
-            lambda image, a=(name, args, ("ok", ""), 0): image.check(*a)], seconds=2)
+        entries = *built.symbols[EntityID(name)], built.limited[EntityID(name)]
+        messages = native.run(built, made, [
+            lambda image, symbol=symbol, at=at: enter(image, symbol, args, at == 0)
+            for at, symbol in enumerate(entries)], seconds=2)
         wanted = f"crash: child ended with -{int(signal.SIGALRM)}"
-        assert message == wanted, f"{name} must not end: {message}"
+        assert messages == [wanted] * 3, f"{name} must not end: {messages}"
         assert refusal(proven, state, name, root / f"{stem}-{name}"), (
             f"{name}: {PROVEN} must refuse a loop that it cannot prove to end")
 
