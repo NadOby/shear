@@ -8,7 +8,7 @@ from typing import Any, Callable, Mapping
 from . import bytecode, contracts, machine_semantics
 from .canonical import CanonicalNode, canonical_serialize, canonicalize
 from .closures import Closure
-from .constraints import _HOST_FAILURES, _is_host_failure, kind_of
+from .constraints import _HOST_FAILURES, EvaluationContext, _is_host_failure, kind_of
 from .identity import EntityID
 from .lang import (
     CallDepthExceeded, LanguageError, _decode, _definition_of, _fill,
@@ -197,6 +197,8 @@ def _check_arguments(
             lambda constraint, value: _evaluate_admission_constraint(
                 constraint, value, context, state,
             ),
+            # Evaluators of the host may change their minds, and a budget may run out.
+            type(context) is EvaluationContext and not context.externals and context.budget is None,
         )
     finally:
         _RESOLVER.reset(chunks)

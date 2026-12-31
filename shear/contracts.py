@@ -18,15 +18,17 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
+from hashlib import sha256
 from itertools import count
+from threading import Lock
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping
 
 from . import conditions, facts, linear
-from .canonical import canonicalize, canonical_serialize
+from .canonical import CanonicalNode, canonicalize, canonical_serialize
 from .cells import cell_declaration
 from .conditions import CHECK, NO_CLAUSES, RESULT, Clauses, Code, code_of
-from .constraints import Constraint, ConstraintResult, IntRange, Named, kind_of
+from .constraints import Constraint, ConstraintResult, IntRange, IsKind, Named, kind_of
 from .facts import ANY, BOOL, INT, SATISFIED, UNKNOWN, VIOLATED, Exact, Fact, Kind, Range, Types
 from .identity import EntityID
 from .linear import Form
@@ -184,6 +186,7 @@ class Program:
         self._callees: dict[EntityID, Callee] = {}
         self.newest = self  # the version that new calls enter
         self._unproven: dict[EntityID, frozenset[EntityID] | None] = {}
+        self._fitting: dict[tuple, None] = {}  # arguments that fit, the oldest first
 
         for entity, value in state.values.items():
             relation = relation_of(value)
@@ -262,6 +265,34 @@ class Program:
         checks = self._unproven[function]
         return checks is None or node in checks
 
+    def fitting(self, entity: EntityID, name: str, arg: CanonicalNode,
+                check: Callable[[], ConstraintResult]) -> ConstraintResult:
+        """The result of a check, which is done once for the same content.
+
+        The names in a type have one meaning in a state, so nothing gets out of date.
+        """
+
+        content = _digest(arg)
+
+        if content is None:
+            return check()
+
+        key = entity, name, content
+
+        if key in self._fitting:
+            return SATISFIED
+
+        result = check()
+
+        if result is SATISFIED:
+            with _REMEMBERING:
+                if len(self._fitting) >= REMEMBERED:
+                    del self._fitting[next(iter(self._fitting))]
+
+                self._fitting[key] = None
+
+        return result
+
     def cell(self, entity: EntityID) -> tuple[Fact, Any]:
         """What reading a cell gives, and its key."""
 
@@ -311,6 +342,43 @@ class _During:
         return old if old[1] == new[1] else (facts.union(old[0], new[0]), (old[1], new[1]))
 
 
+def _digest(content: CanonicalNode) -> bytes | None:
+    """A short name for canonical content, or None if it has none.
+
+    Different contents never get the same text. A part that is shared is written once, because
+    closures that hold the same closures twice would otherwise take exponential time.
+    """
+
+    text: list[str] = []
+    seen: dict[int, int] = {}
+
+    def write(value: Any) -> None:
+        kind = type(value)
+
+        if kind is not tuple and kind is not CanonicalNode:
+            if kind not in PLAIN:  # one made by the host may print as something else
+                raise TypeError
+
+            text.append(repr(value))
+        elif id(value) in seen:
+            text.append(f"#{seen[id(value)]}")
+        else:
+            seen[id(value)] = len(seen)
+            text.append("(" if kind is tuple else "<")
+
+            for part in value:
+                write(part)
+
+            text.append(")")
+
+    try:
+        write(content)
+    except (TypeError, ValueError, RecursionError):  # Python does not print very large integers
+        return None
+
+    return sha256(" ".join(text).encode()).digest()
+
+
 def program_of(state: State) -> Program:
     """Built once for each state, like the decoded records of its values."""
 
@@ -329,6 +397,9 @@ def program_of(state: State) -> Program:
 Place = tuple[int, tuple]
 Scope = Mapping[str, int]
 Store = Mapping[int, Any]
+PLAIN = {type(None), bool, int, str}
+_REMEMBERING = Lock()
+REMEMBERED = 1024  # arguments that are known to fit, for one program
 LEARNING = 12  # nested conditions that are looked into
 RELATIONS = -1  # the key in a store for what is known between integers
 RELATED = 64  # relations kept in one store
@@ -1744,8 +1815,12 @@ def refused_argument(
     args: Iterable[Any],
     where: Where,
     evaluate: Callable[[Constraint, Any], ConstraintResult],
+    lasting: bool,
 ) -> Failure | None:
-    """What a call does not establish: the type of an argument, or the condition on them."""
+    """What a call does not establish: the type of an argument, or the condition on them.
+
+    ``lasting`` says that ``evaluate`` always gives the same answer about the same content.
+    """
 
     program = program_of(state)
     callee = program.callee(entity)
@@ -1762,7 +1837,11 @@ def refused_argument(
 
         try:
             arg = canonicalize(arg)
-            result = evaluate(constraint, arg)
+
+            if lasting and isinstance(arg, CanonicalNode) and not isinstance(constraint, IsKind):
+                result = program.fitting(entity, name, arg, lambda: evaluate(constraint, arg))
+            else:
+                result = evaluate(constraint, arg)
 
             if result is SATISFIED:
                 continue

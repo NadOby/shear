@@ -1,4 +1,4 @@
-source_blob = "694b3d2882635033aac12663cdc48f6fb78ba376"
+source_blob = "19603908402aa47bbafac735ce53981eeb601afb"
 
 [[survivor]]
 kind = "constant"
@@ -265,4 +265,23 @@ classification = "equivalent"
 reason = """
 A name that is not in scope has no value. The code after it is not followed, so nobody
 asks for its place.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "REMEMBERED = 1024  # arguments that are known to fit, for one program"
+occurrence = 0
+classification = "unspecified"
+reason = """
+The exact limit is not specified. That there is one, and that the oldest argument is
+forgotten, is specified.
+"""
+
+[[survivor]]
+kind = "compare"
+source = "text.append(\"(\" if kind is tuple else \"<\")"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The two signs only have to differ. The text is hashed and not shown or stored.
 """

@@ -2,12 +2,17 @@
 (docs/experimental/GH-302-plan.md)."""
 
 import random
+import sys
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
 
 from shear import ActivationRejected, ContractRejected, EntityID, Runtime
-from shear import facts
-from shear.constraints import AllOf, IntRange, IsKind, Length, Named, Rest
+from shear import contracts, facts, machine
+from shear.canonical import CanonicalNode
+from shear.constraints import (
+    AllOf, ConstraintResult, EvaluationContext, Evaluator, External, IntRange, IsKind, Length, Named, Rest)
 from shear.contracts import check_state
 from shear.lang import Function, LanguageError, define, links, load, run
 from shear.reconcile import ReconcileError, reconcile
@@ -202,6 +207,165 @@ class OutsideTests(Case):
         runtime = self.accept(NEED + "fn main(x):\n    trial(need(x), need = fn(n): n + 1)\n")
         self.assertEqual(run(runtime, E("main"), 1, may_activate=True), 2)
         self.assertFails(runtime, "main", "a")
+
+
+class RememberedTests(Case):
+    """GH-313: an argument that fits is checked once."""
+
+    TEXT = "record Row(parts: int...)\nfn f(t: Row, u):\n    len(t)\nfn g(t: Row):\n    0\n"
+
+    def checks(self, runtime, *calls):
+        """How many times a type is evaluated, and what the calls give."""
+        evaluated, original = [], machine._evaluate_admission_constraint
+
+        def evaluate(constraint, value, *more):
+            evaluated.append(value)
+            return original(constraint, value, *more)
+
+        outcomes = []
+        with mock.patch.object(machine, "_evaluate_admission_constraint", evaluate):
+            for name, *args in calls:
+                try:
+                    outcomes.append(run(runtime, E(name), *args))
+                except LanguageError as error:
+                    outcomes.append(str(error))
+        return len(evaluated), outcomes
+
+    def test_the_same_content_is_checked_once(self):
+        runtime = Runtime(program(self.TEXT))
+        self.assertEqual(self.checks(runtime, ("f", (1, 2), 0), ("f", (1, 2), 9), ("f", tuple([1, 2]), 0)), (1, [2, 2, 2]))
+        self.assertEqual(self.checks(runtime, ("f", (1, 3), 0), ("g", (1, 2)), ("g", (1, 2)))[0], 2)
+
+    def test_equal_for_python_is_not_the_same_content(self):
+        runtime = Runtime(program(self.TEXT))
+        for wrong in ((True, 2), ("1", 2), [1, 2], ((1, 2),)):
+            with self.subTest(wrong=wrong):
+                _, (fits, first, again) = self.checks(runtime, ("f", (1, 2), 0), ("f", wrong, 0), ("f", wrong, 0))
+                self.assertEqual((fits, first), (2, again))
+                self.assertIn("t of f needs", first)
+
+    def test_each_parameter_has_its_own_type(self):
+        runtime = Runtime(program("record A(parts: int...)\nrecord B(parts: str...)\nfn f(a: A, b: B):\n    0\n"))
+        _, (first, second) = self.checks(runtime, ("f", (1,), ("x",)), ("f", (1,), (1,)))
+        self.assertEqual(first, 0)
+        self.assertIn("b of f needs", second)
+
+    def test_a_type_with_another_meaning(self):
+        runtime = Runtime(program(self.TEXT))
+        self.assertEqual(self.checks(runtime, ("f", (1, 2), 0))[1], [2])
+        runtime.activate(reconcile(runtime.active.state, self.TEXT.replace("int...", "str...")))
+        self.assertIn("t of f needs", self.checks(runtime, ("f", (1, 2), 0))[1][0])
+
+    def test_what_the_host_decides_is_asked_each_time(self):
+        state = changed(program(self.TEXT), {E("Row"): External("now")})
+        answers = [ConstraintResult.SATISFIED, ConstraintResult.VIOLATED, ConstraintResult.SATISFIED]
+        context = EvaluationContext({"now": Evaluator(lambda subject: answers.pop(0))})
+        _, (first, second, third) = self.checks(Runtime(state, context), *[("f", (1, 2), 0)] * 3)
+        self.assertEqual((first, third), (2, 2))
+        self.assertIn("t of f needs", second)
+        limited = Runtime(program(self.TEXT), EvaluationContext(budget=50))
+        self.assertEqual(self.checks(limited, *[("f", (1, 2), 0)] * 2), (2, [2, 2]))
+
+    def test_what_is_not_known_is_not_remembered(self):
+        runtime = Runtime(changed(program(self.TEXT), {E("Row"): External("nobody")}))
+        count, (first, second) = self.checks(runtime, *[("f", (1, 2), 0)] * 2)
+        self.assertEqual((count, first), (2, second))
+        self.assertIn("t of f needs", first)
+
+    def test_a_context_with_its_own_rules_is_asked_each_time(self):
+        answers = [ConstraintResult.SATISFIED, ConstraintResult.VIOLATED]
+
+        class Own(EvaluationContext):
+            def evaluate_constraint(self, constraint, subject):
+                return answers.pop(0)
+
+        _, (first, second) = self.checks(Runtime(program(self.TEXT), Own()), *[("f", (1, 2), 0)] * 2)
+        self.assertEqual(first, 2)
+        self.assertIn("t of f needs", second)
+
+    def test_values_that_only_look_alike(self):
+        class Masked(str):
+            __repr__ = lambda self: "'a'"
+
+        class Hidden(int):
+            __repr__ = lambda self: "1"
+
+        def node(kind, *parts):
+            return CanonicalNode(("__type__", kind, parts))
+
+        text = 'record T(k: "a"...)\nrecord N(k: int in 0..5 ...)\nrecord L(k: tuple...)\n'
+        runtime = Runtime(program(text.replace(" ...)", "...)") + "".join(
+            f"fn {name}(x: {kind}):\n    0\n" for name, kind in (("t", "T"), ("n", "N"), ("l", "L")))))
+        for name, right, wrong in (("t", (Masked("a"),), (Masked("evil"),)), ("t", ("a",), (Masked("evil"),)),
+                                   ("n", (Hidden(1),), (Hidden(99),)), ("n", (1,), (Hidden(99),)),
+                                   ("l", node("tuple", ("__type__", "list", ())), ([],))):
+            with self.subTest(name=name, wrong=wrong):
+                _, (first, second) = self.checks(runtime, (name, right), (name, wrong))
+                self.assertEqual(first, 0)
+                self.assertIn(f"x of {name} needs", second)
+
+    def test_the_form_of_the_content_counts(self):
+        runtime = Runtime(program("""\
+record L(k: tuple...)
+record O(a: int in 0..5, b?: int)
+record A(v: 1)
+record B(v: 2)
+record P(a: A, b: B, c: A)
+fn l(x: L):
+    0
+fn o(x: O):
+    0
+fn p(x: P):
+    0
+"""))
+        a, b = (CanonicalNode(("__type__", "tuple", (one,))) for one in (1, 2))
+        for name, right, wrong in (("l", ((1, 2),), ((1,), 2)), ("o", (1, 2), (12,)),
+                                   ("p", CanonicalNode(("__type__", "tuple", (a, b, a))),
+                                    CanonicalNode(("__type__", "tuple", (a, b, b))))):
+            with self.subTest(wrong=wrong):
+                _, (first, second) = self.checks(runtime, (name, right), (name, wrong))
+                self.assertEqual(first, 0)
+                self.assertIn(f"x of {name} needs", second)
+
+    def test_shared_parts_are_read_once(self):
+        runtime = Runtime(program("""\
+record Any(parts...)
+fn eat(f: Any):
+    0
+fn grow(f, n):
+    let g = f[0]
+    let h = f[0]
+    if n > 0:
+        grow((closure() captures(g, h): (g, h),), n - 1)
+    else:
+        f
+fn main(n):
+    apply(ref(eat), [grow((closure() captures(): 1,), n)])
+"""))
+        self.assertEqual([run(runtime, E("main"), 60) for _ in range(2)], [0, 0])
+        self.assertEqual(len(contracts.program_of(runtime.active.state)._fitting), 1)
+
+    def test_several_threads(self):
+        runtime = Runtime(program(self.TEXT))
+        before = sys.getswitchinterval()
+        self.addCleanup(sys.setswitchinterval, before)
+        sys.setswitchinterval(1e-6)
+        with mock.patch.object(contracts, "REMEMBERED", 2), ThreadPoolExecutor(4) as pool:
+            results = [pool.submit(lambda one=one: [run(runtime, E("f"), (one, at), 0) for at in range(300)]) for one in range(4)]
+            self.assertTrue(all(one.result() == [2] * 300 for one in results))
+        self.assertEqual(len(contracts.program_of(runtime.active.state)._fitting), 2)
+
+    def test_the_oldest_is_forgotten(self):
+        runtime = Runtime(program(self.TEXT))
+        with mock.patch.object(contracts, "REMEMBERED", 2):
+            self.assertEqual(self.checks(runtime, *[("f", (one,), 0) for one in (1, 2, 1, 3, 2, 3, 1)])[0], 4)
+        self.assertEqual(len(contracts.program_of(runtime.active.state)._fitting), 2)
+
+    def test_content_that_python_does_not_print(self):
+        runtime = Runtime(program(self.TEXT))
+        self.assertEqual(self.checks(runtime, *[("f", (10 ** 5000,), 0)] * 2), (2, [1, 1]))
+        texts = Runtime(program(self.TEXT.replace("int...", "str...")))
+        self.assertEqual(self.checks(texts, *[("f", ("\ud800",), 0)] * 2)[1][0], self.checks(texts, ("f", ("\ud800",), 0))[1][0])
 
 
 class UpdateTests(Case):

@@ -107,6 +107,11 @@ constraint evaluator that also checks cells.
 - calls inside a closure, because nobody declares what a closure receives. A call there
   that can only fail refuses the program.
 
+An argument that fits its type is remembered, so the same content is normally held to the type
+only once for each parameter and version. Conditions are checked at each call. Nothing is
+remembered if the host gives evaluators, a budget or a context of its own, because their answers
+may change. The number of remembered arguments is limited.
+
 A failure has the kind `contract_rejected` and `catch` can handle it. So a program asks
 for a check of one call at run time with
 
