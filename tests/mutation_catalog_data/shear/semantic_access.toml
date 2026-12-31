@@ -1,0 +1,21 @@
+source_blob = "9b011e55ad842ce5432a6ac767ae391136ce72da"
+
+[[survivor]]
+kind = "boolean"
+source = "if kind not in _RECORD_KINDS or not isinstance(value, CanonicalNode):"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The only caller has already seen that the value is a record, and every record is in
+canonical form at this point.
+"""
+
+[[survivor]]
+kind = "boolean"
+source = "if kind in _RECORD_KINDS or kind == \"map\":"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The content of a record and of a map is a tuple already, so its slice is the same
+tuple without the conversion.
+"""
