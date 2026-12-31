@@ -72,12 +72,19 @@ sum too. A claim about integers holds if its opposite contradicts the relations,
 and the promises of the calls that are involved. So after `a < b`, the value `b - a` is an
 `int in 1..`.
 
+Tests with `==` and `!=` are remembered for values of any type. After `if a == b:`, a function
+that requires `a == b` can be called. Two values are also equal if they are made in the same
+way, such as two times `(x, 1)`. Of two different tuples one is not empty.
+
 The arithmetic is exact for integers that are only added, except that it may give up. It
-keeps up to 64 relations, and a proof that needs too many steps is Unknown. A product of two
+keeps up to 64 relations and 64 equations, and a proof that needs too many steps is Unknown. A product of two
 unknown numbers is one unknown number.
 
 A type that contains itself is compared with another by assuming the claim for the parts of
 a value while proving it for the whole. Values are finite, so this is sound.
+
+Tests that are joined with `and` and `or` may be long. Conditions inside each other, such as an
+inline `if` in the test of another, teach something down to 12 levels.
 
 Large facts are simplified, and a judgement that takes too many steps is Unknown. A fact
 holds up to 512 shapes. A shape with an optional field counts twice. Beyond that only the

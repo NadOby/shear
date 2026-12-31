@@ -6,11 +6,12 @@ import unittest
 from itertools import product
 
 from shear import ContractRejected, EntityID, Runtime, bytecode, linear, machine
-from shear.conditions import NO_CLAUSES, code_of, holds, parts_of, problem, read_clauses
+from shear.conditions import NO_CLAUSES, Clauses, code_of, holds, parts_of, problem, read_clauses
 from shear.lang import Function, LanguageError, _decode, define, load, run
-from shear.reconcile import reconcile
+from shear.reconcile import ReconcileError, reconcile
 from shear.relations import Relation, relation_of
 from shear.syntax import SourceError, parse, render, render_program
+from shear.syntax.types import Signature, signature_relation
 from shear.transforms import transform_with_mapping
 
 PICK = """\
@@ -577,6 +578,15 @@ fn f(result: Edge):
         state = program(block("f(a)", "requires: a == 1", "guarantees: result == 1"))
         state = define(state, {E("result"): Function((), ("lit", 1))}).destination
         self.assertIn("fn f(a):\n    # with: not expressible in the syntax\n    1\n", render_program(state))
+        state = program(block("f(a)", "requires: a == 1"))
+        clauses = Clauses(requires=("eq", ("arg", "a"), ("lit", b"x")))
+        relation = signature_relation(E("f"), Signature((("a", None),), None, clauses))
+        state = transform_with_mapping(state, {E("f.signature"): relation}, {one: one for one in state.values}).destination
+        text = render_program(state)
+        self.assertIn("    # with: not expressible in the syntax\n", text)
+        with self.assertRaisesRegex(ReconcileError, "f has a with block that text cannot say"):
+            reconcile(state, text.replace("    1\n", "    2\n"))
+        self.assertNotIn(E("f"), reconcile(state, "fn g():\n    1\n").destination.values)
 
 
 class StoredTests(Case):

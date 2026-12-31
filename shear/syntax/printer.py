@@ -1015,6 +1015,9 @@ def _render(
     return "\n".join(lines) + "\n"
 
 
+UNSAID = "    # with: not expressible in the syntax"
+
+
 def _with_block(renderer: _Renderer, signature: Signature, params: tuple[str, ...]) -> list[str]:
     """The ``with`` block of a function, or a comment if the syntax cannot write it."""
 
@@ -1026,7 +1029,7 @@ def _with_block(renderer: _Renderer, signature: Signature, params: tuple[str, ..
             for name, held in written
         ]
     except _NoSyntax:
-        return ["    # with: not expressible in the syntax"]
+        return [UNSAID]
 
     return ["    with {", *clauses, "    }"] if written else []
 

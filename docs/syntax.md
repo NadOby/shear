@@ -94,8 +94,10 @@ Each clause appears at most once, and an unknown one is an error. A condition is
 expression that uses only names, literals, comparisons, `and`, `or`, `not`, an inline `if`,
 arithmetic, `len`, parts, fields, slices, `++` and `inspect`. The clauses are stored in the
 `signature` relation after the types, conditions as code in the input format. `with` is an
-ordinary name wherever no `{` follows it. A block that text cannot say, because `result` is
-also the name of a function or cell, prints as a comment.
+ordinary name wherever no `{` follows it. A block that text cannot say prints as a
+comment. That happens if `result` is also the name of a function or cell, or if a stored
+condition holds a value that text cannot write, such as bytes. An edit of
+such a text with `reconcile` is refused, because it would remove the block unseen.
 
 Indentation is by spaces, consistent within a block; tabs are rejected.
 `#` starts a comment to the end of the line.
