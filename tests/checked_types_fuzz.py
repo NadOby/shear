@@ -175,6 +175,20 @@ class Enough(Exception):
     """A run that would not end by itself."""
 
 
+def large(value, most=20_000):
+    """Whether a value is too large to be copied or checked. A program that puts a value
+    twice into a tuple at every call, or squares a number, would never end."""
+    todo = [value]
+    while todo and most:
+        most -= 1
+        one = todo.pop()
+        if isinstance(one, tuple):
+            todo += one
+        elif isinstance(one, int) and one.bit_length() > most:
+            return True
+    return bool(todo)
+
+
 class Fuzz:
     def __init__(self):
         self.accepted = self.refused = self.calls = self.updates = self.blocked = self.results = 0
@@ -232,6 +246,8 @@ class Fuzz:
         at, seen, original = rng.randrange(1, 5), [0], machine._open
 
         def opened(activation, values, *more, **others):
+            if large(tuple(values)):
+                raise Enough
             result = original(activation, values, *more, **others)
             version, entity = activation.hold.version, activation.entity
             for (parameter, constraint), value in zip(signature(version.state, entity)[0].items(), values):
@@ -257,6 +273,8 @@ class Fuzz:
             except (LanguageError, ValueError) as error:
                 assert hasattr(error, "error"), (text, name, args, error)
                 return
+        if large(answer):
+            return
         self.results += 1
         assert fits(signature(state, EntityID(name))[1], answer, state), (f"{name} returned {answer!r}", args, text)
 
