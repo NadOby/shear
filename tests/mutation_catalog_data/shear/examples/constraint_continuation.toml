@@ -1,0 +1,10 @@
+source_blob = "e39adbbc2a8ab53d4c79110377737d21ea297335"
+
+[[survivor]]
+kind = "constant"
+source = "_lit(\"fold\"), _item(frames, 1), parts,"
+occurrence = 0
+classification = "equivalent"
+reason = """
+A frame is only asked whether it is "not" or "rest". Any other word means a fold.
+"""

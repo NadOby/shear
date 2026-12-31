@@ -43,6 +43,7 @@ LANES: dict[str, tuple[str, ...]] = {
         "test_ownership_lifetime_regressions",
         "test_references",
         "test_relations",
+        "test_semantic_access",
         "test_state",
         "test_state_identity_cost",
     ),
@@ -111,6 +112,7 @@ LANES: dict[str, tuple[str, ...]] = {
     "cross-boundary": (
         "test_bootstrap_boundary",
         "test_constraint_evaluator",
+        "test_constraint_evaluators_agree",
         "test_constraint_functions_complete",
         "test_constraint_functions_preparation_cache",
         "test_constraint_functions_projection_closure",
