@@ -200,7 +200,7 @@ graph-form operation kind that failed (`add`, `item`, `if`, `apply`,
 | `relation_rejected` | runtime | `constraint`, `operation`, `relation` | a write leaves a constraint relation violated or unknown |
 | `activation_rejected` | runtime | `reason`, and `cell`, `constraint`, `relation` when the runtime names them | the runtime rejects an activation or a trial candidate |
 | `activation_conflict` | runtime | `reason` | an activation conflicts with one made since its source state |
-| `contract_rejected` | runtime | `clause`, `contract`, `failures`, `must_fix`, `result`, and `constraint`, `failed`, `got`, `parameter`, `running` where they apply ([checked_types.md](checked_types.md) section 5) | types on function lines are not established for an activation, a trial candidate or a call from outside |
+| `contract_rejected` | runtime | `clause`, `contract`, `failures`, `must_fix`, `result`, and `condition`, `constraint`, `failed`, `got`, `parameter`, `running` where they apply ([checked_types.md](checked_types.md) section 5) | the contract of a function is not established for an activation, a trial candidate or a call from outside |
 | `no_capability` | runtime | `operation` | `activate` or `trial` runs without the activation capability, including in code under trial |
 | `depth_limit` | limit | `limit` | a call would exceed the run’s configured depth limit (bytecode.md §4) |
 

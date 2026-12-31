@@ -1,0 +1,10 @@
+source_blob = "3b3742155355bf669cab2b385b34949faba046a7"
+
+[[survivor]]
+kind = "constant"
+source = "_KEPT = 256"
+occurrence = 0
+classification = "unspecified"
+reason = """
+How many checks are kept only affects time.
+"""

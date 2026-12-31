@@ -1,11 +1,14 @@
-# Checked Types
+# Checked Types and Conditions
 
-**Status: implemented** (GH-302). The [plan](experimental/GH-302-plan.md) and the
-[acceptance](../tests/test_checked_types.py) state the scope.
+**Status: implemented** (types GH-302, conditions GH-304). The
+[plan](experimental/GH-302-plan.md) and the acceptance of the
+[types](../tests/test_checked_types.py) and of the [conditions](../tests/test_with_block.py)
+state the scope.
 
 The types on a function line are the first contract that SHEAR checks. They are proven
 before a program runs. This is the *requires* and *guarantees* part of the
-[contract model](contract_model.md) for calls. Every other clause keeps its default.
+[contract model](contract_model.md) for calls. Section 7 adds conditions between
+parameters. Every other clause keeps its default.
 
     fn take(items: tuple, count: int in 0..) -> tuple:
         slice(items, 0, count)
@@ -60,11 +63,28 @@ The same holds after `let op = e[0]`, `let kind = inspect(x)[0]` and
 `let ok = inspect(x)[0] == "int"`. A value that was read
 from a cell twice may have changed, so testing a cell teaches nothing. Bind it with `let`.
 
-A call of a function without a result type can return anything. Relations between two
-names, such as `i < len(t)`, are not kept.
+A call of a function without a result type can return anything.
+
+Comparisons of integers also leave a *relation* between sums, such as
+`i - len(t) + 1 <= 0`. The sums are made of names, lengths, parts, results of calls and
+products of two unknown numbers. The length of a tuple that is built, joined or sliced is a
+sum too. A claim about integers holds if its opposite contradicts the relations, the ranges
+and the promises of the calls that are involved. So after `a < b`, the value `b - a` is an
+`int in 1..`.
+
+Tests with `==` and `!=` are remembered for values of any type. After `if a == b:`, a function
+that requires `a == b` can be called. Two values are also equal if they are made in the same
+way, such as two times `(x, 1)`. Of two different tuples one is not empty.
+
+The arithmetic is exact for integers that are only added, except that it may give up. It
+keeps up to 64 relations and 64 equations, and a proof that needs too many steps is Unknown. A product of two
+unknown numbers is one unknown number.
 
 A type that contains itself is compared with another by assuming the claim for the parts of
 a value while proving it for the whole. Values are finite, so this is sound.
+
+Tests that are joined with `and` and `or` may be long. Conditions inside each other, such as an
+inline `if` in the test of another, teach something down to 12 levels.
 
 Large facts are simplified, and a judgement that takes too many steps is Unknown. A fact
 holds up to 512 shapes. A shape with an optional field counts twice. Beyond that only the
@@ -83,11 +103,12 @@ constraint evaluator that also checks cells.
   that can only fail refuses the program.
 
 A failure has the kind `contract_rejected` and `catch` can handle it. So a program asks
-for a check at run time with
+for a check of one call at run time with
 
     apply(ref(f), (x,))
 
-Writing to a cell with a type is the other way.
+A function asks for it for all its calls with `on_unknown: check` (section 7).
+Writing to a cell with a type is another way.
 
 A value nested too deeply for the evaluator is Unknown and refused. For a list built from
 pairs that is about a hundred levels. Cells have the same limit (#295).
@@ -124,7 +145,8 @@ program that was refused.
 | `clause` | which claim, as above |
 | `contract` | the function whose types make it |
 | `parameter`, `constraint` | the parameter and its type, or the result type |
-| `failed` | the smallest part of the type that is not established |
+| `condition` | the condition of the `with` block, as code, instead of the two above |
+| `failed` | the smallest part of the type or condition that is not established |
 | `got` | the kinds that can arrive |
 | `result` | `violated` or `unknown` |
 | `must_fix` | `caller` or `function` |
@@ -134,6 +156,7 @@ program that was refused.
 A fact that does not apply is left out. The text of the exception says the same for people:
 
     count of take needs int in 0.. and gets int in -1.. (at main/0.4)
+    pick needs i < len(items), but i is 5; len(items) is 2 (at main/0.0)
 
 ## 6. Limits
 
@@ -143,6 +166,53 @@ A fact that does not apply is left out. The text of the exception says the same 
   The VM and the compiler written in SHEAR do not know types on function lines.
 - The checker is Python, like the rest of the reference model.
 
-`shear/facts.py` holds what is known about values and `shear/contracts.py` follows the
-code. `python3 -m tests.checked_types_fuzz [SEED] [PROGRAMS]` writes random typed programs,
-updates them while they run and observes every call.
+`shear/facts.py` holds what is known about values, `shear/linear.py` decides about sums and
+`shear/contracts.py` follows the code. `python3 -m tests.checked_types_fuzz [SEED]
+[PROGRAMS]` writes random typed programs, updates them while they run and observes every
+call. `tests.conditions_fuzz` does the same with conditions.
+
+## 7. Conditions and policies
+
+    fn copy(e: tuple, i: int in 0.., acc: tuple) -> tuple:
+        with {
+            requires: i <= len(e),
+            guarantees: len(result) == len(acc) + len(e) - i,
+        }
+        if i < len(e):
+            copy(e, i + 1, acc ++ (e[i],))
+        else:
+            acc
+
+**Decided:**
+
+- `requires` is about the arguments of a call and adds to the types of the parameters. The
+  body may rely on it.
+- `guarantees` is about the result and adds to the result type. The body must establish it
+  at every place where the function returns. Callers may rely on it.
+- `on_unknown` says what happens to a call whose requirements are Unknown. The default is
+  `refuse`. With `check` the program is accepted, and the arguments are checked when the
+  call happens, as in section 3. A call that is certainly wrong is refused in both cases.
+- A clause that is left out has its default. An unknown clause is an error.
+
+A condition holds if it is true. If it cannot be evaluated, as `a[0] == 1` for an empty
+`a`, it does not hold. A condition is a pure expression: it calls no function and reads no
+cell. [syntax.md](syntax.md) lists what it may contain.
+
+`on_unknown: check` does not cover guarantees. They must always be proven.
+
+**Provisional:**
+
+- The check at run time is an ordinary SHEAR function whose body is the condition. It is
+  made when it is needed first and runs on its own. The types of the arguments are checked
+  before it by the constraint evaluator. A proven call runs no check.
+- An old running function that calls a newer version of a function with `on_unknown: check`
+  is always checked. What was proven about it belongs to the old version.
+- A condition is stored in the `signature` relation as code in the input format. It is not
+  made of graph nodes, so an edit of a condition replaces all of it.
+- The checker does not claim that the operations in a body succeed. `requires: i < len(e)`
+  makes `e[i]` safe, but nothing refuses an `e[i]` that is not.
+
+**Open:**
+
+Which form the policies for a violation and for an update that breaks running code get. They have their defaults: a structured error, and the update is refused and can be
+tried again.
