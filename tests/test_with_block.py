@@ -3,9 +3,10 @@
 import random
 import time
 import unittest
+from dataclasses import FrozenInstanceError
 from itertools import product
 
-from shear import ContractRejected, EntityID, Runtime, bytecode, linear, machine
+from shear import ContractRejected, EntityID, Runtime, bytecode, contracts, linear, machine
 from shear.conditions import NO_CLAUSES, Clauses, code_of, holds, parts_of, problem, read_clauses
 from shear.lang import Function, LanguageError, _decode, define, load, run
 from shear.reconcile import ReconcileError, reconcile
@@ -285,6 +286,13 @@ class KnowledgeTests(Case):
             ("inspect(x)[2] == inspect(x)[2]", "a", "true", "violated"),
             ("len(inspect(x)) == 2", "a", "true", "satisfied"),
             ('len(x ++ (1, 2)) == len(x) + 2 and len("ab") == 2', "t", "true", "satisfied"),
+            ("len(x ++ ()) == len(x)", "t", "true", "satisfied"),
+            ("len(inspect(x) ++ y) == len(y) + 2", "a; t", "true", "satisfied"),
+            ("len((x, x[y])) == 2", "(a, b); c", "c < 2", "unknown"),
+            ("len(x[y:z]) == len(x[y:z])", "t; a; b", "0 <= a and a <= len(t) and 0 <= b and b <= len(t)", "unknown"),
+            ("(x < y and x < z) or x == 9", "a; b; c", "a < b and a < c", "satisfied"),
+            ("x < y if y < x else false", "a; b", "true", "violated"),
+            ("false if y < x + 1 else y < x", "a; b", "true", "violated"),
             # Ranges of products.
             ("0 < x", "a * b", "0 < a and 0 < b", "satisfied"),
             ("0 < x", "a * a", "0 < a", "satisfied"),
@@ -298,6 +306,17 @@ class KnowledgeTests(Case):
             with self.subTest(condition=condition, args=args, test=test):
                 self.assertEqual(self.verdict(condition, args, when.format(test)), expected)
 
+        for test, args, types, expected in (
+            ("len((x + y, 1)) == 2", "a; b", "a, b: int", "unknown"),
+            ("len((x ++ y, 1)) == 2", "a; b", "a, b: tuple", "unknown"),
+            ("len((x[0], 1)) == 2", "a", "a", "unknown"),
+            ("x <= y", "c; c + a", "a: int in 0.., c: int", "satisfied"),
+            ("x <= y", "c; c + a", "a: int in 0 - 1.., c: int".replace("0 - 1", "-1"), "unknown"),
+            ("x < y", "c; c + a * b", "a: int in 1.., b: int in 1.., c: int", "satisfied"),
+            ("x < y", "c; c + a * b", "a: int in 1.., b: int in 0.., c: int", "unknown"),
+        ):
+            with self.subTest(test=test, args=args, types=types):
+                self.assertEqual(self.verdict(test, args, types=types), expected)
         types = "a: int in 1..8, b: int in -8..-1"
         for test, expected in (("x < 0", "satisfied"), ("0 < x + 65", "satisfied"), ("0 < x + 64", "unknown"), ("x < 0 - 1", "unknown")):
             self.assertEqual(self.verdict(test, "a * b", types=types), expected, test)
@@ -331,7 +350,24 @@ class KnowledgeTests(Case):
             self.accept(text + body.format(1))
             self.refuse(text + body.format(2))
 
+    def test_relations_can_show_that_nothing_arrives(self):
+        text = block("above(n: int, m: int) -> int", "guarantees: n > m", body='if n > m:\n        n\n    else:\n        raise("bad", n)')
+        text += block("bad(x)", "requires: x[0] == 1") + "fn typed(n: int in 5..):\n    n\n"
+        for call in ("bad(n)", "bad(3)", "typed(n)"):
+            body = "fn f(n: int, m: int):\n    if n < m + {}:\n        above(n, m)\n        " + call + "\n    else:\n        0\n"
+            self.accept(text + body.format(1))
+            self.refuse(text + body.format(2))
+
+    def test_lengths_that_are_not_known(self):
+        for sign in ("==", "!="):
+            self.accept(f"fn f(t: tuple, u: tuple, v, w):\n    if t[v:w] {sign} u:\n        1\n    else:\n        2\n")
+        self.refuse("record Nil()\n" + block("bad(x)", "requires: false")
+                    + "fn f(a: tuple | int, b: tuple | int, z: Nil | int in 5..5):\n    if a == b:\n        if a == z and b == z:\n"
+                    "            bad(a)\n        else:\n            0\n    else:\n        0\n")
+
     def test_types_profit_from_relations(self):
+        self.accept("type Few = int in 1..9\ntype Same = Few\nfn need(n: Same):\n    n\n"
+                    "fn main(a: int, b: int):\n    if a < b and b < a + 10:\n        need(b - a)\n    else:\n        0\n")
         need = "fn need(n: int in 1..9):\n    n\n"
         self.accept(need + "fn main(a: int, b: int):\n    if a < b and b < a + 10:\n        need(b - a)\n    else:\n        0\n")
         self.refuse(need + "fn main(a: int, b: int):\n    if a < b and b < a + 11:\n        need(b - a)\n    else:\n        0\n")
@@ -433,6 +469,10 @@ class ReviewTests(Case):
             "f(x, y: tuple, p: A | int, q: B | int)",
             'requires: (inspect(x)[0] == "tuple" and len(x) == len(y)) or (x == q and len(y) == 2)',
             body="if x == p:\n        g(y)\n    else:\n        0"), result="unknown")
+        self.refuse("record A(p: int)\nrecord B(p: int, q: int)\n" + block("g(y: tuple)", "requires: len(y) == 1") + block(
+            "f(x: tuple, y: tuple, p: A | int, q: B | int)",
+            'requires: len(x) == 1 and ((inspect(x[0])[0] == "tuple" and len(x[0]) == len(y)) or (x[0] == q and len(y) == 2))',
+            body="if x[0] == p:\n        g(y)\n    else:\n        0"), result="unknown")
         # Both ways know that x is a number and that it is less than n.
         self.accept(block("g(x: int, n: int)", "requires: x < n") + "fn f(x: int, n: int):\n    if x < n - 1 or (x == 2 and n == 5):\n"
                     "        g(x, n)\n    else:\n        0\n")
@@ -669,10 +709,12 @@ fn f(result: Edge):
         state = program(block("f(a)", "requires: a == 1", "guarantees: result == 1"))
         state = define(state, {E("result"): Function((), ("lit", 1))}).destination
         self.assertIn("fn f(a):\n    # with: not expressible in the syntax\n    1\n", render_program(state))
-        state = program(block("f(a)", "requires: a == 1"))
+        state = program(block("f(a)", "requires: a == 1") + "fn main():\n    f(2)\n")
         clauses = Clauses(requires=("eq", ("arg", "a"), ("lit", b"x")))
         relation = signature_relation(E("f"), Signature((("a", None),), None, clauses))
         state = transform_with_mapping(state, {E("f.signature"): relation}, {one: one for one in state.values}).destination
+        with self.assertRaisesRegex(ContractRejected, r"f needs \('eq', .*'bytes'"):
+            Runtime(state)
         text = render_program(state)
         self.assertIn("    # with: not expressible in the syntax\n", text)
         with self.assertRaisesRegex(ReconcileError, "f has a with block that text cannot say"):
@@ -725,6 +767,11 @@ class StoredTests(Case):
         self.assertEqual(list(parts_of(both)), [a, b, c])
         self.assertEqual(list(parts_of(("if", a, b, ("lit", 0)))), [("if", a, b, ("lit", 0))])
         self.assertEqual(code_of(both).roles["then"].source, c)
+
+    def test_answers_and_conditions_do_not_change(self):
+        for one, name in ((code_of(("lit", 1)), "kind"), (contracts.Answer({}, (), frozenset()), "checks")):
+            with self.assertRaises(FrozenInstanceError):
+                setattr(one, name, None)
 
     def test_a_parameter_cannot_be_the_result(self):
         self.assertEqual(read_clauses((("requires", ("arg", "result")),), ("result",)).requires, ("arg", "result"))

@@ -753,7 +753,7 @@ class _Walk:
             return self.sums[place]
 
         symbol, path = place
-        whole = path[-1:] == ("len",) or facts.kinds(facts.follow(self.read(symbol, store), path)) == ("int",)
+        whole = facts.kinds(facts.follow(self.read(symbol, store), path)) == ("int",)
         return linear.atom(place) if whole else None
 
     def sum(self, node: Any, scope: Scope, store: Store) -> Form | None:
@@ -792,10 +792,6 @@ class _Walk:
 
         relation = self.node(node)
         kind, roles = relation.kind, relation.roles
-
-        if kind == "lit":
-            held = _decode(relation.payload)
-            return linear.number(len(held)) if isinstance(held, (tuple, str)) else None
 
         if kind == "tuple":
             return linear.number(len(roles["items"]))
@@ -946,10 +942,10 @@ class _Walk:
             if not relation[1].terms:
                 if linear.contradictory((relation,)):
                     return None
-            elif relation not in kept and len(kept) < RELATED:
-                kept = (*kept, relation)
+            else:
+                kept = dict.fromkeys((*kept, relation))
 
-        store = store if kept is store[RELATIONS] else {**store, RELATIONS: kept}
+        store = {**store, RELATIONS: tuple(kept)[:RELATED]} if relations else store
 
         if kind == "eq" and (pair := self.pair(roles, scope, store)) is not None and not all(
                 isinstance(term, Form) for term in pair):
@@ -1091,12 +1087,6 @@ class _Walk:
             yes, no = (self.learn(roles["cond"], truth, scope, store) for truth in (True, False))
             then, other = (self._literal(roles[role]) for role in ("then", "else"))
 
-            if other is False:  # and
-                return self.true(roles["cond"], scope, store) and self.true(roles["then"], scope, yes)
-
-            if then is True:  # or
-                return self.true(roles["cond"], scope, store) or self.true(roles["else"], scope, no)
-
             if then is False and other is True:  # not
                 return self.fails(roles["cond"], scope, store)
 
@@ -1150,15 +1140,7 @@ class _Walk:
 
         opposite = self.compared(kind, not truth, roles, scope, store)
 
-        if not opposite:
-            return False
-
-        if opposite[0][0] == "ne":  # both are smaller cases of it
-            form = opposite[0][1]
-            return all(self.refuted(store, linear.less(a, b)) for a, b in (
-                (form, linear.NOTHING), (linear.NOTHING, form)))
-
-        return self.refuted(store, opposite)
+        return bool(opposite) and self.refuted(store, opposite)
 
     def defined(self, node: Any, scope: Scope, store: Store | None) -> bool:
         """Whether an expression of a condition certainly has a value of the right kind."""
