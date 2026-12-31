@@ -304,6 +304,29 @@ class RememberedTests(Case):
                 self.assertEqual(first, 0)
                 self.assertIn(f"x of {name} needs", second)
 
+    def test_the_form_of_the_content_counts(self):
+        runtime = Runtime(program("""\
+record L(k: tuple...)
+record O(a: int in 0..5, b?: int)
+record A(v: 1)
+record B(v: 2)
+record P(a: A, b: B, c: A)
+fn l(x: L):
+    0
+fn o(x: O):
+    0
+fn p(x: P):
+    0
+"""))
+        a, b = (CanonicalNode(("__type__", "tuple", (one,))) for one in (1, 2))
+        for name, right, wrong in (("l", ((1, 2),), ((1,), 2)), ("o", (1, 2), (12,)),
+                                   ("p", CanonicalNode(("__type__", "tuple", (a, b, a))),
+                                    CanonicalNode(("__type__", "tuple", (a, b, b))))):
+            with self.subTest(wrong=wrong):
+                _, (first, second) = self.checks(runtime, (name, right), (name, wrong))
+                self.assertEqual(first, 0)
+                self.assertIn(f"x of {name} needs", second)
+
     def test_shared_parts_are_read_once(self):
         runtime = Runtime(program("""\
 record Any(parts...)
