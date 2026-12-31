@@ -471,8 +471,8 @@ def check(rng, count, context, counts):
         oracle = Oracle()
         scope = {name: oracle.binding(kind if kind in SHAPES else None) for name, kind in signature}
         oracle.block(body, scope, {})
-        # A dot before a small word, outside strings, is a field.
-        shown = Counter(re.findall(r'\.([a-z]+\d?)(?![\w"])', re.sub(r'"[^"]*"', '""', own)))
+        # One dot before a small word, outside strings, is a field. Three dots spread a list.
+        shown = Counter(re.findall(r'(?<!\.)\.([a-z]+\d?)(?![\w"])', re.sub(r'"[^"]*"', '""', own)))
         extra, missing = shown - oracle.expected, oracle.expected - shown
         # ``raw(...)`` prints code without names, so only there may a name be missing.
         if extra or missing and "raw(" not in own:
