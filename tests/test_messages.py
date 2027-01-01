@@ -167,6 +167,9 @@ class Hints(unittest.TestCase):
                         "Add a to its captures")
         self.assertSays("fn f(a):\n    closure(x) captures(): closure(y) captures(): a\n", 2, 51, "unknown name 'a'",
                         "Add a to its captures")
+        # A name that is gone when the closure ends was never one to capture.
+        self.assertEqual([(7, 5, "unknown name 'd'", None)], refused(
+            "fn f(a):\n    if a:\n        let d = 1\n        closure(x) captures(): x\n    else:\n        0\n    d\n"))
         self.assertSays("fn f(a):\n    let g = closure(x) captures(): x\n    c\n", 3, 5, "unknown name 'c'", "")
         self.assertSays("fn f(a):\n    closure(x): x + a\n", 2, 15, "expected 'captures' after closure parameters",
                         "captures(a)")
@@ -359,6 +362,11 @@ class Check(unittest.TestCase):
         self.assertEqual(1, status)
         self.assertTrue(err.startswith("b.sr: line 2, column 7: n of f needs int and gets anything\n    hint: nothing says"), err)
 
+    def test_a_refusal_before_a_run_is_in_the_order_of_the_text(self):
+        text = "fn z(n: int) -> str:\n    n\n\nfn a(n: int) -> str:\n    n\n"
+        self.assertEqual((1, "", "a.sr: line 2, column 5: z promises str and returns int\n"
+                          "a.sr: line 5, column 5: a promises str and returns int\n"), self.run_("a", "1", a=text))
+
     def test_what_is_wrong_and_what_is_not_proven(self):
         unsure = self.run_("--check", a="fn f(n: int in 0..) -> int:\n    n\n\nfn g(a: int) -> int:\n    f(a)\n")[2]
         self.assertIn("    hint: this is not proven, but it may still be true.", unsure)
@@ -385,6 +393,13 @@ class Check(unittest.TestCase):
             ('[["a", a]]', 'item [0] needs Run and gets ("a", ...); item [1] needs int in 1.. and gets int'),
         ):
             self.assertSays(head + body + "\n", place + says)
+        self.assertSays("record Numbers(items: int...)\n\nfn f(a: Numbers) -> Numbers:\n    [...a, \"x\"]\n",
+                        'a.sr: line 4, column 5: f promises Numbers and returns tuple; an item needs int and gets "x" | int')
+        two = "record Words(words: str...)\n" + head.partition("fn f")[0] + "fn g(r: Runs) -> int:\n    1\n\n"
+        for other in ("int | Runs", "Runs | int"):  # the checker cannot say which of them it is
+            _, _, err = self.run_("--check", a=two + f"fn f(a: {other}) -> int:\n    g(a)\n")
+            self.assertIn("r of g needs Runs and gets", err)
+            self.assertNotIn("item [", err)
         # The entrance knows the value, so it says the same.
         status, _, err = self.run_("g", '[["a", 1], ["b", 0]]', a=head.replace("f(a: int) -> Runs", "g(a: Runs)") + "a\n")
         self.assertEqual(3, status)

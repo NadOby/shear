@@ -619,10 +619,11 @@ is no problem. What is not known is `null`.
 
 **Decided:**
 
-- All errors in the text come first. One is shown for each declaration, because what follows it in the same
-  declaration is often only its consequence. Errors in characters and in `type` and `record` lines stop the
-  reading, so there is only one of them: what the other declarations mean depends on them.
-  A wrong result type is said with the others, but can cause an error where the result is used. Contracts are proven once the text has no error.
+- All errors in the text come first. One is shown for each declaration, because what follows it in the
+  same declaration is often only its consequence. Errors in characters and in `type` and `record` lines
+  stop the reading, so there is only one of them: what the other declarations mean depends on them. A
+  wrong result type is said with the others, but can cause an error where the result is used. Contracts
+  are proven once the text has no error.
 - A wrong number of arguments and a `let` with a name that is taken are problems even if no function has a
   type. Every command says them, but only `--check` has a status for them. The program is not refused,
   because such a place may never be reached, and a program can change before it gets there.
