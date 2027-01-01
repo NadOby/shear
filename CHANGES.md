@@ -5,6 +5,7 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
 - GH-275. Write the [second realistic program](docs/experimental/GH-275.md#connected-components): connected components by union-find. The sizes of its tables are proven, and the whole program runs natively. For that, native code can now take a part of a list, as in `t[a:b]`.
+- GH-337. Record the agreed [order of work](docs/roadmap_active.md#order-of-work), up to a compiler that does not need Python.
 - GH-334. Give 22 of the older [example programs](docs/corpus.md#5-programs-on-disk) types and contracts, all proven before they load. For example, a sum is `n * (n + 1) / 2` and the result of a sort is as long as its input. The compiled code stays the same. Arguments outside the types are now refused, such as a negative `n` or a string for a list; all others give the same results.
 - GH-331. [Explain a program](docs/checked_types.md#8-explaining-a-program): `python3 -m shear.explain FILE.sr` prints every contract with its defaults, and for each claim what arrives and whether it is proven, checked later or refused.
 - GH-329. Let native code [take its room from a proven contract](docs/experimental/GH-329.md). A loop can now read the list that it is building if its contract limits the length. The graph search runs natively, and arguments from outside get the hosted error.

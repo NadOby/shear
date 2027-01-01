@@ -8,6 +8,52 @@ Use [language principles](language_principles.md) for owner decisions,
 and bootstrap boundaries. GitHub issues define individual tasks. This
 map records dependencies and intended outcomes, not approval of mechanisms.
 
+## Order of work
+
+**Decided:**
+
+Ordinary programs that run natively come first. Independence from Python comes later.
+The Python compiler and the SHEAR compiler on the Python machine stay as references.
+In the end native code should be able to do all that these two can. The machine written in
+SHEAR may stay behind, as in [D3](roadmap.md#decision-d3-hosted-execution-route).
+
+Each step makes the next one possible or cheaper.
+
+| Step | Work | Why here |
+|---|---|---|
+| 1 | List which instruction runs on which route, with a test ([#213](https://github.com/NadOby/shear/issues/213)) | The list shows the gaps between the routes |
+| 2 | Revise the whole documentation ([#339](https://github.com/NadOby/shear/issues/339)) | Some decisions and additions are hardly documented, and some old text misleads. Every later step starts from it |
+| 3 | Share functions and types between files. The loader joins the files, without new syntax | Every new program now copies its types from the last one |
+| 4 | Recursion with a limited depth and nested data in native code, designed together. The Python machine gets rid of its own limit for deep data ([#295](https://github.com/NadOby/shear/issues/295)) | The safe depth usually comes from the depth of the data. All later steps walk trees |
+| 5 | First usability trial: an agent gets only the command, its help and its errors, and writes a program | It finds unclear errors while they are cheap to change. It does not need a native compiler |
+| 6 | Proof checker in SHEAR. The Python search writes down its steps, the checker confirms them | It is small, and a mistake in the search can no longer make a false claim pass |
+| 7 | The source of the SHEAR compiler in `.sr` files, with the same graph. [#251](https://github.com/NadOby/shear/issues/251) asks for readable views of it, which is a smaller step | It needs step 3. Later steps add more compiler parts beside it |
+| 8 | Collect the claims of a program in SHEAR | With step 6, all that must be trusted about contracts is in SHEAR |
+| 9 | Build and cut strings in native code | It can already hold and compare them. The translator writes text, and the parser reads it |
+| 10 | Translator to native code in SHEAR | Needs steps 3, 4 and 9. Python stays to compare with |
+| 11 | Parser in SHEAR | Needs steps 4 and 9 |
+| 12 | Proof search in SHEAR, then programs that start by themselves | New programs need new proofs, so a compiler without Python needs the search |
+
+Write two or three small programs for each new native feature.
+
+There is no C program in between that starts native code. Programs that start by themselves
+wait until SHEAR makes them without Python. Until then the tests load the native code.
+
+Step 7 replaces a pinned source, and steps 8, 10, 11 and 12 replace parts of the compiler. Each
+needs a plan that the owner accepts first.
+
+**Open:**
+
+- Changing a table in place. Native code now copies the whole table for each update. Measure it
+  with step 4 and again before step 10, and do it only if a real program needs it.
+- Cells, functions as values and functions that replace themselves in native code. The compiler
+  may not need them, but programs that change while they run are a goal of SHEAR. Decide after
+  step 6 whether they come before step 10.
+- Which compiler machinery a native program carries so that it can change itself, and whether the
+  machine written in SHEAR is part of it. The compiler alone may be enough. An interpreter could
+  also help an editor or incremental compilation. Investigate it after step 6, before the point
+  above is decided ([#341](https://github.com/NadOby/shear/issues/341)). Until then that machine gets no new work.
+
 ## Native execution
 
 - The [hosted bootstrap](hosted_bootstrap.md) rebuilds the SHEAR compiler
@@ -116,6 +162,8 @@ in the [publication workflow](roadmap.md#workflow).
 
 ## Selecting work
 
+- The [order of work](#order-of-work) comes first. The priorities below apply to
+  the remaining tickets.
 - P0 combines native self-hosting with prerequisite design. Alongside
   #209, use #210 to separate type contracts, inference and evidence,
   and #211 with #57 to distinguish failure defaults, effects and cleanup.

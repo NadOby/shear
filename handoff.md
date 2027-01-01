@@ -34,8 +34,7 @@ it with the help of its [proven contract](docs/experimental/GH-329.md). GH-331
 [explains a program](docs/checked_types.md#8-explaining-a-program): all contracts and how each claim is
 established. The second realistic program finds
 [connected components](docs/experimental/GH-275.md#connected-components) and runs natively; its page lists
-the gaps that it found. Next come recursion with a limited depth in native code and sharing between
-files. The
+the gaps that it found. What comes next is in the [order of work](docs/roadmap_active.md#order-of-work). The
 design of [comments in the graph](https://github.com/NadOby/shear/issues/307) is approved
 with low priority. The graph is the baseline: each text form has one meaning in it.
 
