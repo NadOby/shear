@@ -176,3 +176,14 @@ semantic content. The reflected-dispatch behaviour produced by returning
 NotImplemented for an unrelated Python object is host-language interoperability
 and is not part of the constraint semantic contract.
 """
+
+[[survivor]]
+kind = "constant"
+source = "return kind_of(content), len(content[2]) if nested else 0"
+occurrence = 0
+classification = "equivalent"
+reason = """
+Private _outline results are only compared with each other, and contents of one
+kind are either all counted or all not. So any constant stands for "not counted"
+equally well.
+"""

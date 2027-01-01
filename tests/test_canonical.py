@@ -293,6 +293,11 @@ class CanonicalIdempotenceTests(unittest.TestCase):
                 self.assertEqual({b"U": "tuple", b"L": "list"}[mark], kind)
             self.assertEqual(7, content)
 
+    def test_an_unsupported_value_is_named(self) -> None:
+        for function in (canonicalize, canonical_serialize):
+            with self.assertRaisesRegex(TypeError, "unsupported value .*: float"):
+                function((1, [1.5]))
+
     def test_a_value_that_contains_itself(self) -> None:
         one: list[object] = [1]
         one.append((2, one))
