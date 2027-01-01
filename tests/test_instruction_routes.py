@@ -1,9 +1,9 @@
 """The table in docs/bytecode.md section 9: which machine runs which instruction.
 
 Each column is compared with the code that decides it, so the table changes
-with the code. The native column asks the translator's parser. That needs no
-LLVM: a parsed instruction is one that the translator then writes code for,
-which ``tests/native_checks.py`` runs.
+with the code. The native column asks the translator, which needs no LLVM to
+write its code: it refuses each instruction that is not listed, and it translates
+``EVERYTHING``, which uses all that are. ``tests/native_checks.py`` runs such code.
 """
 
 from __future__ import annotations
@@ -12,14 +12,28 @@ import re
 import unittest
 from pathlib import Path
 
-from experiments import native_functions
-from shear import EntityID, machine
+from experiments import native_functions, native_programs
+from shear import EntityID, bytecode, machine
 from shear.examples import vm
 from shear.instructions import COUNT, INSTRUCTIONS, LENGTH
+from shear.lang import NODE_KINDS, _definition_of, load
+from shear.relations import relation_of
+from shear.syntax import parse
 from tests.test_operations import dispatched
 
 DOC = Path(__file__).resolve().parents[1] / "docs" / "bytecode.md"
 HEADING = "## 9. Where each instruction runs"
+COLUMNS = ("Python machine", "Machine in SHEAR", "Native code")
+EVERYTHING = """
+fn double(n: int) -> int:
+    n + n
+fn everything(a: tuple, n: int) -> tuple:
+    let part = (a[0:1] if 0 < n else a)
+    if a == [n]:
+        [n - 1, n * 2, len(a)]
+    else:
+        [a[0], ...part, double(n)]
+"""
 NODE, CHILD = EntityID("node"), EntityID("child")
 
 
@@ -28,6 +42,8 @@ def documented() -> dict[str, tuple[str, ...]]:
 
     section = DOC.read_text(encoding="utf-8").split(HEADING, 1)[1].split("\n## ", 1)[0]
     found: dict[str, tuple[str, ...]] = {}
+    header = next(line for line in section.splitlines() if line.startswith("|"))
+    assert tuple(cell.strip() for cell in header.split("|")[2:5]) == COLUMNS, header
 
     for line in section.splitlines():
         cells = [cell.strip() for cell in line.strip("|").split("|")]
@@ -106,6 +122,30 @@ class InstructionRoutes(unittest.TestCase):
 
     def test_native_code(self):
         self.assertEqual(self.column(2), {op for op in INSTRUCTIONS if translated(op)})
+
+    def test_native_code_is_written_for_every_listed_instruction(self):
+        state = load(parse(EVERYTHING))
+        functions = {}
+
+        for name in (EntityID("double"), EntityID("everything")):
+            definition = _definition_of(state.values[name])
+            functions[name] = tuple(definition.params), definition.body, {
+                node: bytecode.lower(relation_of(state.values[node]))
+                for node in state.owned_subtree(name) - {name}
+                if relation_of(state.values[node]).kind in NODE_KINDS
+            }
+
+        # Ordinary code has GOTO only after POP, which is refused. So it is added by hand.
+        params, body, chunks = functions[EntityID("everything")]
+        chunks[NODE] = (("GOTO", body), ("END",))
+        functions[EntityID("everything")] = params, NODE, chunks
+
+        used = {
+            step[0] for _, _, chunks in functions.values()
+            for chunk in chunks.values() for step in chunk
+        }
+        self.assertEqual(used, self.column(2))
+        native_programs.translate(functions)  # or Refused
 
 
 if __name__ == "__main__":

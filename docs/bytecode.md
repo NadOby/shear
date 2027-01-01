@@ -429,7 +429,7 @@ node. What differs is the machine that runs them.
 | `INT` `TUPLE` `ADD` `SUB` `MUL` `LT` `EQ` | yes | yes | yes | numbers and comparison |
 | `LEN` `ITEM` `SLICE` `CONCAT` `MKTUPLE` | yes | yes | yes | lists |
 | `CALL` | yes | yes | yes | calls of a known function |
-| `POP` | yes | yes | no | a value that is not used |
+| `POP` | yes | yes | no | a value that is not used, as in `seq`. `GOTO` comes after it, so native code rarely meets either |
 | `INSPECT` `RECORD` | yes | yes | no | looking into values and building them |
 | `REF` `REFCHECK` `CLOSURE` `APPLY` `APPLYV` | yes | yes | no | functions as values |
 | `READ` `WRITE` | yes | no | no | cells |
@@ -441,13 +441,13 @@ node. What differs is the machine that runs them.
 translator.
 
 A yes for native code has limits. What does not fit is refused, when it is translated or when it
-is called:
+is called. For example:
 
 - Integers have 64 bits.
-- A string can be held and compared. Its length, parts and sums need more.
-- A call that is not the last step must not lead back to its own function, except in the forms
-  that the translator turns into loops.
-- The size of a result must be known before the call.
+- Strings can be held and compared. Their length, items and parts are refused.
+- A function may call itself only in the forms that the translator turns into loops. Functions
+  must not call each other in a circle.
+- The size of a result must be known before the call, or a proven contract must limit it.
 
 The pages of [GH-274](experimental/GH-274.md), [GH-316](experimental/GH-316.md) and
 [GH-329](experimental/GH-329.md) give the details. The
