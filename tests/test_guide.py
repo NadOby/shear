@@ -26,7 +26,7 @@ def blocks(text):
 def fences(text):
     """The lines that Markdown may read as the start or the end of a block, however they are written."""
 
-    return [line for line in text.splitlines() if re.match(r"\s*(```|~~~)", line)]
+    return [line for line in text.splitlines() if re.match(r"[\s>]*(```|~~~)", line)]
 
 
 def commands(body):

@@ -237,9 +237,9 @@ area failed: s of area needs Shape and gets tuple (at area/0.0)
 ```
 
 A field with `...` after its type stands for any number of items. So this is a list that holds only
-numbers, in `numbers.sr`:
+numbers, in `typed_items.sr`:
 
-```shear numbers.sr
+```shear typed_items.sr
 record Numbers(items: int...)
 
 fn sum_from(items: Numbers, i: int in 0.., total: int) -> int:
@@ -253,9 +253,9 @@ fn sum(items: Numbers) -> int:
 ```
 
 ```console
-$ python3 -m shear numbers.sr sum '[4, 5, 6]'
+$ python3 -m shear typed_items.sr sum '[4, 5, 6]'
 15
-$ python3 -m shear numbers.sr sum '["a"]'
+$ python3 -m shear typed_items.sr sum '["a"]'
 sum failed: items of sum needs Numbers and gets tuple (at sum/0.0)
 ```
 
