@@ -91,7 +91,7 @@ requested model and reported model. Keep unknown evidence visible.
 
 Interactive use needs no adapter. For headless operation the host supplies
 a trusted executable that runs one role and waits for it to finish.
-Choose the lowest-cost adequate local model for routine implementation,
+Choose a lower-cost local model for routine implementation only if it costs neither quality nor speed,
 a coding model for complex changes and selection, and a stronger
 independent model for design and review. Use scripts for waiting and
 checks. If no independent reviewer is available, leave review pending.

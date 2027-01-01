@@ -50,6 +50,18 @@ specifications hold design, `CHANGES.md` the log and `handoff.md`
 the checkpoint between chats. Commits and PRs name their issue as
 AGENTS.md describes.
 
+**Decided.** A ticket updates every document about what it changes, in the same
+pull request. Search the documents for the names and the old behaviour, also in
+pages of other tickets that say "not yet" or "refused". The PR lists the pages.
+Review checks them and searches again, and text that is now false is a finding
+like a defect in code. In a record of an earlier ticket, keep the results and
+correct only what the page says about the present. The documents are working material, so a separate search for outdated
+text should rarely be needed.
+
+**Decided.** Every part of the design and of this process needs a written answer to
+"why?". [Questions to ask](questions.md) lists more, also for corner cases. Ask them
+in each plan, and with a scan after each step of the order of work.
+
 **Decided.** A Plan that already contains the full proposed deliverable
 may go directly to independent Review, then Publish. State briefly why
 no Execute work remains and name the reviewed commit. This shortcut is
