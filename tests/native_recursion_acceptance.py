@@ -706,7 +706,7 @@ def depths(directory):
 
 
 LAYERS = 24
-CIRCLE = 20
+CIRCLE = 40
 MISSING = """
 fn g(n: int) -> int:
     n

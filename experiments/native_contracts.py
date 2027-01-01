@@ -693,8 +693,11 @@ class Translation:
         return proven is not None and (proven.atom or proven.result != ())
 
     def routines(self, module, unit, error):
-        """The size and the run routine of a function that was refused with ``error``."""
+        """The size and the run routine of a function that was refused with ``error``, or of a second
+        version of one that was not refused."""
         if not self.usable(unit.name):
+            if error is None:
+                raise Refused(unit.name, unit.tree.at, "no contract limits the result")
             raise Refused(error.function, error.node, f"{error}, and no contract limits the result")
         if unit.prefix:
             raise Refused(unit.name, unit.tree.at, "recursion that is not a tail call")
