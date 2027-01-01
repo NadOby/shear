@@ -65,6 +65,23 @@ fn sum_list(t: Ints) -> int:
     else:
         t[0] + sum_list(t[1:])
 
+fn inner_sum(t: Ints) -> int:
+    if len(t) < 2:
+        len(t)
+    else:
+        t[0] + inner_sum(t[1:len(t) - 1])
+
+# Tail calls between waiting calls use the room of their level again.
+fn stairs(n: int in 0.., k: int in 0.., a: int) -> int:
+    if n == 0:
+        a
+    elif 0 < k:
+        let pair = [a, k]
+        let most = (pair if a < k else [k, a])
+        stairs(n, k - 1, most[0] + len(most))
+    else:
+        1 + stairs(n - 1, 5, a)
+
 # The condition waits, and both branches go on with the rest.
 fn parity(n: int in 0..) -> bool:
     if n == 0:
@@ -115,6 +132,8 @@ ROOM = {
     "nested": lambda n, a: n * frame(1),
     "zigzag": lambda n, turn, a: n * frame(1),
     "sum_list": lambda t: len(t) * (frame(1) + area(len(t) - 1)) + area(len(t) - 1),
+    "inner_sum": lambda t: len(t) * frame(1) + (len(t) + 1) * area(max(0, len(t) - 2)),
+    "stairs": lambda n, _k, _a: n * (frame(0) + 2 * area(2)) + 2 * area(2),
     "parity": lambda n: n * frame(0),
     "chooses": lambda n, a: n * frame(2),
     "fails": lambda n, t: n * frame(2),
@@ -135,6 +154,8 @@ DRAWS = {
     "nested": lambda rng: (few(rng, 8), rng.randint(-2, 9)),
     "zigzag": lambda rng: (few(rng, 30), rng.random() < .5, rng.randint(-3, 3)),
     "sum_list": lambda rng: (numbers(rng, 20),),
+    "inner_sum": lambda rng: (numbers(rng, 20),),
+    "stairs": lambda rng: (few(rng, 9), few(rng, 30), rng.randint(-3, 3)),
     "parity": lambda rng: (few(rng, 50),),
     "chooses": lambda rng: (few(rng, 8), rng.randint(0, 4)),
     "fails": lambda rng: (few(rng, 7), numbers(rng, 9)),
@@ -153,7 +174,7 @@ def compare(rng, count, directory):
     for name, draw in DRAWS.items():
         tally = contracts.compare(made, image, [(name, draw(rng)) for _ in range(count)], ROOM)
         print(f"{name}: {tally}", flush=True)
-    numbered = [name for name in DRAWS if name != "sum_list"]
+    numbered = [name for name in DRAWS if name not in ("sum_list", "inner_sum")]
     cases = [(name, (-rng.randint(1, 5), *DRAWS[name](rng)[1:])) for name in numbered for _ in range(4)]
     for name, args in cases:
         refusal = native_recursion.refused(state, EntityID(name), args)
@@ -162,6 +183,7 @@ def compare(rng, count, directory):
 
 
 RECORDS = "record Ints(items: int...)\n"
+RECURSION = "fn f(n: int in 0..) -> int:\n    if n == 0:\n        0\n    else:\n{}\n"
 # (why, text, part of the reason). The function is f.
 REFUSED = [
     ("the same number again", "fn f(n: int in 0..) -> int:\n    if n == 0:\n        0\n    else:\n        1 + f(n)\n",
@@ -216,6 +238,25 @@ fn f(n: int in 0..) -> int:
     else:
         1 + f(n - 1) + g(f(n - 1) * f(n - 1))
 """, None),
+    ("a recursion far below it", """
+fn g(n: int in 0..) -> int:
+    if n == 0:
+        0
+    else:
+        1 + g(n - 1)
+fn h(n: int in 0..) -> int:
+    g(n) + 1
+fn k(n: int in 0..) -> int:
+    h(n) + 1
+fn f(n: int in 0..) -> int:
+    if n == 0:
+        0
+    else:
+        k(n) + f(n - 1)
+""", "the depth below this call is not known"),
+    ("too many places", RECURSION.format("".join(f"        let x{i} = f(n - 1)\n" for i in range(210)) + "        n"),
+     "too many places"),
+    ("a long expression", RECURSION.format("        [f(n - 1)" + ", n" * 900 + "][0]"), "too much is left to do"),
     ("two functions that call each other", """
 fn g(n: int in 0..) -> int:
     if n == 0:
@@ -238,7 +279,7 @@ def refusals(directory):
             continue
         state = load(parse(text))
         assert not check_state(state), (why, check_state(state)[0])
-        names = ["f"] + ["g"] * ("fn g(" in text)
+        names = [line[3:].partition("(")[0] for line in text.splitlines() if line.startswith("fn ")]
         try:
             built(state, names, directory, native_recursion)
         except native.Refused as error:
@@ -260,20 +301,56 @@ fn twice(n: int in 0..) -> int:
         0
     else:
         1 + down(n) + twice(n - 1)
+
+fn above(n: int in 0..) -> int:
+    down(n) + 1
 """
 
 
 def depths(directory):
     """The hosted limit of 100,000 waiting calls: below it results agree, and above it native
     code does not start."""
-    made, image = built(load(parse(DEEP)), ["down", "twice"], directory, native_recursion)
+    made, image = built(load(parse(DEEP)), ["down", "twice", "above"], directory, native_recursion)
     most = native_recursion.DEEPEST
-    contracts.compare(made, image, [("down", (most,)), ("down", (5000,)), ("twice", (60,))], {
+    contracts.compare(made, image, [("down", (most,)), ("down", (5000,)), ("twice", (60,)), ("above", (most - 1,))], {
+        "above": lambda n: n * frame(0),
         "down": lambda n: n * frame(0), "twice": lambda n: n * frame(1) + n * frame(0)})
-    for name, n in (("down", most + 1), ("down", 2**62), ("down", 2**63 - 1), ("twice", most // 2 + 1)):
+    for name, n in (("down", most + 1), ("down", 2**62), ("down", 2**63 - 1), ("twice", most // 2 + 1),
+                    ("above", 2**62)):
         status = native.run(image, made, [lambda at, a=(name, (n,)): unsupported(at, *a)])
         assert not status[0], f"{name}({n}): {status[0]}"
     print("depths passed")
+
+
+LAYERS = 24
+MISSING = """
+fn g(n: int) -> int:
+    n
+
+fn lengths(n: int in 0.., t: Ints) -> int:
+    if n == 0:
+        len([...t, ...t])
+    elif n == 7:
+        len([...t, n, ...t])
+    else:
+        let rest = t[1:]
+        rest[0] + g(n) + lengths(n - 1, t)
+"""
+
+
+def unusual(directory):
+    """Programs that once were too slow to translate or gave code that LLVM refused."""
+    text = "fn g0(a: int) -> int:\n    a + 1\n" + "".join(
+        f"fn g{i}(a: int) -> int:\n    g{i - 1}(a) - g{i - 1}(a + 1)\n" for i in range(1, LAYERS + 1))
+    text += RECURSION.format(f"        g{LAYERS}(n) + f(n - 1)")
+    start = time.monotonic()
+    made, image = built(load(parse(text)), ["f", *(f"g{i}" for i in range(LAYERS + 1))], directory / "layers",
+                        native_recursion)
+    contracts.compare(made, image, [("f", (0,)), ("g5", (3,))], None)
+    assert time.monotonic() - start < 60, "the time to translate grows with the number of ways to a function"
+    made, image = built(load(parse(RECORDS + MISSING)), ["lengths"], directory / "missing", native_recursion)
+    contracts.compare(made, image, [("lengths", (0, (1, 2))), ("lengths", (7, (1, 2)))], None)
+    print("unusual programs passed")
 
 
 def unsupported(image, name, args):
@@ -364,10 +441,12 @@ def waits(image, name):
 
 def generated(seed, programs, directory):
     """Starting the hosted compiler takes most of the time, so a program has many functions."""
-    tally, loops = {}, 0
-    for first in range(0, programs, 20):
+    tally, loops, waiting = {}, 0, 0
+    for first in range(0, 10 * programs, 20):
+        if waiting >= programs:
+            break
         texts = {f"f{at}": random_function(random.Random(seed * 100_003 + at), f"f{at}")
-                 for at in range(first, min(programs, first + 20))}
+                 for at in range(first, first + 20)}
         state = load(parse(RECORDS + HELP + "".join(texts.values())))
         made, image = built(state, [*texts, "place", "tens"], directory / str(first), native_recursion)
         assert not image.problems, image.problems
@@ -375,6 +454,7 @@ def generated(seed, programs, directory):
             if not waits(image, name):
                 loops += 1
                 continue
+            waiting += 1
             rng = random.Random(f"{seed} {name}")
             cases = [(name, (n, rng.randint(-3, 5), rng.randint(-3, 5), numbers(rng, 7)))
                      for n in (0, 1, 2, 3, 3, 4, 4, 5) for _ in range(3)]
@@ -384,14 +464,14 @@ def generated(seed, programs, directory):
             except BaseException:
                 print(f"problem in {name} of seed {seed}:\n{text}", flush=True)
                 raise
-    print(f"random functions: {programs}, {loops} of them loops, {tally}")
-    assert loops < programs // 2 and min(tally.get("ok", 0), tally.get("error", 0)) > programs, "too little was tested"
+    print(f"random functions: {waiting}, {loops} loops left out, {tally}")
+    assert waiting >= programs and min(tally.get("ok", 0), tally.get("error", 0)) > programs, "too little was tested"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     parser.add_argument("--seed", type=int, default=random.randrange(2**32))
-    parser.add_argument("--programs", type=int, default=120)
+    parser.add_argument("--programs", type=int, default=60)
     options = parser.parse_args()
     native.require_tools()
     print(f"seed {options.seed}", flush=True)
@@ -399,6 +479,7 @@ def main():
     with TemporaryDirectory() as directory:
         refusals(Path(directory))
         depths(Path(directory) / "depths")
+        unusual(Path(directory))
         compare(rng, 30, Path(directory) / "functions")
         generated(options.seed, options.programs, Path(directory))
     print(f"native recursion passed in {time.monotonic() - start:.0f} s")

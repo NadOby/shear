@@ -51,18 +51,13 @@ class Loop(Room):
     smaller = None
 
     def less(self, kind, node, env, index):
-        """Whether ``node`` is less than this argument (``n - 1``), or shorter (``t[1:]``)."""
+        """Whether ``node`` is less than this argument (``n - 1``), or a part without its start (``t[1:]``)."""
         node, env = self.seen(node, env)
         if node.op != ("sub" if kind == "param" else "slice") or not self.same(node.kids[0], env, index):
             return False
         step, _ = self.seen(node.kids[1], env)
         held = _decode(step.data) if step.op == "lit" else None
-        if type(held) is not int or held < 1:
-            return False
-        if kind == "param":
-            return True
-        stop, env = self.seen(node.kids[2], env)
-        return stop.op == "len" and self.same(stop.kids[0], env, index)
+        return type(held) is int and held > 0  # a part cannot end after the list
 
 
 class Depth(Loop):
@@ -100,12 +95,21 @@ class Depth(Loop):
 
     def below(self):
         """How many calls of other functions of this kind can wait above this one."""
-        found = number(0)
+        found, known = number(0), {}
 
-        def reaches(unit, seen):
-            return any(callee is not None and callee is not unit and id(callee) not in seen and (
-                hasattr(callee, "levels") or callee.prefix or reaches(callee, seen | {id(callee)}))
-                for callee in (unit.units.get(call.data) for call in unit.calls))
+        def reaches(unit):
+            """Whether a call of this ordinary function can end in a recursion that waits."""
+            if id(unit) not in known:
+                left, seen = [unit], {id(unit)}
+                known[id(unit)] = False
+                while left and not known[id(unit)]:
+                    for call in left.pop().calls:
+                        callee = unit.units.get(call.data)
+                        if callee is not None and id(callee) not in seen:
+                            seen.add(id(callee))
+                            left.append(callee)
+                            known[id(unit)] |= hasattr(callee, "levels") or callee.prefix
+            return known[id(unit)]
 
         def visit(node, env):
             nonlocal found
@@ -119,7 +123,7 @@ class Depth(Loop):
             if callee is None or callee is self.unit:
                 return
             levels = self.meet(callee.levels, node, env) if hasattr(callee, "levels") else number(0)
-            if levels is None or callee.prefix or reaches(callee, set()) and not hasattr(callee, "levels"):
+            if levels is None or callee.prefix or not hasattr(callee, "levels") and reaches(callee):
                 raise Refused(self.unit.name, node.at, "the depth below this call is not known before the start")
             found = greater(found, levels)
 
@@ -263,15 +267,21 @@ class Deep(Limited):
         self.arrive(args)
         self.jump("loop")
 
-    def returns(self):
-        """Give a result to the last frame, or to the caller if none waits."""
-        self.open("back")
-        frame = self.load("%waiting", "ptr")
-        self.cond(self.op(f"icmp eq ptr {frame}, null"), "done", "resume")
-        self.open("done")
+    def done(self):
         self.store(0, "%taken")
         self.store_cell(V(*self.load_cell("%result")), "%root")
         self.ret(0)
+
+    def returns(self):
+        """Give a result to the last frame, or to the caller if none waits."""
+        self.open("back")
+        if not self.places:  # an untranslated call ends each way to a waiting one
+            self.done()
+            return
+        frame = self.load("%waiting", "ptr")
+        self.cond(self.op(f"icmp eq ptr {frame}, null"), "done", "resume")
+        self.open("done")
+        self.done()
         self.open("resume")
         self.store(self.load(self.at(frame, 8), "ptr"), "%waiting", "ptr")
         self.store(self.load(self.at(frame, 16), "ptr"), "%level", "ptr")
@@ -310,7 +320,10 @@ class Recursion(Translation):
         room = Depth(unit, unit.proven)
         unit.levels = room.levels
         body = Deep(module, unit, room, self.known)
-        run = body.build()
+        try:
+            run = body.build()
+        except RecursionError:  # one Python call for each step that waits for a value
+            raise Refused(unit.name, waiting(unit)[0].at, "too much is left to do after a waiting call") from None
         room.finish(body.frames)
         unit.need = room.total
         return [*code, *self.size(module, unit, room, body), run]
