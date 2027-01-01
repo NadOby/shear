@@ -1,0 +1,17 @@
+# Insertion sort of a tuple of ints of unknown length: insert puts one element into a sorted tuple,
+# and the sort inserts the head into the sorted tail. Walks the data with len, item, slice and
+# concat.
+
+fn insert(x, sorted):
+    if len(sorted) == 0:
+        [x]
+    elif x < sorted[0]:
+        [x, ...sorted]
+    else:
+        [sorted[0], ...insert(x, sorted[1:])]
+
+fn insertion_sort(t):
+    if len(t) == 0:
+        t
+    else:
+        insert(t[0], insertion_sort(t[1:]))

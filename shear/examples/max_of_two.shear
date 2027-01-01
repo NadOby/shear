@@ -1,0 +1,7 @@
+# The larger of two ints.
+
+fn max_of_two(a, b):
+    if a < b:
+        b
+    else:
+        a

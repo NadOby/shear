@@ -1,0 +1,23 @@
+# find raises its own missing error with the key as detail. find_or catches only missing and falls
+# back to a default. A pair missing its value produces out_of_range; a scalar used as a pair
+# produces wrong_kind. Neither failure is silently converted into the default. why preserves the
+# origin, kind, and structured detail of each failure.
+
+fn `lookup.find`(key, pairs):
+    if len(pairs) == 0:
+        raise("missing", [["key", key]])
+    elif pairs[0][0] == key:
+        pairs[0][1]
+    else:
+        `lookup.find`(key, pairs[1:])
+
+fn `lookup.find_or`(key, pairs, default):
+    let r = catch(`lookup.find`(key, pairs), "missing")
+    if r[0] == "ok":
+        r[1]
+    else:
+        default
+
+fn `lookup.why`(key, pairs):
+    let r = catch(`lookup.find`(key, pairs))
+    r[1][:3]

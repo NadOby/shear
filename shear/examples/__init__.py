@@ -7,9 +7,9 @@ corpus unchanged; a broken interpreter must fail it
 programs from the per-tag submodules and the wanted programs from
 ``missing.py``.
 
-Programs are data: they are built with ``shear.lang`` (``Function``,
-``links``) and core constructors. Host code appears only as evaluators in an
-example's ``context``, never inside a program body.
+Programs are data: most are text files beside these modules, and the compiler and its
+kin are built with ``shear.lang`` (``Function``, ``links``) and core constructors. Host
+code appears only as evaluators in an example's ``context``, never inside a program body.
 """
 
 from __future__ import annotations

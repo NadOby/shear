@@ -1,0 +1,13 @@
+# GH-316: these examples are loaded from text files now. Their printed text and their results
+# stay the same. The graph spells the same thing in another way: links have the full name of what
+# they point to, and lists and calls of function values are stored as text stores them.
+programs/account
+programs/account_report
+programs/checked_compile
+programs/collatz_step_count
+programs/counter
+programs/lookup
+programs/make_adder
+programs/power_compiler
+programs/replace_self
+programs/sort_swap

@@ -1,0 +1,7 @@
+# Absolute value by a single comparison against 0.
+
+fn abs_value(x):
+    if x < 0:
+        0 - x
+    else:
+        x

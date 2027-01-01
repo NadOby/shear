@@ -1,0 +1,9 @@
+# Restrict x to [lo, hi] with two comparisons.
+
+fn clamp(x, lo, hi):
+    if x < lo:
+        lo
+    elif hi < x:
+        hi
+    else:
+        x

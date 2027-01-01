@@ -3,46 +3,13 @@
 from __future__ import annotations
 
 from .. import EntityID
-from ..lang import Function, links
 from . import Example, Step
-from ._support import program
+from ._support import from_file
 
 
 def _make_adder() -> Example:
-    make_adder = EntityID("make_adder")
     apply_adder = EntityID("apply_adder")
 
-    entities = {
-        make_adder: Function(
-            ("n",),
-            (
-                "closure",
-                ("x",),
-                ("n",),
-                (
-                    "add",
-                    ("arg", "n"),
-                    ("arg", "x"),
-                ),
-            ),
-        ),
-        apply_adder: Function(
-            ("n", "x"),
-            (
-                "apply",
-                (
-                    "call",
-                    "make_adder",
-                    ("arg", "n"),
-                ),
-                ("arg", "x"),
-            ),
-        ),
-        EntityID("apply_adder.links"): links(
-            apply_adder,
-            make_adder=make_adder,
-        ),
-    }
 
     return Example(
         name="make_adder",
@@ -50,7 +17,7 @@ def _make_adder() -> Example:
             "data",
             "higher order",
         }),
-        program=program(entities),
+        program=from_file("make_adder"),
         scenarios=(
             (
                 Step(
@@ -74,126 +41,9 @@ def _make_adder() -> Example:
 
 
 def _compose() -> Example:
-    make_adder = EntityID("make_adder")
-    compose = EntityID("compose")
-    double = EntityID("double")
     run_compose = EntityID("run_compose")
     run_two_closures = EntityID("run_two_closures")
 
-    entities = {
-        make_adder: Function(
-            ("n",),
-            (
-                "closure",
-                ("x",),
-                ("n",),
-                (
-                    "add",
-                    ("arg", "n"),
-                    ("arg", "x"),
-                ),
-            ),
-        ),
-        compose: Function(
-            ("f", "g"),
-            (
-                "closure",
-                ("x",),
-                ("f", "g"),
-                (
-                    "apply",
-                    ("arg", "f"),
-                    (
-                        "apply",
-                        ("arg", "g"),
-                        ("arg", "x"),
-                    ),
-                ),
-            ),
-        ),
-        double: Function(
-            ("x",),
-            (
-                "add",
-                ("arg", "x"),
-                ("arg", "x"),
-            ),
-        ),
-        run_compose: Function(
-            ("n", "x"),
-            (
-                "let",
-                "add_n",
-                (
-                    "call",
-                    "make_adder",
-                    ("arg", "n"),
-                ),
-                (
-                    "let",
-                    "combined",
-                    (
-                        "call",
-                        "compose",
-                        ("arg", "add_n"),
-                        ("ref", "double"),
-                    ),
-                    (
-                        "apply",
-                        ("arg", "combined"),
-                        ("arg", "x"),
-                    ),
-                ),
-            ),
-        ),
-        EntityID("run_compose.links"): links(
-            run_compose,
-            make_adder=make_adder,
-            compose=compose,
-            double=double,
-        ),
-        run_two_closures: Function(
-            ("a", "b", "x"),
-            (
-                "let",
-                "add_a",
-                (
-                    "call",
-                    "make_adder",
-                    ("arg", "a"),
-                ),
-                (
-                    "let",
-                    "add_b",
-                    (
-                        "call",
-                        "make_adder",
-                        ("arg", "b"),
-                    ),
-                    (
-                        "let",
-                        "combined",
-                        (
-                            "call",
-                            "compose",
-                            ("arg", "add_a"),
-                            ("arg", "add_b"),
-                        ),
-                        (
-                            "apply",
-                            ("arg", "combined"),
-                            ("arg", "x"),
-                        ),
-                    ),
-                ),
-            ),
-        ),
-        EntityID("run_two_closures.links"): links(
-            run_two_closures,
-            make_adder=make_adder,
-            compose=compose,
-        ),
-    }
 
     return Example(
         name="compose",
@@ -201,7 +51,7 @@ def _compose() -> Example:
             "data",
             "higher order",
         }),
-        program=program(entities),
+        program=from_file("compose"),
         scenarios=(
             (
                 Step(
