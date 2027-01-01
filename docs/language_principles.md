@@ -18,11 +18,11 @@ compiler, without comments, without debug information. A stripped program or
 library can still be inspected.
 
 - The contracts of the functions that others may call stay at every level.
-  Without them a caller could not be proven.
+  Without them nothing that a caller relies on could be proven.
 - A module without a compiler can still be updated from outside, by a program
   that compiles the new version.
-- A module can keep only the small proof checker, so that the program that
-  loads it does not have to trust it.
+- A module can keep only the small proof checker. Then it can check the proofs
+  of an update itself and does not have to trust the program that made it.
 
 Which levels there are is open ([#341](https://github.com/NadOby/shear/issues/341)).
 

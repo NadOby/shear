@@ -186,11 +186,12 @@ Source code, intermediate representations, machine code, documentation, debug
 information, and other artifacts are representations or derived products of
 the semantic program.
 
-Every program image that is not stripped contains:
+Every program image contains:
 
 - the semantic graph;
-- the compiler and transformation machinery needed to transform the semantic
-  graph and regenerate the program's executable representation.
+- unless it is stripped, the compiler and transformation machinery needed to
+  transform the semantic graph and regenerate the program's executable
+  representation.
 
 A program image may also contain:
 
