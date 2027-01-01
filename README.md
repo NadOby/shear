@@ -1,6 +1,7 @@
 # SHEAR
 
-**New to SHEAR?** [Write a program](docs/guide.md) in a few minutes.
+**New to SHEAR?** [Write a program](docs/guide.md) in a few minutes, or read [one file](docs/learn.sr)
+that shows each part of the language with its results.
 
 **Continuing development?** Start with the [session handoff](handoff.md).
 Portable [development skills](docs/development_skills.md) also work from a terminal.
