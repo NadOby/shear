@@ -27,6 +27,7 @@ from shear import (
     continuity,
     examples,
 )
+from shear.contracts import SIGNATURE_KIND, SIGNATURE_ROLE
 from shear.lang import (
     BODY_ROLE,
     DEFINITION_KIND,
@@ -42,6 +43,7 @@ from shear.lang import (
 from shear.operations import OPERATIONS
 from shear.relations import relations_of
 from shear.syntax import parse
+from shear.syntax.types import TYPE_KIND, TYPE_ROLE
 
 ONE = "one endpoint"
 MANY = "tuple"
@@ -82,6 +84,12 @@ def declared(relation: Relation) -> dict[str, str] | None:
 
     if relation.kind == LINKS_KIND:
         return {role: ONE for role in relation.roles}
+
+    if relation.kind == SIGNATURE_KIND:
+        return {SIGNATURE_ROLE: ONE}
+
+    if relation.kind == TYPE_KIND:
+        return {TYPE_ROLE: ONE}
 
     return None
 

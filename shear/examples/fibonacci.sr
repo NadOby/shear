@@ -1,6 +1,6 @@
 # Naive doubly-recursive Fibonacci.
 
-fn fibonacci(n):
+fn fibonacci(n: int in 0..) -> int in 0..:
     if n < 2:
         n
     else:

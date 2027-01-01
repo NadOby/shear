@@ -2,7 +2,14 @@
 # and the sort inserts the head into the sorted tail. Walks the data with len, item, slice and
 # concat.
 
-fn insert(x, sorted):
+record Numbers(items: int...)
+
+fn insert(x: int, sorted: Numbers) -> Numbers:
+    with {
+        guarantees: len(result) == len(sorted) + 1,
+        guarantees: result[0] <= x,
+        guarantees: result[0] <= sorted[0] if 0 < len(sorted) else result[0] == x,
+    }
     if len(sorted) == 0:
         [x]
     elif x < sorted[0]:
@@ -10,7 +17,10 @@ fn insert(x, sorted):
     else:
         [sorted[0], ...insert(x, sorted[1:])]
 
-fn insertion_sort(t):
+fn insertion_sort(t: Numbers) -> Numbers:
+    with {
+        guarantees: len(result) == len(t),
+    }
     if len(t) == 0:
         t
     else:

@@ -4,18 +4,21 @@
 fn compose(f, g):
     closure(x) captures(f, g): f(g(x))
 
-fn double(x):
+fn double(x: int) -> int:
+    with {
+        guarantees: result == 2 * x,
+    }
     x + x
 
-fn make_adder(n):
+fn make_adder(n: int):
     closure(x) captures(n): n + x
 
-fn run_compose(n, x):
+fn run_compose(n: int, x: int):
     let add_n = make_adder(n)
     let combined = compose(add_n, ref(double))
     combined(x)
 
-fn run_two_closures(a, b, x):
+fn run_two_closures(a: int, b: int, x: int):
     let add_a = make_adder(a)
     let add_b = make_adder(b)
     let combined = compose(add_a, add_b)

@@ -2,14 +2,23 @@
 # deep as the tuple is long. It once failed from about 200 elements, when a call used the host's
 # stack (the wanted program of the same name).
 
-fn double(x):
+fn double(x: int) -> int:
+    with {
+        guarantees: result == 2 * x,
+    }
     x + x
 
-fn map(f, t):
+fn map(f, t: tuple) -> tuple:
+    with {
+        guarantees: len(result) == len(t),
+    }
     if len(t) == 0:
         t
     else:
         [f(t[0]), ...map(f, t[1:])]
 
-fn square(x):
+fn square(x: int) -> int in 0..:
+    with {
+        guarantees: result == x * x,
+    }
     x * x

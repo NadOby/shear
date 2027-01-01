@@ -4,12 +4,12 @@
 
 cell counter: int in 0..100 = 0
 
-fn bump_twice():
+fn bump_twice() -> int in 0..200:
     let v = counter += 1
     v + v
 
 # The number of real roots of a*x^2 + b*x + c.
-fn real_roots(a, b, c):
+fn real_roots(a: int, b: int, c: int) -> int in 0..2:
     let ac = a * c
     let d = b * b - 4 * ac
     if d < 0:
