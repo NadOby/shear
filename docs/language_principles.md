@@ -14,9 +14,17 @@ other programs and libraries. Physical packaging remains open.
 A program can be stripped, so that it lacks the means to modify itself.
 Examples are distributed libraries and modules that a larger program loads.
 Stripping has levels, as in ordinary low-level development: without the
-compiler, without comments, without debug information. It is no protection,
-since any program or library can be inspected anyway. Which levels there are
-is open ([#341](https://github.com/NadOby/shear/issues/341)).
+compiler, without comments, without debug information. A stripped program or
+library can still be inspected.
+
+- The contracts of the functions that others may call stay at every level.
+  Without them a caller could not be proven.
+- A module without a compiler can still be updated from outside, by a program
+  that compiles the new version.
+- A module can keep only the small proof checker, so that the program that
+  loads it does not have to trust it.
+
+Which levels there are is open ([#341](https://github.com/NadOby/shear/issues/341)).
 
 SHEAR is a language construction environment. Programs can define syntax,
 semantic extensions and compilation strategies in SHEAR. Choose forms for

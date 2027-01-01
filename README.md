@@ -16,7 +16,9 @@ malleability through composable semantic abstractions. The ambition is to
 achieve the capabilities and performance of a systems programming language.
 
 The semantic graph is the canonical representation of a SHEAR program.
-Every SHEAR program carries its own compiler. A running program retains its
+Every SHEAR program carries its own compiler, unless it is
+[stripped](docs/language_principles.md#a-program-can-understand-and-change-itself).
+A running program retains its
 semantic graph and the transformation machinery that produced its executable
 representation, so it keeps the ability to modify itself: it can produce a new
 version of its own program state, validate it, and activate it.
@@ -184,7 +186,7 @@ Source code, intermediate representations, machine code, documentation, debug
 information, and other artifacts are representations or derived products of
 the semantic program.
 
-Every program image contains:
+Every program image that is not stripped contains:
 
 - the semantic graph;
 - the compiler and transformation machinery needed to transform the semantic
@@ -599,7 +601,7 @@ The compiler is primarily a transformation layer operating on the semantic
 graph.
 
 The compiler is not only an external build tool. It is part of every program
-image, so a running program can apply the same transformation pipeline to its
+image that is not stripped, so a running program can apply the same transformation pipeline to its
 own semantic graph and regenerate its own executable representation.
 
 Conceptually:
@@ -708,8 +710,8 @@ The current architecture is organized around several high-value invariants:
 19. Unknown continuity is distinct from known disappearance.
 20. Full semantic transformation composition is not implied by continuity
     composition.
-21. Every program image carries the compiler needed to transform and
-    recompile itself.
+21. Every program image that is not stripped carries the compiler needed to
+    transform and recompile itself.
 22. A mutable cell is versioned semantic state; its current content is
     runtime state and does not contribute to `StateID`.
 
