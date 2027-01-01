@@ -9,9 +9,12 @@ spare. Needs the LLVM tools that tests/native_functions_harness.py names;
 tests/native_checks.py runs this.
 """
 import argparse
+import math
 import random
 import struct
 import sys
+import time
+from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
@@ -165,6 +168,181 @@ DRAWS = {
     "closed": start,
 }
 
+FIRST = LISTS[:LISTS.index("# A number needs")] + """
+fn take(a: Ints, i: int in 0.., done: Ints, cap: int in 0..) -> Ints:
+    with { requires: len(done) <= cap, guarantees: len(result) <= cap }
+    if i < len(a) and len(done) < cap:
+        if has(done, a[i], 0):
+            take(a, i + 1, done, cap)
+        else:
+            take(a, i + 1, [...done, a[i]], cap)
+    else:
+        done
+"""
+SEVEN = (1, 2, 3, 4, 5, 2, 1)
+TOO_LARGE = object()  # the last argument of a call that is unsupported
+# (what it shows, text after FIRST, calls of main or the reason of a refusal)
+CASES = [
+    ("an empty list takes room too", """
+fn empty(a: Ints, i: int in 0.., done: Ints) -> Ints:
+    with { requires: len(done) <= 0, guarantees: len(result) <= 0 }
+    if i < len(a):
+        if len(done) < 1:
+            empty(a, i + 1, [...done, ...done])
+        else:
+            done
+    else:
+        done
+fn plain(a: Ints) -> Ints:
+    with { guarantees: len(result) <= 2 }
+    let e = empty(a, 0, [])
+    [len(e), ...e, 9]
+fn main(a: Ints, i: int in 0.., e: Ints, sum: int) -> Ints:
+    with {
+        requires: len(e) <= 0,
+        guarantees: len(result) <= 3,
+    }
+    if i < len(a):
+        if i == 0:
+            main(a, i + 1, empty(a, 0, []), sum)
+        else:
+            let big = [i + 50, 77, 78, 79, len(plain(a))]
+            main(a, i + 1, e, sum + len(e) + big[1])
+    else:
+        [sum, len(e), 3]
+""", [(SEVEN, 0, (), 0), (SEVEN, 7, (), 0)]),
+    ("a second limit counts if the first does not help", """
+fn main(a: Ints, i: int in 0.., done: Ints, cap: int in 0..) -> Ints:
+    with {
+        requires: len(done) <= i and len(done) <= cap,
+        guarantees: len(result) <= cap,
+    }
+    if i < 9 and len(done) < cap:
+        if has(done, i, 0):
+            main(a, i + 1, done, cap)
+        else:
+            main(a, i + 1, [i, ...done], cap)
+    else:
+        done
+""", [(SEVEN, 0, (), 9), (SEVEN, 0, (), 2)]),
+    ("native code does not read the length of a string", """
+fn main(s: str, i: int in 0.., done: Ints) -> Ints:
+    with {
+        requires: len(done) <= len(s) and 2 <= len(s),
+        guarantees: len(result) <= len(s),
+    }
+    if i < 5:
+        if 0 < len(done) and done[0] == i:
+            main(s, i + 1, done)
+        else:
+            main(s, i + 1, [i, i])
+    else:
+        done
+""", "no contract limits the result"),
+    ("a loop with an exact size can be read through its contract", """
+fn copy(a: Ints, i: int in 0.., done: Ints) -> Ints:
+    with {
+        requires: len(done) <= i and i <= len(a),
+        guarantees: len(result) <= len(a),
+    }
+    if i < len(a):
+        copy(a, i + 1, [...done, a[i]])
+    else:
+        done
+fn main(a: Ints) -> int:
+    let c = copy(a, 0, [])
+    let d = copy(c, 0, [])
+    c[0] + d[0] if 0 < len(c) and 0 < len(d) else len(copy(a, 0, []))
+""", [(SEVEN,), ((),)]),
+    ("what is subtracted must be exact", """
+fn main(a: Ints, c: int) -> int:
+    let n = (1 if c < 3 else 5)
+    if n <= 9:
+        len(take(a, 0, [], 9 - n))
+    else:
+        0
+""", "the room for this call is not known"),
+    ("a name that was used as a limit is still not exact", """
+fn main(a: Ints, c: int) -> int:
+    let n = (1 if c < 3 else 5)
+    let x = take(a, 0, [], n)
+    len(x) + len(take(a, 0, [], 9 - n)) if n <= 9 else 0
+""", "the room for this call is not known"),
+    ("the larger branch counts, also for what stays", """
+fn main(a: Ints, c: int in 0..) -> Ints:
+    with { guarantees: len(result) <= 20 }
+    let p = ([] if c < 2 else take(a, 0, [], 6))
+    let q = [7, 8, 9]
+    let z = [...p, ...q]
+    z if len(z) <= 20 else q
+""", [(SEVEN, n) for n in range(4)]),
+    ("an empty list stays in the storage of its caller", """
+fn empty(a: Ints, i: int in 0.., done: Ints) -> Ints:
+    with { requires: len(done) <= 0, guarantees: len(result) <= 0 }
+    if i < len(a):
+        empty(a, i + 1, [...done, ...done])
+    else:
+        done
+fn main(a: Ints) -> Ints:
+    with { guarantees: len(result) <= 2 }
+    let e = empty(a, 0, [])
+    [len(e), ...e, 9]
+""", [(SEVEN,), ((),)]),
+    ("a list that starts with another list is not the kept list", """
+fn main(a: Ints, i: int in 0.., done: Ints) -> Ints:
+    with { requires: len(done) <= len(a) + 1, guarantees: len(result) <= len(a) + 1 }
+    if i < 3:
+        if len(done) < 2:
+            main(a, i + 1, [...a, i])
+        else:
+            main(a, i + 1, done)
+    else:
+        done
+""", [(SEVEN, 0, ()), (SEVEN, 0, (8,)), (SEVEN, 1, (8, 9))]),
+    ("a product must be exact in the code", """
+fn main(a: Ints, c: int) -> int:
+    let n = (-1 if c < 3 else -5)
+    len(take(a, 0, [], n * -3)) if n < 0 else 0
+""", "the room for this call is not known"),
+    ("a product must be exact in a contract", """
+fn times(a: Ints, n: int, m: int) -> Ints:
+    with { requires: 0 <= n * m, guarantees: len(result) <= n * m }
+    take(a, 0, [], n * m)
+fn main(a: Ints, c: int) -> int:
+    let n = (-1 if c < 3 else -5)
+    let m = (-3 if c < 3 else -4)
+    len(times(a, n, m)) if 0 <= n * m else 0
+""", "the room for this call is not known"),
+    ("a number that is too large for the formula", """
+fn main(a: Ints) -> int:
+    len(take(a, 0, [], 4611686018427387904 * 4))
+""", "the formula for the room gets too large"),
+    ("a sum that does not fit 64 bits is unsupported", """
+fn main(a: Ints, b: int in 0.., cap: int in 0..) -> int:
+    let x = take(a, 0, [], b)
+    let y = take(a, 0, [], cap)
+    len(x) + len(y)
+""", [(SEVEN, 3, 2), (SEVEN, 2**58 + 2**57, 2**58 + 2**57 + 1, TOO_LARGE)]),
+    ("a room that does not fit 64 bits is unsupported", """
+fn main(a: Ints, cap: int in 0..) -> int:
+    len(take(a, 0, [], cap))
+""", [(SEVEN, 5), (SEVEN, 2**59, TOO_LARGE), (SEVEN, 2**60, TOO_LARGE), (SEVEN, 2**62, TOO_LARGE), (SEVEN, 2**63 - 1, TOO_LARGE)]),
+]
+
+
+def chain(length, calls):
+    """Functions that each call the one before ``calls`` times."""
+    text = FIRST
+    for at in range(length):
+        before = f"c{at - 1}(a)" if at else "take(a, 0, [], 4)"
+        text += f"fn c{at}(a: Ints) -> int:\n    len({before})\n" if not at else (
+            f"fn c{at}(a: Ints) -> int:\n    {' + '.join([before] * calls)}\n")
+    return text + f"fn main(a: Ints) -> int:\n    c{length - 1}(a)\n"
+
+
+CASES += [("a formula does not grow with the number of paths to a function", chain(14, 2), [(SEVEN,)]),
+          ("calls that need too much stack", chain(58, 1), "the native stack bound")]
+
 # (why, text, the function that is refused, part of the reason)
 REFUSED = [
     ("no contract", "fn f(items: tuple, done: tuple) -> tuple:\n"
@@ -229,32 +407,49 @@ fn f(n: int in 0.., done: Ints, last: tuple, limit: int in 0..) -> Ints:
 """, "f", "a step passes on a value it built"),
 ]
 # What a contract says about f(a, n, m) and its result, and the limits that follow: of the
-# result, of the list a and of the number n. A is the length of a.
-A, N, M, ONE = ("len", 0), ("param", 1), ("param", 2), ("n", 1)
+# result, of the list a and of the number n. They are compared at many values.
 LIMITS = [
-    ("len(a) <= n", "len(result) <= n", N, N, None),
-    ("len(a) < n", "not n < len(result)", N, ("add", N, ("n", -1)), None),
-    ("n == len(a)", "len(result) == len(a)", A, N, A),
-    ("len(a) <= m - n and n <= m", "len(result) <= m - n", ("sub", M, N), ("sub", M, N), M),
-    ("true", "len(result) <= 2 * m + 1", ("add", ("mul", ("n", 2), M), ONE), None, None),
-    ("true", "true if result == none else len(result) <= m", M, None, None),
-    ("true", "result == none or len(result) <= m", M, None, None),
-    ("true", "len(result) <= m if inspect(result)[0] == \"tuple\" else true", M, None, None),
-    ("true", "true if inspect(result)[0] == \"none\" else len(result) <= m", M, None, None),
-    ("true", "len(result) <= m if n < 3 else len(result) <= n", ("max", M, N), None, None),
+    ("len(a) <= n", "len(result) <= n", lambda a, n, m: n, lambda a, n, m: n, None),
+    ("len(a) < n", "not n < len(result)", lambda a, n, m: n, lambda a, n, m: n - 1, None),
+    ("n == len(a)", "len(result) == len(a)", lambda a, n, m: a, lambda a, n, m: n, lambda a, n, m: a),
+    ("len(a) <= m - n and n <= m", "len(result) <= m - n",
+     lambda a, n, m: m - n, lambda a, n, m: m - n, lambda a, n, m: m),
+    ("true", "len(result) <= 2 * m + 1", lambda a, n, m: 2 * m + 1, None, None),
+    ("true", "len(result) <= n * m - 3 * (n + 1)", lambda a, n, m: n * m - 3 * n - 3, None, None),
+    ("true", "true if result == none else len(result) <= m", lambda a, n, m: m, None, None),
+    ("true", "result == none or len(result) <= m", lambda a, n, m: m, None, None),
+    ("true", "len(result) <= m if inspect(result)[0] == \"tuple\" else true", lambda a, n, m: m, None, None),
+    ("true", "true if inspect(result)[0] == \"none\" else len(result) <= m", lambda a, n, m: m, None, None),
+    ("true", "len(result) <= m if n < 3 else len(result) <= n", lambda a, n, m: max(m, n), None, None),
+    # Both limits are kept, for one may not help.
+    ("true", "len(result) <= m and len(result) <= n", lambda a, n, m: (m, n), None, None),
     # One case has no limit, so there is none.
     ("true", "len(result) <= m if n < 3 else true", None, None, None),
     ("true", "len(result) <= m or len(result) == n + 7 or n == 3", None, None, None),
     ("true", "m <= len(result)", None, None, None),
     ("true", "len(result) <= m * n or true", None, None, None),
+    # s is a string, whose length native code does not read.
+    ("len(a) <= len(s)", "len(result) <= len(s)", None, None, None),
+    ("len(a) <= len(s) and len(a) <= n", "len(result) <= len(s) + m and len(result) <= m",
+     lambda a, n, m: m, lambda a, n, m: n, None),
 ]
+
+
+def at(formula, values):
+    """The value of a formula where the parameters have these values, or a list has this length."""
+    total, terms = formula
+    for (kind, *operands), factor in terms:
+        found = values[operands[0]] if kind in ("param", "len") else (
+            math.prod if kind == "mul" else max)(at(one, values) for one in operands)
+        total += factor * found
+    return total
 
 
 def reading():
     """The limits that contracts stand for. Nothing is proven here, so the check is switched off."""
     for requires, guarantees, *wanted in LIMITS:
         text = f"""record Ints(items: int...)
-fn f(a: Ints, n: int, m: int) -> Ints | none:
+fn f(a: Ints, n: int, m: int, s: str) -> Ints | none:
     with {{
         requires: {requires},
         guarantees: {guarantees},
@@ -264,8 +459,12 @@ fn f(a: Ints, n: int, m: int) -> Ints | none:
         with mock.patch.object(contracts, "check_state", lambda _state: ()), \
                 mock.patch.object(runtime, "_check_contracts", lambda *_: None):
             found = native_contracts.limits(load(parse(text)), [EntityID("f")])[EntityID("f")]
-        got = found.result, found.lists.get(0), found.numbers.get(1)
-        assert got == tuple(wanted), f"{requires}; {guarantees}: {got}, expected {wanted}"
+        for got, want in zip((found.result, found.lists.get(0, ()), found.numbers.get(1, ())), wanted):
+            for values in product((0, 1, 5), (-4, 0, 3, 9), (-2, 0, 4, 8)):
+                expected = () if want is None else want(*values)
+                expected = expected if type(expected) is tuple else (expected,)
+                answer = tuple(at(one, values) for one in got)
+                assert answer == expected, f"{requires}; {guarantees}: {answer} for {values}, expected {expected}"
     simple = load(parse("fn f(n: int) -> int:\n    with { on_unknown: check }\n    n\n"))
     for state, patch in ((simple, None), (program("basic"), ("not", "proven"))):
         try:
@@ -464,6 +663,38 @@ def random_programs(rng, count, directory):
     print(f"random functions: {taken} compared on {total} cases")
 
 
+def special(directory):
+    for at, (why, text, cases) in enumerate(CASES):
+        text = text if text.startswith(FIRST) else FIRST + text
+        state = load(parse(text))
+        names = [line[3:].partition("(")[0] for line in text.splitlines() if line.startswith("fn ")]
+        began = time.monotonic()
+        try:
+            made, image = built(state, names, directory / f"special{at}")
+        except native.Refused as error:
+            assert type(cases) is str and cases in str(error), f"{why}: {error}"
+            continue
+        assert type(cases) is list, f"{why}: must be refused"
+        assert time.monotonic() - began < 30, f"{why}: translation takes too long"
+        try:
+            compare(made, image, [("main", args) for args in cases if args[-1:] != (TOO_LARGE,)], None)
+        except AssertionError as error:
+            raise AssertionError(f"{why}: {error}") from error
+        for args in cases:
+            if args[-1] is TOO_LARGE:
+                messages = native.run(image, made, [lambda one, a=args[:-1]: unsupported(one, a)])
+                assert messages == [None], f"{why}: {args[:-1]}: {messages}"
+    print(f"special cases: {len(CASES)}")
+
+
+def unsupported(image, args):
+    inputs = native.place(args)
+    for symbol, *rest in ((image.symbols[EntityID("main")][0], image.out.start + 216, image.out.start),
+                          (image.symbols[EntityID("main")][1], 0, 2**63, image.out.start + 200, image.out.start)):
+        status, _ = image.call(symbol, inputs[-1].start, *rest)
+        assert status == native.UNSUPPORTED, f"status {status}"
+
+
 def refusals(directory):
     for at, (why, text, name, reason) in enumerate(REFUSED):
         state = load(parse(text))
@@ -498,6 +729,7 @@ def main():
         check("lists", load(parse(LISTS)), ["has", "unique", "how_many", "in_front", "double", "both", "closed"],
               rng, root / "lists")
         reading()
+        special(root)
         refusals(root)
         random_programs(rng, options.programs, root)
     print("native contracts passed")

@@ -30,38 +30,86 @@ __all__ = ["Limits", "Refused", "limits", "refused", "translate"]
 
 
 # -- formulas ------------------------------------------------------------------
-# ("n", 3), ("param", i) is an integer argument, ("len", i) the length of a list
-# argument, and add, sub, mul and max join two of them.
+# A formula is a sum, (constant, ((atom, factor), ...)), so equal parts always meet. An atom is
+# ("param", i), an integer argument, ("len", i), the length of a list argument, or
+# ("mul", a, b) or ("max", a, b) of two formulas.
+
+LARGEST = 4000  # parts of one formula
+
 
 def number(value):
-    return "n", value
+    return value, ()
 
 
-def join(kind, a, b):
-    if a[0] == b[0] == "n":
-        x, y = a[1], b[1]
-        return number({"add": x + y, "sub": x - y, "mul": x * y, "max": max(x, y)}[kind])
-    if kind == "max" and a == b or kind in ("add", "sub") and b == number(0):
+def atom(*parts):
+    return 0, ((parts, 1),)
+
+
+def scaled(one, factor):
+    return one[0] * factor, tuple((part, held * factor) for part, held in one[1] if factor)
+
+
+def add(a, b):
+    terms = dict(a[1])
+    for part, factor in b[1]:
+        terms[part] = terms.get(part, 0) + factor
+    return a[0] + b[0], tuple(sorted(((part, factor) for part, factor in terms.items() if factor), key=repr))
+
+
+def sub(a, b):
+    return add(a, scaled(b, -1))
+
+
+def mul(a, b):
+    if not b[1]:
+        return scaled(a, b[0])
+    return atom("mul", a, b) if a[1] else scaled(b, a[0])
+
+
+def positive(one):
+    """Whether a formula is certainly 0 or more."""
+    return one[0] >= 0 and all(factor > 0 and (
+        part[0] == "len" or part[0] == "max" and any(map(positive, part[1:]))) for part, factor in one[1])
+
+
+def greater(a, b):
+    """The larger of two."""
+    if positive(sub(a, b)):
         return a
-    if kind == "add" and a == number(0):
-        return b
-    if kind == "sub" and b[0] == "n":
-        return join("add", a, number(-b[1]))
-    if kind == "add" and b[0] == "n" and a[0] == "add" and a[2][0] == "n":
-        return join("add", a[1], number(a[2][1] + b[1]))
-    return kind, a, b
+    return b if positive(sub(b, a)) else atom("max", *sorted((a, b), key=repr))
 
 
 def area(length):
     """The bytes of a tuple with at most ``length`` items."""
-    return join("add", join("mul", number(16), join("max", number(0), length)), number(8))
+    return add(scaled(greater(length, number(0)), 16), number(8))
 
 
-def grows(formula, at):
-    """Whether a larger operand ``at`` never makes the whole smaller."""
-    kind, *parts = formula
-    return {"add": True, "max": True, "sub": at == 0}.get(
-        kind, parts[1 - at][0] == "n" and parts[1 - at][1] >= 0)
+def parts(one):
+    """How many parts a formula has, and its largest number."""
+    count, most = 1, abs(one[0])
+    for part, factor in one[1]:
+        count, most = count + 1, max(most, abs(factor))
+        for inner in part[1:] if part[0] in ("mul", "max") else ():
+            more, large = parts(inner)
+            count, most = count + more, max(most, large)
+    return count, most
+
+
+def swap(one, leaf, most):
+    """``one`` with ``leaf(atom, most)`` for each argument, or None. With ``most`` the result may be
+    too large, but never too small. What is subtracted must then be exact."""
+    found = number(one[0])
+    for part, factor in one[1]:
+        above = most and factor > 0
+        if part[0] in ("param", "len"):
+            new = leaf(part, above)
+        else:
+            a, b = (swap(inner, leaf, above and part[0] == "max") for inner in part[1:])
+            new = None if a is None or b is None else (mul if part[0] == "mul" else greater)(a, b)
+        if new is None:
+            return None
+        found = add(found, scaled(new, factor))
+    return found
 
 
 # -- limits from contracts -----------------------------------------------------
@@ -70,67 +118,67 @@ def grows(formula, at):
 class Limits:
     """What is proven about one function."""
 
-    result: tuple | None  # the greatest length of a result, 0 if it is no tuple, or None
-    lists: dict  # index of a parameter -> the greatest length of that list
-    numbers: dict  # index of a parameter -> the greatest value of that integer
+    atom: bool  # a result is never a tuple
+    result: tuple  # lengths that a result that is a tuple cannot exceed
+    lists: dict  # index of a parameter -> lengths that this list cannot exceed
+    numbers: dict  # index of a parameter -> values that this integer cannot exceed
 
 
-def formula(code, params):
-    """Input-form code as a formula, or None."""
-    kind, *parts = code
+def formula(code, params, lists):
+    """Input-form code as a formula, or None. Only parameters in ``lists`` have a known length."""
+    kind, *operands = code
     if kind == "lit":
-        return number(parts[0]) if type(parts[0]) is int else None
+        return number(operands[0]) if type(operands[0]) is int else None
     if kind == "arg":
-        return ("param", params.index(parts[0])) if parts[0] in params else None
-    if kind == "len" and parts[0][0] == "arg" and parts[0][1] in params:
-        return "len", params.index(parts[0][1])
+        return atom("param", params.index(operands[0])) if operands[0] in params else None
+    if kind == "len" and operands[0][0] == "arg" and operands[0][1] in lists:
+        return atom("len", params.index(operands[0][1]))
     if kind in ("add", "sub", "mul"):
-        a, b = (formula(part, params) for part in parts)
-        return None if a is None or b is None else join(kind, a, b)
+        a, b = (formula(one, params, lists) for one in operands)
+        return None if a is None or b is None else {"add": add, "sub": sub, "mul": mul}[kind](a, b)
     return None
 
 
-def greatest(condition, name, params, integer=False):
+def greatest(condition, name, params, lists, integer=False):
     """What the length of the list ``name``, or the integer itself, cannot exceed if
-    ``condition`` holds, or None."""
+    ``condition`` holds: each formula that is found."""
     sought = ("arg", name) if integer else ("len", ("arg", name))
 
     def under(code, holds):
-        kind, *parts = code
+        kind, *operands = code
+        found = None
         if kind == "lit":
-            return IMPOSSIBLE if (parts[0] is True) != holds else None
+            return IMPOSSIBLE if (operands[0] is True) != holds else ()
         if kind == "if":
-            cond, then, other = parts
+            cond, then, other = operands
             yes, no = both(under(cond, True), under(then, holds)), both(under(cond, False), under(other, holds))
             if yes is IMPOSSIBLE or no is IMPOSSIBLE:
                 return no if yes is IMPOSSIBLE else yes
-            return None if yes is None or no is None else join("max", yes, no)
-        if kind == "lt" and holds and parts[0] == sought:
-            found = formula(parts[1], params)
-            return found and join("sub", found, number(1))
-        if kind == "lt" and not holds and parts[1] == sought:
-            return formula(parts[0], params)
-        if kind == "eq" and not integer and any(
-                one == ("item", ("inspect", ("arg", name)), ("lit", 0)) and other[0] == "lit"
-                and (other[1] == "tuple") != holds for one, other in (parts, parts[::-1])):
-            return IMPOSSIBLE
-        if kind == "eq" and holds:
-            for one, other in (parts, parts[::-1]):
-                if one == sought:
-                    return formula(other, params)
-                if not integer and one == ("arg", name) and other[0] == "lit" and type(other[1]) is not tuple:
-                    return IMPOSSIBLE  # it is not a list at all
-        return None
+            return tuple(dict.fromkeys(greater(a, b) for a in yes for b in no))[:CHOICES]
+        if kind == "lt" and holds and operands[0] == sought:
+            found = formula(operands[1], params, lists)
+            found = found and sub(found, number(1))
+        elif kind == "lt" and not holds and operands[1] == sought:
+            found = formula(operands[0], params, lists)
+        elif kind == "eq":
+            for one, other in (operands, operands[::-1]):
+                if not integer and other[0] == "lit":
+                    if one == ("item", ("inspect", ("arg", name)), ("lit", 0)) and (other[1] == "tuple") != holds:
+                        return IMPOSSIBLE
+                    if holds and one == ("arg", name) and type(other[1]) is not tuple:
+                        return IMPOSSIBLE  # it is not a list at all
+                if holds and one == sought:
+                    found = formula(other, params, lists)
+        return () if found is None else (found,)
 
     def both(a, b):
-        if IMPOSSIBLE in (a, b):
-            return IMPOSSIBLE
-        return b if a is None else a
+        return IMPOSSIBLE if IMPOSSIBLE in (a, b) else tuple(dict.fromkeys(a + b))[:CHOICES]
 
     found = under(condition, True)
-    return None if found is IMPOSSIBLE else found
+    return () if found is IMPOSSIBLE else found
 
 
+CHOICES = 4  # limits that are kept for one list or number
 IMPOSSIBLE = ("impossible",)
 
 
@@ -152,21 +200,22 @@ def limits(state, names):
         callee = program.callee(name)
         if not callee.typed:
             continue
-        params, clauses, result = callee.params, callee.clauses, None
-        if "tuple" not in facts.kinds(callee.result):
-            result = number(0)
-        elif clauses.guarantees is not None and plain(callee.result):
-            result = greatest(clauses.guarantees, contracts.RESULT, params)
+        params, clauses, needs = callee.params, callee.clauses, callee.needs
+        kinds = [set(facts.ALL_KINDS) if need is None else set(facts.kinds(program.types.fact(need)))
+                 for need in needs]
+        # A contract may also speak about the length of a string, which native code does not read.
+        sized = {name for name, held in zip(params, kinds) if not held & (facts.INDEXABLE - {"tuple"})}
+        never, result = "tuple" not in facts.kinds(callee.result), ()
+        if not never and clauses.guarantees is not None and plain(callee.result):
+            result = greatest(clauses.guarantees, contracts.RESULT, params, sized)
         lists, numbers = {}, {}
-        if clauses.requires is not None:
-            for index, need in enumerate(callee.needs):
-                kinds = () if need is None else facts.kinds(program.types.fact(need))
-                integer = kinds == ("int",)
-                if integer or "tuple" in kinds and plain(program.types.fact(need)):
-                    most = greatest(clauses.requires, params[index], params, integer)
-                    if most is not None:
-                        (numbers if integer else lists)[index] = most
-        found[name] = Limits(result, lists, numbers)
+        for index, need in enumerate(needs if clauses.requires is not None else ()):
+            integer = kinds[index] == {"int"}
+            if integer or need is not None and "tuple" in kinds[index] and plain(program.types.fact(need)):
+                most = greatest(clauses.requires, params[index], params, sized, integer)
+                if most:
+                    (numbers if integer else lists)[index] = most
+        found[name] = Limits(never, result, lists, numbers)
     return found
 
 
@@ -199,7 +248,7 @@ class Room:
     """Follows the code of one function and adds up the storage of one step."""
 
     def __init__(self, unit, known):
-        self.unit, self.known, self.steps = unit, known, []
+        self.unit, self.known, self.steps, self.seen_before = unit, known, [], {}
         self.find(unit.tree, {})
         last = range(len(unit.params))
         self.fixed = {i for i in last if all(self.same(kids[i], env, i) for kids, env, _ in self.steps)}
@@ -211,30 +260,39 @@ class Room:
         self.kept = kept[0] if kept else None
         self.most = None
         if kept:
-            self.most = self.entry(known.lists[self.kept])
+            self.most = self.first_of(known.lists[self.kept], self.entry)
             if self.most is None:
                 raise Refused(unit.name, built[self.kept].at,
                               "the limit of the list that a step builds is not known before the function starts")
         self.first = number(0) if self.most is None else area(self.most)
-        self.total = join("add", self.first, self.walk(unit.tree, {}, False)[1])
+        self.total = add(self.first, self.walk(unit.tree, {}, False)[1])
+        self.small(self.total, unit.tree)
+
+    def small(self, one, node):
+        count, most = parts(one)
+        if count > LARGEST or most >= 2**63:
+            raise Refused(self.unit.name, node.at, "the formula for the room gets too large")
+        return one
+
+    @staticmethod
+    def first_of(limits, known):
+        """The first limit that ``known`` can express."""
+        return next((found for one in limits if (found := known(one)) is not None), None)
 
     def entry(self, one, most=True, through=()):
         """A formula about the parameters of any step as one about the arguments of the first, or
         None. With ``most`` it may be too large: a number that changes may have a limit itself."""
-        kind, *parts = one
-        if kind == "n":
-            return one
-        if kind in ("param", "len"):
-            index = parts[0]
+
+        def leaf(part, most):
+            kind, index = part
             if index in self.fixed:
-                return one
-            limit = (self.known.numbers if kind == "param" else self.known.lists).get(index)
-            if not most or limit is None or one in through:
+                return atom(*part)
+            limits = (self.known.numbers if kind == "param" else self.known.lists).get(index, ())
+            if not most or part in through:
                 return None
-            return self.entry(limit, True, (*through, one))
-        a = self.entry(parts[0], most and grows(one, 0), through)
-        b = self.entry(parts[1], most and grows(one, 1), through)
-        return None if a is None or b is None else join(kind, a, b)
+            return self.first_of(limits, lambda limit: self.entry(limit, True, (*through, part)))
+
+        return swap(one, leaf, most)
 
     def find(self, node, env):
         """Collect the self calls with the names that they can use."""
@@ -265,24 +323,35 @@ class Room:
 
     # Values and lengths as formulas: exact ones, or with ``most`` also ones that may be too large.
 
+    def measure(self, work, node, env, most):
+        """``work`` once for each place, since a name can be used many times."""
+        key = work, id(node), id(env), most
+        if key not in self.seen_before:
+            self.seen_before[key] = work(node, env, most), env  # held, so that its id stays its own
+        return self.seen_before[key][0]
+
     def value(self, node, env, most=False):
-        node, env = self.seen(node, env)
+        return self.measure(self.value_of, *self.seen(node, env), most)
+
+    def length(self, node, env, most=False):
+        return self.measure(self.length_of, *self.seen(node, env), most)
+
+    def value_of(self, node, env, most):
         if node.op == "lit":
             held = _decode(node.data)
             return number(held) if type(held) is int else None
         if node.op == "arg":
             index = self.param(node)
-            return None if index is None else self.entry(("param", index), most)
+            return None if index is None else self.entry(atom("param", index), most)
         if node.op == "len":
             return self.length(node.kids[0], env, most)
         if node.op in ("add", "sub", "mul"):
-            a, b = (self.value(kid, env, most and node.op != "mul" and (node.op, at) != ("sub", 1))
-                    for at, kid in enumerate(node.kids))
-            return None if a is None or b is None else join(node.op, a, b)
+            a = self.value(node.kids[0], env, most and node.op != "mul")
+            b = self.value(node.kids[1], env, most and node.op == "add")
+            return None if a is None or b is None else {"add": add, "sub": sub, "mul": mul}[node.op](a, b)
         return self.either(node, env, self.value) if most else None
 
-    def length(self, node, env, most=False):
-        node, env = self.seen(node, env)
+    def length_of(self, node, env, most):
         if node.op == "lit":
             held = _decode(node.data)
             return number(len(held)) if type(held) is tuple else None
@@ -290,15 +359,15 @@ class Room:
             return number(len(node.kids))
         if node.op == "concat":
             a, b = (self.length(kid, env, most) for kid in node.kids)
-            return None if a is None or b is None else join("add", a, b)
+            return None if a is None or b is None else add(a, b)
         if node.op == "arg":
             index = self.param(node)
-            return None if index is None else self.entry(("len", index), most)
+            return None if index is None else self.entry(atom("len", index), most)
         if not most:
             return None
         if node.op == "call":
             callee = self.unit.units.get(node.data)
-            return callee.keeps and self.meet(callee.keeps, node, env) if callee and callee.limited else None
+            return self.keeps(callee, node, env) if callee and callee.limited else None
         return self.either(node, env, self.length)
 
     def either(self, node, env, measure):
@@ -306,19 +375,17 @@ class Room:
             return measure(node.kids[1], {**env, node.data: (node.kids[0], env)}, True)
         if node.op == "if":
             a, b = (measure(kid, env, True) for kid in node.kids[1:])
-            return None if a is None or b is None else join("max", a, b)
+            return None if a is None or b is None else greater(a, b)
         return None
 
-    def meet(self, one, call, env, most=True):
-        """A formula about the parameters of ``call`` as one about ours, or None."""
-        kind, *parts = one
-        if kind == "n":
-            return one
-        if kind in ("param", "len"):
-            return (self.value if kind == "param" else self.length)(call.kids[parts[0]], env, most)
-        a = self.meet(parts[0], call, env, most and grows(one, 0))
-        b = self.meet(parts[1], call, env, most and grows(one, 1))
-        return None if a is None or b is None else join(kind, a, b)
+    def meet(self, one, call, env):
+        """A formula about the parameters of ``call`` as one about ours that is not smaller, or None."""
+        return swap(one, lambda part, most: (self.value if part[0] == "param" else self.length)(
+            call.kids[part[1]], env, most), True)
+
+    def keeps(self, callee, call, env):
+        """The greatest length of the list that ``call`` returns, or None."""
+        return self.first_of(callee.proven.result, lambda one: self.meet(one, call, env))
 
     def walk(self, node, env, joined):
         """The bytes that stay after ``node`` and the most that are in use until then.
@@ -329,7 +396,7 @@ class Room:
 
         def then(more):
             nonlocal stay, high
-            high, stay = join("max", high, join("add", stay, more[1])), join("add", stay, more[0])
+            high, stay = greater(high, add(stay, more[1])), add(stay, more[0])
 
         if node.op == "let":
             then(self.walk(node.kids[0], env, False))
@@ -338,7 +405,7 @@ class Room:
         if node.op == "if":
             then(self.walk(node.kids[0], env, False))
             a, b = (self.walk(kid, env, False) for kid in node.kids[1:])
-            then((join("max", a[0], b[0]), join("max", a[1], b[1])))
+            then((greater(a[0], b[0]), greater(a[1], b[1])))
             return stay, high
         step = node.op == "call" and node.data == self.unit.name
         for index, kid in enumerate(node.kids):
@@ -351,12 +418,14 @@ class Room:
             if not callee.limited:
                 then((number(callee.peak), number(callee.peak)))
                 return stay, high
-            keeps = number(0) if callee.keeps == number(0) else area(callee.keeps)
-            keeps, need = (self.meet(one, node, env) for one in (keeps, callee.need))
+            need, keeps = self.meet(callee.need, node, env), number(0)
+            if not callee.proven.atom:
+                keeps = self.keeps(callee, node, env)
+                keeps = keeps and area(keeps)
             if keeps is None or need is None:
                 raise Refused(self.unit.name, node.at,
                               "the room for this call is not known before the function starts")
-            then((keeps, need))
+            then((self.small(keeps, node), self.small(need, node)))
         elif node.op in ("mk", "concat") and not joined:
             length = self.length(node, env, True)
             if length is None:
@@ -388,32 +457,36 @@ class Limited(Body):
 
     def __init__(self, module, unit, room, known):
         super().__init__(module, unit, False)
-        self.plan, self.known = room, known
+        self.plan, self.known, self.made = room, known, {}
 
     def scratch(self, node, size):
         """Temporary tuples are in the storage and not on a frame, so they have no fixed limit."""
 
-    def amount(self, one, made):
+    def amount(self, one):
         """The value of a formula at the entry. What does not fit 64 bits is unsupported."""
-        if one not in made:
-            kind, *parts = one
-            if kind == "n":
-                made[one] = str(parts[0])
-            elif kind == "param":  # what is no integer breaks the contract or is not used
-                v = self.parameters[parts[0]]
-                made[one] = self.op(f"select i1 {self.op(f'icmp eq i64 {v.t}, {INT}')}, i64 {v.p}, i64 0")
+        if one in self.made:
+            return self.made[one]
+        total = str(one[0])
+        for part, factor in one[1]:
+            kind, *operands = part
+            if kind == "param":  # what is no integer breaks the contract or is not used
+                v = self.parameters[operands[0]]
+                found = self.op(f"select i1 {self.op(f'icmp eq i64 {v.t}, {INT}')}, i64 {v.p}, i64 0")
             elif kind == "len":
-                made[one] = self.length(self.parameters[parts[0]])
+                found = self.length(self.parameters[operands[0]])
             else:
-                a, b = (self.amount(part, made) for part in parts)
-                made[one] = self.checked(kind, a, b, "s") if kind != "max" else self.op(
+                a, b = map(self.amount, operands)
+                found = self.checked("mul", a, b, "s") if kind == "mul" else self.op(
                     f"select i1 {self.op(f'icmp sgt i64 {a}, {b}')}, i64 {a}, i64 {b}")
-        return made[one]
+            found = found if factor == 1 else self.checked("mul", found, str(factor), "s")
+            total = found if total == "0" else self.checked("add", total, found, "s")
+        self.made[one] = total
+        return total
 
     def size(self):
         """The size routine: the formula."""
         self.parameters = [V(*self.load_cell(self.at("%args", 16 * i))) for i in range(len(self.unit.params))]
-        self.store(self.amount(self.plan.total, {}), "%bytes")
+        self.store(self.amount(self.plan.total), "%bytes")
         self.store(0, "%count")
         self.ret(0)
         return "\n".join([f"define internal i32 @size{self.unit.number}"
@@ -424,9 +497,8 @@ class Limited(Body):
         if self.plan.kept is None:
             self.work = "%store"
             return self.work
-        made = {}
-        size = self.amount(self.plan.first, made)
-        self.most = self.amount(join("max", number(0), self.plan.most), made)
+        size = self.amount(self.plan.first)
+        self.most = self.amount(greater(self.plan.most, number(0)))
         self.room("%store", size)
         self.work = self.at("%store", size)
         return self.work
@@ -454,8 +526,8 @@ class Limited(Body):
         if v is None:
             return None
         proven = self.known.get(node.data)
-        if proven is not None and proven.result is not None:
-            v = replace(v, opaque=False, flat=True, fresh=v.fresh and proven.result != number(0))
+        if proven is not None and (proven.atom or proven.result):
+            v = replace(v, opaque=False, flat=True, fresh=v.fresh and not proven.atom)
         return v
 
     # -- steps
@@ -555,28 +627,56 @@ class Limited(Body):
         self.ret(0)
 
 
-def routines(module, unit, known, error):
-    """The routines of a function that native_programs refuses with ``error``."""
-    proven = known.get(unit.name)
-    if proven is None or proven.result is None:
-        raise Refused(error.function, error.node, f"{error}, and no contract limits the result")
-    if unit.prefix:
-        raise Refused(unit.name, unit.tree.at, "recursion that is not a tail call")
-    unit.acc, unit.dynamic, unit.limited = None, True, True
-    unit.sensitive = frozenset(range(len(unit.params)))
-    room = Room(unit, proven)
-    unit.need, unit.keeps = room.total, proven.result
-    body = Limited(module, unit, room, known)
-    run = body.build()
-    sizer = Limited(module, unit, room, known)
-    size = sizer.size()
-    unit.size_need, unit.run_need = sizer.need(), body.need()
-    if strict.OVERHEAD + max(unit.size_need, unit.run_need) > strict.STACK - strict.RESERVE:
-        raise Refused(unit.name, unit.root, "the native stack bound would be exceeded")
-    return [size, run]
+class Translation:
+    """The functions that native_programs refuses, and limited twins of some that it takes.
+
+    A loop that only appends has an exact size, which takes a run of its steps to find. Limited code
+    cannot wait for that, so it calls a second version of such a loop that relies on the contract.
+    """
+
+    def __init__(self, functions, known):
+        self.functions, self.known, self.twins = functions, known, {}
+
+    def usable(self, name):
+        proven = self.known.get(name)
+        return proven is not None and (proven.atom or proven.result != ())
+
+    def routines(self, module, unit, error):
+        """The size and the run routine of a function that was refused with ``error``."""
+        if not self.usable(unit.name):
+            raise Refused(error.function, error.node, f"{error}, and no contract limits the result")
+        if unit.prefix:
+            raise Refused(unit.name, unit.tree.at, "recursion that is not a tail call")
+        code, units = [], dict(unit.units)
+        for call in unit.calls:
+            callee = units.get(call.data)
+            if (callee is not None and call.data != unit.name and callee.dynamic and not callee.limited
+                    and self.usable(call.data)):
+                units[call.data] = self.twin(module, callee, code)
+        unit.units, unit.proven = units, self.known[unit.name]
+        unit.acc, unit.dynamic, unit.limited = None, True, True
+        unit.sensitive = frozenset(range(len(unit.params)))
+        room = Room(unit, unit.proven)
+        unit.need = room.total
+        body = Limited(module, unit, room, self.known)
+        run = body.build()
+        sizer = Limited(module, unit, room, self.known)
+        size = sizer.size()
+        unit.size_need, unit.run_need = sizer.need(), body.need()
+        if strict.OVERHEAD + max(unit.size_need, unit.run_need) > strict.STACK - strict.RESERVE:
+            raise Refused(unit.name, unit.root, "the native stack bound would be exceeded")
+        return [*code, size, run]
+
+    def twin(self, module, unit, code):
+        if unit.name not in self.twins:
+            params, body, chunks = self.functions[unit.name]
+            twin = strict.Unit(unit.units, f"{unit.number}_limited", unit.name, params, body, chunks, True)
+            twin.depth, twin.waits = unit.depth, unit.waits
+            code += self.routines(module, twin, None)
+            self.twins[unit.name] = twin
+        return self.twins[unit.name]
 
 
 def translate(functions, known):
     """``known`` holds the ``limits`` of these functions, under the same names."""
-    return strict.image(functions, endless=True,
-                        second=lambda module, unit, error: routines(module, unit, known, error))
+    return strict.image(functions, endless=True, second=Translation(functions, known).routines)
