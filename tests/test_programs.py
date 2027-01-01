@@ -231,5 +231,59 @@ class ComponentTests(Programs, unittest.TestCase):
                 self.run_(name, *args)
 
 
+def expression(rng, most):
+    """A random expression for programs/expressions.sr."""
+    kind = rng.choice(("minus", "sum", "product", "choose")) if most else rng.choice(("num", "name"))
+    if kind in ("num", "name"):
+        return kind, rng.randint(-3, 3) if kind == "num" else rng.randrange(4)
+    if kind in ("sum", "product"):
+        return kind, tuple(expression(rng, rng.randrange(most)) for _ in range(rng.randrange(4)))
+    return kind, *(expression(rng, rng.randrange(most)) for _ in range(2 if kind == "minus" else 3))
+
+
+def value_of(e, values):
+    kind, *parts = e
+    if kind == "num":
+        return parts[0]
+    if kind == "name":
+        return values[parts[0]] if parts[0] < len(values) else 0
+    if kind == "choose":
+        return value_of(parts[1] if value_of(parts[0], values) > 0 else parts[2], values)
+    if kind == "minus":
+        return value_of(parts[0], values) - value_of(parts[1], values)
+    return (sum if kind == "sum" else math.prod)(value_of(part, values) for part in parts[0])
+
+
+def names_in(e):
+    return e[0] == "name" or sum(map(names_in, e[1] if e[0] in ("sum", "product") else e[1:])) if e[0] != "num" else 0
+
+
+class ExpressionTests(Programs, unittest.TestCase):
+    name = "expressions"
+
+    def test_small_expressions(self):
+        two, x = ("num", 2), ("name", 0)
+        for e, expected, names in (
+            (two, 2, 0), (x, 7, 1), (("name", 3), 0, 1), (("sum", ()), 0, 0), (("product", ()), 1, 0),
+            (("minus", x, two), 5, 1), (("product", (two, x, ("sum", (x, two)))), 126, 2),
+            (("choose", ("minus", two, x), x, two), 2, 2), (("choose", x, x, two), 7, 2),
+        ):
+            self.assertEqual(expected, self.run_("value_of", e, (7,)), e)
+            self.assertEqual(names, self.run_("names_in", e), e)
+
+    def test_random_expressions(self):
+        rng = random.Random(359)
+        for _ in range(150):
+            e, values = expression(rng, 5), tuple(rng.randint(-4, 4) for _ in range(rng.randrange(4)))
+            self.assertEqual(value_of(e, values), self.run_("value_of", e, values), (e, values))
+            self.assertEqual(names_in(e), self.run_("names_in", e), e)
+
+    def test_a_deep_expression(self):
+        e = ("num", 1)
+        for _ in range(3000):
+            e = ("sum", (e, ("num", 1)))
+        self.assertEqual(3001, self.run_("value_of", e, ()))
+
+
 if __name__ == "__main__":
     unittest.main()

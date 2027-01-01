@@ -1,0 +1,64 @@
+# Arithmetic expressions as data: a tree with lists of children.
+
+type Expr =
+    Num(value: int)
+    Name(place: int in 0..)
+    Minus(left: Expr, right: Expr)
+    Sum(items: Exprs)
+    Product(items: Exprs)
+    Choose(test: Expr, positive: Expr, other: Expr)
+record Exprs(items: Expr...)
+record Ints(items: int...)
+
+# The value of an expression. A name is a place in the list of values, and 0 if there is none.
+fn value_of(e: Expr, values: Ints) -> int:
+    match e:
+        Num:
+            e.value
+        Name:
+            values[e.place] if e.place < len(values) else 0
+        Minus:
+            value_of(e.left, values) - value_of(e.right, values)
+        Sum:
+            sum_of(e.items, values, 0, 0)
+        Product:
+            product_of(e.items, values, 0)
+        Choose:
+            if 0 < value_of(e.test, values):
+                value_of(e.positive, values)
+            else:
+                value_of(e.other, values)
+
+# The items from place i on, added to what was found before. This is a loop: only the way down waits.
+fn sum_of(items: Exprs, values: Ints, i: int in 0.., found: int) -> int:
+    if i < len(items):
+        sum_of(items, values, i + 1, found + value_of(items[i], values))
+    else:
+        found
+
+# Each item waits for the rest, so nothing after a zero is looked at.
+fn product_of(items: Exprs, values: Ints, i: int in 0..) -> int:
+    if i < len(items):
+        let first = value_of(items[i], values)
+        0 if first == 0 else first * product_of(items, values, i + 1)
+    else:
+        1
+
+# How many names an expression uses, each time that it uses them.
+fn names_in(e: Expr) -> int in 0..:
+    match e:
+        Num:
+            0
+        Name:
+            1
+        Minus:
+            names_in(e.left) + names_in(e.right)
+        Sum:
+            names_from(e.items, 0)
+        Product:
+            names_from(e.items, 0)
+        Choose:
+            names_in(e.test) + names_in(e.positive) + names_in(e.other)
+
+fn names_from(items: Exprs, i: int in 0..) -> int in 0..:
+    names_in(items[i]) + names_from(items, i + 1) if i < len(items) else 0

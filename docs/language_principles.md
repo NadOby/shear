@@ -128,7 +128,8 @@ restoration of external resources.
   returns an ordinary result when it reaches it.
 - A call from outside is checked once at the entrance and gives the same
   structured error as the hosted machine. Today this check runs in Python, and the
-  caller must ask for it. Native code does not skip proven checks until a
+  caller must ask for it. The caller also
+  [measures nested data](experimental/GH-359.md) there. Native code does not skip proven checks until a
   measurement shows that they matter.
 - The change to native code is gradual. Python may translate the compiler ahead of
   time, and it stays to compare with. In the end

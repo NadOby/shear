@@ -440,8 +440,9 @@ is called. For example:
 - Integers have 64 bits.
 - Strings can be held and compared. Their length, items and parts are refused.
 - A function may call itself as the last thing it does, which is a loop. It may also wait for its
-  own result when an argument shows how often that can happen, such as `n - 1` down to 0. Functions
-  must not call each other in a circle.
+  own result when an argument shows how often that can happen, such as `n - 1` down to 0 or a part of a
+  tree. The same holds for functions that call each other.
+- `raise` is refused, except at the end of a `match` that names every shape.
 - The size of a result must be known before the call, or a proven contract must limit it.
 
 The pages of [GH-274](experimental/GH-274.md), [GH-316](experimental/GH-316.md),

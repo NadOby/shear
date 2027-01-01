@@ -149,6 +149,9 @@ def parse(function, chunks, root):
                 continue  # checked statically where the name is bound
             elif op == "LETBIND" and code[0] == ("LETCHECK", data[0]):
                 return finish(Node("let", at, (*take(1), tree(data[1])), data[0]))
+            elif op == "FAIL" and len(stack) == 2 and stack[0].op == "lit" and _decode(stack[0].data) == "no_shape":
+                # The end of a ``match``, where the contract leaves no value.
+                stack[:] = [Node("fail", at, take(2))]
             elif op == "END" and position == len(code) - 1 and len(stack) == 1:
                 return stack[0]
             else:
@@ -651,6 +654,9 @@ class Body:
         v = self.value(node.kids[0], env, guards)
         return None if v is None else {**env, node.data: v}
 
+    def op_fail(self, node, kids, temp):
+        self.ret(2)
+
     def op_int(self, node, kids, temp):
         return self.require(node, kids[0], INT, "int", node.data)
 
@@ -1138,6 +1144,7 @@ class Body:
 class Unit:
     def __init__(self, units, number, name, params, body, chunks, endless=False):
         self.endless = endless  # also accept loops that nothing proven ends
+        self.circle = ()  # the names of the functions that call each other, if it is one of them
         self.units, self.number, self.name, self.params = units, number, name, tuple(params)
         self.root, self.tree = body, parse(name, chunks, body)
         nodes = list(walk(self.tree))
@@ -1176,9 +1183,9 @@ def ordered(units):
             return
         active.add(unit)
         unit.depth, unit.waits = 0, unit.prefix
-        for call in unit.calls:
+        for call in unit.calls if not unit.circle else [one for name in unit.circle for one in units[name].calls]:
             callee = units.get(call.data)
-            if callee is unit:
+            if callee is unit or call.data in unit.circle:
                 continue
             if callee in active:
                 raise Refused(unit.name, call.at, "mutual recursion")
@@ -1199,6 +1206,22 @@ def ordered(units):
     for unit in units.values():
         visit(unit)
     return order
+
+
+def circles(units):
+    """Mark the functions that call each other."""
+    def reached(name):
+        found, left = set(), [name]
+        while left:
+            new = {call.data for call in units[left.pop()].calls if call.data in units} - found
+            found |= new
+            left += new
+        return found
+
+    below = {name: reached(name) for name in units}
+    for name, unit in units.items():
+        circle = tuple(sorted(one for one in below[name] if name in below[one]))
+        unit.circle = circle if len(circle) > 1 else ()
 
 
 def uniform(unit):
@@ -1357,25 +1380,29 @@ def translate(functions):
     return image(functions)
 
 
-def image(functions, endless=False, second=None):
+def image(functions, endless=False, second=None, circle=False):
     """``endless`` also accepts self tail calls without a proven end: see native_programs.
 
     ``second`` may still give the routines of a function that is refused here: see
-    native_contracts.
+    native_contracts. With ``circle`` it also gets the functions that call each other.
     """
     units = {}
     for number, (name, (params, body, chunks)) in enumerate(sorted(functions.items())):
         units[name] = Unit(units, number, name, params, body, chunks, endless)
     module, code, sizing = Module(), [], {}
+    if circle:
+        circles(units)
     for unit in ordered(units):
         try:
+            if unit.circle:
+                raise Refused(unit.name, unit.tree.at, "mutual recursion")
             code += routines(module, unit)
         except Refused as error:
             if second is None:
                 raise
             params, body, chunks = functions[unit.name]
             again = Unit(units, unit.number, unit.name, params, body, chunks, endless)
-            again.depth, again.waits = unit.depth, unit.waits
+            again.depth, again.waits, again.circle = unit.depth, unit.waits, unit.circle
             units[unit.name] = unit = again
             code += second(module, unit, error)
         code.append(public(unit))

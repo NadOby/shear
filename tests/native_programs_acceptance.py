@@ -123,6 +123,9 @@ EXPECTED = {"basic": (BASIC, BASIC_LIMITS, {"factorial": NOT_TAIL, "fib": NOT_TA
             "components": (COMPONENTS, [], {
                 **dict.fromkeys(("join_edges", "components", "count_components"), BUILT),
                 **dict.fromkeys(("count_up", "roots"), READS_ITSELF)}, {}),
+            # They run with native_recursion, see tests/native_recursion_acceptance.py.
+            "expressions": ({}, [], dict.fromkeys(
+                ("value_of", "sum_of", "product_of", "names_in", "names_from"), "mutual recursion"), {}),
             "graph": (GRAPH, [], dict.fromkeys(("add_new", "reach_from", "reachable"), READS_ITSELF), {}),
             "numbers": (NUMBERS, EDGES + [("quotient_from", (2**63 - 1, 1, 1, 1, 1), True)], {}, {})}
 
@@ -161,12 +164,13 @@ def check(stem, translator, proven, rng, root):
     assert named == {*same, *refused, *unending}, (
         f"{stem}: functions without an expectation {named ^ {*same, *refused, *unending}}")
     listed = [*same, *unending]
-    made = native.Program(state, listed)
-    built = native.translate(translator, made, root / stem)
-    assert not built.problems, built.problems
-    cases = [(name, draw(rng)) for name, draw in same.items() for _ in range(CASES)] + limits
-    _, tally = compare(made, built, cases, one_tuple)
-    print(f"{stem}: {len(cases)} cases, {tally}")
+    if listed:
+        made = native.Program(state, listed)
+        built = native.translate(translator, made, root / stem)
+        assert not built.problems, built.problems
+        cases = [(name, draw(rng)) for name, draw in same.items() for _ in range(CASES)] + limits
+        _, tally = compare(made, built, cases, one_tuple)
+        print(f"{stem}: {len(cases)} cases, {tally}")
     for name, reason in refused.items():
         got = refusal(translator, state, name, root / f"{stem}-{name}")
         assert got is not None and reason in got, f"{name} must be refused: {reason}; got {got}"
