@@ -122,8 +122,8 @@ restoration of external resources.
   size is known before the call.
 - If a size cannot be worked out, native compilation refuses the function unless
   a limit is declared or proven. The function still runs on the Python machine.
-- The depth of a recursion will be treated the same. Today native code refuses
-  most recursion that is not a tail call.
+- The depth of a recursion is treated the same. It must be
+  [proven](experimental/GH-359.md), or native code refuses the function.
 - A program that builds a list of unknown size takes a limit from its caller and
   returns an ordinary result when it reaches it.
 - A call from outside is checked once at the entrance and gives the same

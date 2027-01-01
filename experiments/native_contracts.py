@@ -122,6 +122,7 @@ class Limits:
     result: tuple  # lengths that a result that is a tuple cannot exceed
     lists: dict  # index of a parameter -> lengths that this list cannot exceed
     numbers: dict  # index of a parameter -> values that this integer cannot exceed
+    counts: frozenset = frozenset()  # indices of the parameters that are integers of 0 or more
 
 
 def formula(code, params, lists):
@@ -215,7 +216,10 @@ def limits(state, names):
                 most = greatest(clauses.requires, params[index], params, sized, integer)
                 if most:
                     (numbers if integer else lists)[index] = most
-        found[name] = Limits(never, result, lists, numbers)
+        counts = frozenset(
+            index for index, need in enumerate(needs) if kinds[index] == {"int"}
+            and (low := facts.bounds(program.types.fact(need)).low) is not None and low >= 0)
+        found[name] = Limits(never, result, lists, numbers, counts)
     return found
 
 
@@ -246,6 +250,8 @@ def bare(node):
 
 class Room:
     """Follows the code of one function and adds up the storage of one step."""
+
+    shrinks = frozenset()  # arguments, as atoms, that no self call makes larger: see native_recursion
 
     def __init__(self, unit, known):
         self.unit, self.known, self.steps, self.seen_before = unit, known, [], {}
@@ -285,7 +291,7 @@ class Room:
 
         def leaf(part, most):
             kind, index = part
-            if index in self.fixed:
+            if index in self.fixed or most and part in self.shrinks:
                 return atom(*part)
             limits = (self.known.numbers if kind == "param" else self.known.lists).get(index, ())
             if not most or part in through:
@@ -494,12 +500,16 @@ class Limited(Body):
     def size(self):
         """The size routine: the formula."""
         self.parameters = [V(*self.load_cell(self.at("%args", 16 * i))) for i in range(len(self.unit.params))]
+        self.allowed()
         self.store(self.amount(self.plan.total), "%bytes")
         self.store(0, "%count")
         self.ret(0)
         return "\n".join([f"define internal i32 @size{self.unit.number}"
                           "(ptr %args, ptr %bytes, ptr %count, ptr %shape, ptr %err) {", *(
             f"{label}:\n  " + "\n  ".join(lines) for label, lines in self.blocks), "}"])
+
+    def allowed(self):
+        """Refuse what no room is enough for. See native_recursion."""
 
     def begin(self, entry):
         if self.plan.kept is None:
@@ -642,6 +652,8 @@ class Translation:
     cannot wait for that, so it calls a second version of such a loop that relies on the contract.
     """
 
+    room = Room
+
     def __init__(self, functions, known):
         self.functions, self.known, self.twins = functions, known, {}
 
@@ -655,6 +667,15 @@ class Translation:
             raise Refused(error.function, error.node, f"{error}, and no contract limits the result")
         if unit.prefix:
             raise Refused(unit.name, unit.tree.at, "recursion that is not a tail call")
+        code = self.prepare(module, unit)
+        room = self.room(unit, unit.proven)
+        unit.need = room.total
+        body = Limited(module, unit, room, self.known)
+        run = body.build()
+        return [*code, *self.size(module, unit, room, body), run]
+
+    def prepare(self, module, unit):
+        """Let ``unit`` rely on its contract, and give it the versions of its callees that do."""
         code, units = [], dict(unit.units)
         for call in unit.calls:
             callee = units.get(call.data)
@@ -664,16 +685,15 @@ class Translation:
         unit.units, unit.proven = units, self.known[unit.name]
         unit.acc, unit.dynamic, unit.limited = None, True, True
         unit.sensitive = frozenset(range(len(unit.params)))
-        room = Room(unit, unit.proven)
-        unit.need = room.total
-        body = Limited(module, unit, room, self.known)
-        run = body.build()
-        sizer = Limited(module, unit, room, self.known)
+        return code
+
+    def size(self, module, unit, room, body):
+        sizer = type(body)(module, unit, room, self.known)
         size = sizer.size()
         unit.size_need, unit.run_need = sizer.need(), body.need()
         if strict.OVERHEAD + max(unit.size_need, unit.run_need) > strict.STACK - strict.RESERVE:
             raise Refused(unit.name, unit.root, "the native stack bound would be exceeded")
-        return [*code, size, run]
+        return [size]
 
     def twin(self, module, unit, code):
         if unit.name not in self.twins:

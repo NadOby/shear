@@ -57,6 +57,9 @@ needs a plan that the owner accepts first.
   machine written in SHEAR is part of it. The compiler alone may be enough. An interpreter could
   also help an editor or incremental compilation. Investigate it after step 6, before the point
   above is decided ([#341](https://github.com/NadOby/shear/issues/341)). Until then that machine gets no new work.
+- Names for integers of a fixed width, such as `U8` and `U32`, as a layer for calls to and from C. They
+  can be ordinary types in a shared file, so that the checker proves that a value fits. Look at it with
+  step 12.
 
 ## Native execution
 
