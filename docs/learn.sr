@@ -102,8 +102,9 @@ fn factorial(n):
 type UInt = int in 0..
 type Percent = int in 0..100
 
-# Types are optional. Where a function has them, they are proven for each call of it before anything
-# runs. Other mistakes, such as an index that is too large, still fail when they happen.
+# Types are optional. For each call that names the function they are proven before anything runs.
+# A call through a function value (section 6) is checked when it happens. Other mistakes, such as an
+# index that is too large, also fail when they happen.
 fn cents(euros: UInt, percent: Percent) -> UInt:
     euros * percent
 
@@ -170,7 +171,7 @@ fn value_of(e: Expr) -> int:
 # A shape is an ordinary list with its name in front.
 # Add(Num(1), Num(2)) -> ["add", ["num", 1], ["num", 2]]
 
-# `...` after the type of a field means any number of items. This is a list of numbers and nothing else.
+# `...` after the type of a field means any number of items. This is a list of numbers only.
 record Numbers(items: int...)
 
 fn sum(numbers: Numbers, i: UInt, total: int) -> int:
@@ -212,7 +213,7 @@ fn half(n: UInt) -> int:
 # half(8) -> 4
 # half(7) -> fails: half: odd
 
-# `catch` gives ["ok", value] or ["failed", error]. With kinds after the call, it catches only those.
+# `catch` gives ["ok", value] or ["failed", error]. With kinds after the call it catches only those.
 # catch(half(8)) -> ["ok", 4]
 fn half_or(n: UInt, other):
     let r = catch(half(n), "odd")

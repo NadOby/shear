@@ -57,9 +57,13 @@ class Learn(unittest.TestCase):
     def test_every_function_is_used(self):
         """Each comment with an arrow is a call, and the calls reach every function."""
         self.assertEqual(self.text.count("->") - len(re.findall(r"^fn .* -> ", self.text, re.M)), len(self.calls))
-        bodies = {name: set(re.findall(r"\w+", re.sub("#.*", "", body))) for name, body in FUNCTION.findall(self.text)}
+
+        def names(code):  # without texts, fields and comments
+            return set(re.findall(r"\w+", re.sub(r'"[^"]*"|(?<!\.)\.[a-z]\w*|#.*', "", code)))
+
+        bodies = {name: names(body) for name, body in FUNCTION.findall(self.text)}
         self.assertEqual(set(functions(load(parse(self.text)))), set(bodies))
-        left, reached = [{word for _, (call, _) in self.calls for word in re.findall(r"\w+", call)}], set()
+        left, reached = [names(call) for _, (call, _) in self.calls], set()
         while left:
             new = left.pop() & set(bodies) - reached
             reached |= new
