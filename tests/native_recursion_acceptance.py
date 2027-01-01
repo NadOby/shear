@@ -1,0 +1,296 @@
+"""GH-359: native recursion with a proven depth gives the hosted results.
+
+    python3 -B -m tests.native_recursion_acceptance [--seed N] [--programs N]
+
+The room of each call is predicted here from the arguments, without the translator: the depth
+times a frame of 24 bytes and 16 for each value that the waiting call still needs. Each call runs
+in exactly that room, which ends at a protected page, and once with room to spare. Needs the LLVM
+tools that tests/native_functions_harness.py names; tests/native_checks.py runs this.
+"""
+import argparse
+import random
+import sys
+import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from experiments import native_recursion
+from shear import EntityID
+from shear.contracts import check_state
+from shear.lang import load
+from shear.syntax import parse
+from tests import native_functions_harness as native
+from tests import native_contracts_acceptance as contracts
+from tests.native_contracts_acceptance import area, built, numbers
+from tests.test_programs import PROGRAMS
+
+LINKS = """
+record Ints(items: int...)
+fn sum_to(n: int in 0..) -> int:
+    if n == 0:
+        0
+    else:
+        n + sum_to(n - 1)
+
+# The call waits in the middle of an expression, with values on both sides.
+fn mixed(n: int in 0.., a: int, b: int) -> int:
+    if n == 0:
+        a - b
+    else:
+        let twice = a + a
+        (twice - b) + (mixed(n - 1, b, a - n) - (n + twice))
+
+# Two calls wait in each other.
+fn nested(n: int in 0.., a: int) -> int:
+    if n == 0:
+        a + 1
+    elif a < 0:
+        0 - a
+    else:
+        nested(n - 1, nested(n - 1, a) - 3)
+
+# A tail call between waiting calls starts the same level again.
+fn zigzag(n: int in 0.., turn: bool, a: int) -> int:
+    if n == 0:
+        a
+    elif turn:
+        zigzag(n, false, a + 1)
+    else:
+        2 * zigzag(n - 1, true, a) - a
+
+# The list gets shorter. Each call needs room for its own part.
+fn sum_list(t: Ints) -> int:
+    if len(t) == 0:
+        0
+    else:
+        t[0] + sum_list(t[1:])
+
+# The condition waits, and both branches go on with the rest.
+fn parity(n: int in 0..) -> bool:
+    if n == 0:
+        true
+    else:
+        (false if parity(n - 1) else true)
+
+fn chooses(n: int in 0.., a: int) -> int | str:
+    if n == 0:
+        "end" if a == 3 else a
+    else:
+        let below = chooses(n - 1, a)
+        let more = (chooses(n - 1, a + 1) if below == a else 7)
+        n if more == "end" else below
+
+# Errors come from any depth and name the place.
+fn fails(n: int in 0.., t: Ints) -> int:
+    if n == 0:
+        t[0]
+    else:
+        1 + fails(n - 1, t) * t[n]
+
+# One recursion waits above another.
+fn outer(n: int in 0..) -> int:
+    if n == 0:
+        0
+    else:
+        sum_to(n) + outer(n - 1)
+
+fn wraps(n: int in 0..) -> int:
+    sum_to(n + 1) + sum_to(n)
+"""
+
+
+def basic():
+    return (PROGRAMS / "basic.sr").read_text(encoding="utf-8")
+
+
+def frame(values):
+    return 24 + 16 * values
+
+
+ROOM = {
+    "factorial": lambda n: n * frame(1),
+    "fib": lambda n: n * frame(1),
+    "sum_to": lambda n: n * frame(1),
+    "mixed": lambda n, a, b: n * frame(3),
+    "nested": lambda n, a: n * frame(1),
+    "zigzag": lambda n, turn, a: n * frame(1),
+    "sum_list": lambda t: len(t) * (frame(1) + area(len(t) - 1)) + area(len(t) - 1),
+    "parity": lambda n: n * frame(0),
+    "chooses": lambda n, a: n * frame(2),
+    "fails": lambda n, t: n * frame(2),
+    "outer": lambda n: n * frame(1) + n * frame(1),
+    "wraps": lambda n: (n + 1) * frame(1),
+}
+
+
+def few(rng, most):
+    return rng.randrange(most)
+
+
+DRAWS = {
+    "factorial": lambda rng: (few(rng, 21),),
+    "fib": lambda rng: (few(rng, 12),),
+    "sum_to": lambda rng: (rng.choice((few(rng, 9), few(rng, 2000))),),
+    "mixed": lambda rng: (few(rng, 40), rng.randint(-9, 9), rng.randint(-9, 9)),
+    "nested": lambda rng: (few(rng, 8), rng.randint(-2, 9)),
+    "zigzag": lambda rng: (few(rng, 30), rng.random() < .5, rng.randint(-3, 3)),
+    "sum_list": lambda rng: (numbers(rng, 20),),
+    "parity": lambda rng: (few(rng, 50),),
+    "chooses": lambda rng: (few(rng, 8), rng.randint(0, 4)),
+    "fails": lambda rng: (few(rng, 7), numbers(rng, 9)),
+    "outer": lambda rng: (few(rng, 30),),
+    "wraps": lambda rng: (few(rng, 30),),
+}
+
+
+def compare(rng, count, directory):
+    text = basic() + LINKS
+    state = load(parse(text))
+    assert not check_state(state), check_state(state)[0]
+    names = [line[3:].partition("(")[0] for line in text.splitlines() if line.startswith("fn ")]
+    made, image = built(state, [name for name in names if name != "endless"], directory, native_recursion)
+    assert not image.problems, image.problems
+    for name, draw in DRAWS.items():
+        tally = contracts.compare(made, image, [(name, draw(rng)) for _ in range(count)], ROOM)
+        print(f"{name}: {tally}", flush=True)
+
+
+RECORDS = "record Ints(items: int...)\n"
+# (why, text, part of the reason). The function is f.
+REFUSED = [
+    ("the same number again", "fn f(n: int in 0..) -> int:\n    if n == 0:\n        0\n    else:\n        1 + f(n)\n",
+     "no proven limit"),
+    ("a number that can be below 0", "fn f(n: int) -> int:\n    if n == 0:\n        0\n    else:\n        1 + f(n - 1)\n",
+     "no proven limit"),
+    ("a step of 0", "fn f(n: int in 0..) -> int:\n    if n == 0:\n        0\n    else:\n        1 + f(n - 0)\n",
+     "no proven limit"),
+    ("one call gets smaller and the other does not", """
+fn f(n: int in 0.., m: int in 0..) -> int:
+    if n == 0 or m == 0:
+        0
+    elif n < m:
+        1 + f(n - 1, m)
+    else:
+        1 + f(n, m - 1)
+""", "no proven limit"),
+    ("a tail call makes it larger", """
+fn f(n: int in 0..) -> int:
+    if n == 0:
+        0
+    elif n == 7:
+        f(n + 9)
+    else:
+        1 + f(n - 1)
+""", "no proven limit"),
+    ("a part that is as long", RECORDS + """
+fn f(t: Ints) -> int:
+    if len(t) == 0:
+        0
+    else:
+        1 + f(t[0:len(t)])
+""", "no proven limit"),
+    ("a result that can be a list", RECORDS + """
+fn f(n: int in 0..) -> Ints:
+    if n == 0:
+        []
+    else:
+        [n, ...f(n - 1)]
+""", "its result can be a list"),
+    ("no result type", "fn f(n: int in 0..):\n    if n == 0:\n        0\n    else:\n        1 + f(n - 1)\n",
+     "its result can be a list"),
+    ("a depth above it that changes", """
+fn g(n: int in 0..) -> int:
+    if n == 0:
+        0
+    else:
+        1 + g(n - 1)
+fn f(n: int in 0..) -> int:
+    if n == 0:
+        0
+    else:
+        1 + f(n - 1) + g(f(n - 1) * f(n - 1))
+""", None),
+    ("two functions that call each other", """
+fn g(n: int in 0..) -> int:
+    if n == 0:
+        0
+    else:
+        1 + f(n - 1)
+fn f(n: int in 0..) -> int:
+    if n == 0:
+        0
+    else:
+        1 + g(n - 1)
+""", "mutual recursion"),
+]
+
+
+def refusals(directory):
+    for why, text, reason in REFUSED:
+        if reason is None:  # the contract does not hold, so it does not get this far
+            assert check_state(load(parse(text))), why
+            continue
+        state = load(parse(text))
+        assert not check_state(state), (why, check_state(state)[0])
+        names = ["f"] + ["g"] * ("fn g(" in text)
+        try:
+            built(state, names, directory, native_recursion)
+        except native.Refused as error:
+            assert reason in str(error), f"{why}: {error}"
+        else:
+            raise AssertionError(f"{why}: accepted")
+    print(f"refused: {len(REFUSED)}")
+
+
+DEEP = """
+fn down(n: int in 0..) -> int:
+    if n == 0:
+        0
+    else:
+        1 + down(n - 1)
+
+fn twice(n: int in 0..) -> int:
+    if n == 0:
+        0
+    else:
+        1 + down(n) + twice(n - 1)
+"""
+
+
+def depths(directory):
+    """The hosted limit of 100,000 waiting calls: below it results agree, and above it native
+    code does not start."""
+    made, image = built(load(parse(DEEP)), ["down", "twice"], directory, native_recursion)
+    most = native_recursion.DEEPEST
+    contracts.compare(made, image, [("down", (most,)), ("down", (5000,)), ("twice", (60,))], {
+        "down": lambda n: n * frame(0), "twice": lambda n: n * frame(1) + n * frame(0)})
+    for name, n in (("down", most + 1), ("down", 2**62), ("down", 2**63 - 1), ("twice", most // 2 + 1)):
+        status = native.run(image, made, [lambda at, a=(name, (n,)): unsupported(at, *a)])
+        assert not status[0], f"{name}({n}): {status[0]}"
+    print("depths passed")
+
+
+def unsupported(image, name, args):
+    inputs = native.place(args)
+    out = image.out.start
+    status, _ = image.call(image.symbols[EntityID(name)][0], inputs[-1].start,
+                           out + native.ERROR_BYTES + 16, out)
+    assert status == native.UNSUPPORTED, f"status {status}"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
+    parser.add_argument("--seed", type=int, default=random.randrange(2**32))
+    options = parser.parse_args()
+    native.require_tools()
+    print(f"seed {options.seed}", flush=True)
+    rng, start = random.Random(options.seed), time.monotonic()
+    with TemporaryDirectory() as directory:
+        refusals(Path(directory))
+        depths(Path(directory) / "depths")
+        compare(rng, 30, Path(directory) / "functions")
+    print(f"native recursion passed in {time.monotonic() - start:.0f} s")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
