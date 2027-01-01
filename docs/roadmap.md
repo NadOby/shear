@@ -58,7 +58,7 @@ like a defect in code. In a record of an earlier ticket, keep the results and
 correct only what the page says about the present. The documents are working material, so a separate search for outdated
 text should rarely be needed.
 
-**Decided.** Every part of the design and of this process has a written answer to
+**Decided.** Every part of the design and of this process needs a written answer to
 "why?". [Questions to ask](questions.md) lists more, also for corner cases. Ask them
 in each plan, and with a scan after each step of the order of work.
 

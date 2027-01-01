@@ -5,7 +5,7 @@ to ask on purpose about the design, the process and corner cases, and what was f
 
 **Decided:**
 
-Every part of the design and of the process has a written answer to at least one
+Every part of the design and of the process needs a written answer to at least one
 question: **why?** Without an answer it is an open point, and not a decision.
 
 ## When
@@ -21,6 +21,7 @@ question: **why?** Without an answer it is an open point, and not a decision.
 
 Each scan also takes one older area, such as identity, cells, activation, the prover, native code,
 the tests or the workflow, and asks the questions about it. So in time every part gets its turn.
+Note the area and the month under Results.
 
 ## Questions about a part of the design or the process
 
@@ -99,6 +100,8 @@ Spend at most a few hours on one scan. Stop when the questions are done, and say
 - Does the time or the size double with each small addition?
 
 ## Results
+
+Areas asked about so far: none. The first is chosen after step 4.
 
 | Case | Found | State |
 | --- | --- | --- |
