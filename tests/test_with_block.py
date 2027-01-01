@@ -330,6 +330,8 @@ class KnowledgeTests(Case):
         # A claim that is wrong does not say so, and neither does the next one.
         with mock.patch.object(linear, "contradictory", return_value=None):
             self.refuse(typed + main.format("d", "need(0, b)"), result="violated", gave_up=None)
+        # Other failures are not about integers.
+        self.refuse(need + main.format("d", "need(1)"), clause="arity", gave_up=None)
         for needs, call in ((need, "(need({0}, b), need(b, {0}))"), (typed, "(need({0} - b, b), need(b - {0}, b))")):
             asked = []
 
@@ -1072,6 +1074,9 @@ class LinearTests(unittest.TestCase):
             ((*linear.at_most(zero, a), *linear.less(a, linear.number(3)), *linear.different(a, zero),
               *linear.different(a, one)), False),
             (linear.different(a, a), True),
+            # Halves satisfy these, integers do not.
+            ((*linear.at_most(c, a.times(3)), *linear.at_most(a.times(2) + c.times(3), one),
+              *linear.at_most(one, b.times(2) + c), *linear.at_most(b.times(3), c.times(2) + 2)), True),
             # 0 and 1 are excluded, each seen from its own side.
             ((*linear.at_most(zero, a), *linear.at_most(a, one), *linear.different(a, zero), *linear.different(one, a)), True),
             ((*linear.at_most(zero, a), *linear.at_most(a, one), *linear.different(zero, a), *linear.different(a, one)), True),
@@ -1161,7 +1166,9 @@ class LinearTests(unittest.TestCase):
         a, b, c = map(linear.atom, "abc")
         relations = (*linear.less(a, b), *linear.less(b, c), *linear.less(c, a))
         self.assertIs(linear.contradictory(relations), True)
-        self.assertIs(linear.contradictory(relations, 5), None)
+        # Three rows with two factors are looked at, which is not enough.
+        for work, known in ((5, None), (6, None), (100, True)):
+            self.assertIs(linear.contradictory(relations, work), known)
         for bits, known in ((512, True), (513, None)):
             huge = 2 ** (bits - 1)
             self.assertIs(linear.contradictory((("le", a + huge), ("le", a.times(-1)))), known)
@@ -1182,7 +1189,7 @@ class LinearTests(unittest.TestCase):
 
     def test_splits_have_a_limit(self):
         """Each number is -1 or 1, and only all of them together are impossible."""
-        for count, known in ((3, True), (linear.SPLITS + 8, None)):
+        for count, known in ((3, True), (linear.SPLITS + 1, True), (linear.SPLITS + 2, None)):
             relations, total = [], linear.NOTHING
             for at in range(count):
                 one = linear.atom(at)

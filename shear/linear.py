@@ -93,10 +93,10 @@ class _Work:
     def __init__(self, left: int) -> None:
         self.left = left
 
-    def spend(self, factors: int, size: int = 0) -> None:
+    def spend(self, factors: int, size: int) -> None:
         """``size`` is the number of bits in a factor."""
 
-        self.left -= (factors + 1) * (1 + size // 64)
+        self.left -= factors * (1 + size // 64)
 
         if self.left < 0:
             raise _Spent
@@ -231,7 +231,7 @@ def _look(forms: list[Form], apart: list[Form], work: _Work) -> Open | None:
     found, and ``apart`` for both.
     """
 
-    work.spend(sum(len(form.terms) for form in forms))  # also if nothing has to be exchanged
+    work.spend(sum(len(form.terms) for form in forms), 0)  # also if nothing has to be exchanged
     solved = _solved(forms, apart, work)
 
     if solved is None:
