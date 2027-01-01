@@ -826,48 +826,49 @@ class _Walk:
             self.sums[symbol, (*path, "len")] = found
 
             if deeper:
-                front, rest = self.items(node, scope)
+                front, _, rest = self.items(node, scope)
 
                 for at, item in enumerate(front[:facts.PARTS]):
                     self.describe((symbol, (*path, at)), item, scope, store, deeper - 1)
 
-                if isinstance(rest, tuple):
+                if rest is not None:
                     (one, other), skipped = rest
 
                     for at in range(len(front), facts.PARTS):
                         self.same[symbol, (*path, at)] = one, (*other, skipped + at - len(front))
 
-    def items(self, node: Any, scope: Scope) -> tuple[tuple[Any, ...], tuple[Place, int] | bool]:
-        """What the first items of a tuple are, if they exist: expressions, and then the items of
-        a place from a number on. Instead of the second, True if there are no more, else False."""
+    def items(self, node: Any, scope: Scope) -> tuple[tuple[Any, ...], int | None, tuple[Place, int] | None]:
+        """What the first items of a tuple are, if it is that long: expressions, and then the
+        items of a place from a number on. Between them is how many of the expressions are there
+        in any case. It is None if the tuple has all of them and no more."""
 
         if (place := self.place(node, scope)) is not None:
-            return (), (place, 0)
+            return (), 0, (place, 0)
 
         relation = self.node(node)
         roles = relation.roles
 
         if relation.kind == "tuple":
-            return roles["items"], True
+            return roles["items"], None, None
 
         if relation.kind == "concat":
-            front, rest = self.items(roles["left"], scope)
+            front, sure, _ = self.items(roles["left"], scope)
 
-            if rest is not True:  # the second tuple starts at an unknown place
-                return front, False
+            if sure is not None:  # the right one starts after an unknown number of items
+                return front[:sure], sure, None
 
-            more, rest = self.items(roles["right"], scope)
-            return (*front, *more), rest
+            more, sure, rest = self.items(roles["right"], scope)
+            return (*front, *more), None if sure is None else len(front) + sure, rest
 
         if relation.kind == "slice":
             start = self.node(roles["start"])
 
             if start.kind == "lit" and type(start.payload) is int and start.payload >= 0:
-                front, rest = self.items(roles["tuple"], scope)
+                front, _, rest = self.items(roles["tuple"], scope)
                 more = max(0, start.payload - len(front))
-                return front[start.payload:], (rest[0], rest[1] + more) if isinstance(rest, tuple) else False
+                return front[start.payload:], 0, rest and (rest[0], rest[1] + more)
 
-        return (), False
+        return (), 0, None
 
     def origin(self, place: Place) -> Place:
         """The same place by the name that it had first."""
