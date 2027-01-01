@@ -1,10 +1,5 @@
 # Which nodes of a graph are connected, by union-find (GH-275).
-
-# The numbers of some nodes.
-record Nodes(items: int in 0.. ...)
-
-# Node n is at place n and holds the nodes that its edges lead to. An edge connects both ways.
-record Graph(nodes: Nodes...)
+# An edge connects both ways. It needs shared/graphs.sr.
 
 # In a table of parents, place n holds a smaller node that is connected with n, or n itself. So the
 # parents of a node lead down to the smallest node that is known to be connected with it, its root.

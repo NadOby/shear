@@ -569,7 +569,24 @@ python3 -m shear programs/basic.sr factorial 5      # prints 120
 python3 -m shear programs/basic.sr sum_from '[1, 2, 3]' 0 0
 ```
 
-An argument is a data literal (section 3). The shell removes quotes, so write `'"text"'` and
+A program can be in several files. Name all of them, before the function:
+
+```sh
+python3 -m shear programs/graph.sr programs/shared/graphs.sr reachable '[[1], [2], []]' 0 1 5
+```
+
+**Decided:**
+
+- The files together are one program with one global scope, as if their text were in one file. Their order
+  means nothing. There is no new syntax, and a file does not say which others it needs.
+- A file holds whole declarations. A name is declared once in all files together, and the error names
+  both places.
+- An error in the text names its file. The program itself does not know the files.
+
+Every argument that ends in `.sr` and follows the first file directly is a file too. In Python,
+`parse_files` takes pairs of a name and a text.
+
+An argument of a function is a data literal (section 3). The shell removes quotes, so write `'"text"'` and
 `'[1, 2]'`. The result is printed as a literal too. What has none, such as a function, is shown in
 angle brackets. A list that is nested too deeply cannot be used. The limit is a few hundred levels for
 an argument and about a thousand for a result.
@@ -594,4 +611,6 @@ The list of functions does not check contracts.
 
 **Open:**
 
-How a program prints something itself. Today only the result is printed.
+- How a program prints something itself. Today only the result is printed.
+- A real `import`, where a file says what it needs and what others may use. It needs its own design
+  ([name resolution](name_resolution.md#8-open)).

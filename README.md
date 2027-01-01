@@ -543,7 +543,8 @@ Name resolution is intended to operate through semantic scope and graph
 relations rather than requiring namespaces as a fundamental semantic primitive.
 
 Today a program has one global scope
-([`docs/name_resolution.md`](docs/name_resolution.md)). Modules, visibility and
+([`docs/name_resolution.md`](docs/name_resolution.md)), also when it is read
+from [several files](docs/syntax.md#9-running-a-program). Modules, visibility and
 import remain open.
 
 ## 20. Entry points

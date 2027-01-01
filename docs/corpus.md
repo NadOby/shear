@@ -184,6 +184,7 @@ recorded, now tier 2 examples. What each needed, as first written:
 
 **Decided:** the corpus consists of ordinary SHEAR programs that are loaded from disk (GH-316).
 New programs are text files in `programs/`, with types and conditions where they say something.
+What several programs use is in `programs/shared/`, and a program says in a comment which of those files it needs.
 `tests/test_programs.py` compares their results with Python. `tests/native_programs_acceptance.py`
 compares native code with the hosted machine, and fails if a function has no expectation there.
 `tests/native_contracts_acceptance.py` does the same for functions that need their contract.

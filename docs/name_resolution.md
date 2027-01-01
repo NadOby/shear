@@ -163,7 +163,8 @@ The following are deliberately not decided by task 15:
 
 - explicit program-root representation;
 - module entities and ownership;
-- import and export syntax;
+- import and export syntax (today [several files](syntax.md#9-running-a-program) are joined into one
+  program with one global scope);
 - qualified names;
 - cross-module ambiguity;
 - source syntax for declaring top-level continuity, including renames;

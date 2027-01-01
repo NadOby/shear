@@ -201,8 +201,8 @@ semantic and security gates.
   incremental lowering counts, continuity-corpus identity claims and fold
   provenance (`docs/graph_ledger.md`).
 - `syntax/`: text syntax version 0 over `lang.py`, split into `lexer`,
-  `parser`, `printer`, `layout` and shared `types` and `forms`: `parse` (text to the
-  input format, over an optional base), `render` and `render_program` (graph
+  `parser`, `files` (programs on disk), `printer`, `layout` and shared `types` and `forms`:
+  `parse` (text to the input format, over an optional base), `parse_files` (one program from several texts), `render` and `render_program` (graph
   form to text, `raw(...)` for what the syntax cannot write). Import-only.
 - `reconcile.py`: edited complete source to a graph transformation
   (`reconcile`): parses and resolves the edited program, preserves
@@ -219,8 +219,9 @@ semantic and security gates.
   code that is still running. `runtime` imports it when it checks, because it reads graph
   form.
 - `explain/`: prints the contracts of a program and how each claim is established, by observing
-  the walk of `contracts`. `python3 -m shear.explain FILE.sr`.
-- `command.py`: runs a function of a program file. `python3 -m shear FILE.sr FUNCTION ARGUMENT ...`
+  the walk of `contracts`. `python3 -m shear.explain FILE.sr ...`.
+- `command.py`: runs a function of a program in one or more files.
+  `python3 -m shear FILE.sr ... FUNCTION ARGUMENT ...`
   (`docs/syntax.md` section 9).
 - `cells.py`, `runtime.py`: `CellDeclaration(constraint, initial)`;
   `Runtime` holds cell content outside `StateID`, checks constraints
