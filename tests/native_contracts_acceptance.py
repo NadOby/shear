@@ -596,14 +596,14 @@ fn f(a: Ints, n: int, m: int, s: str) -> Ints | none:
     print(f"limits from contracts: {len(LIMITS)}")
 
 
-def built(state, names, directory):
+def built(state, names, directory, translator=native_contracts):
     made = native.Program(state, names)
     known = native_contracts.limits(state, [*made.functions])
 
     class Given:  # in place of a fresh process, which passes on the functions only
         def request(self, _action, functions):
             try:
-                image = native_contracts.translate(
+                image = translator.translate(
                     functions, {hidden: known[made.names[hidden]] for hidden in functions
                                 if made.names[hidden] in known})
             except native_contracts.Refused as error:

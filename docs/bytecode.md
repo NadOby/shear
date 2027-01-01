@@ -439,10 +439,11 @@ is called. For example:
 
 - Integers have 64 bits.
 - Strings can be held and compared. Their length, items and parts are refused.
-- A function may call itself only in the forms that the translator turns into loops. Functions
+- A function may call itself as the last thing it does, which is a loop. It may also wait for its
+  own result when an argument shows how often that can happen, such as `n - 1` down to 0. Functions
   must not call each other in a circle.
 - The size of a result must be known before the call, or a proven contract must limit it.
 
-The pages of [GH-274](experimental/GH-274.md), [GH-316](experimental/GH-316.md) and
-[GH-329](experimental/GH-329.md) give the details. The
+The pages of [GH-274](experimental/GH-274.md), [GH-316](experimental/GH-316.md),
+[GH-329](experimental/GH-329.md) and [GH-359](experimental/GH-359.md) give the details. The
 [order of work](roadmap_active.md#order-of-work) says what comes next.
