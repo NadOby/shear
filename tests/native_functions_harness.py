@@ -358,14 +358,24 @@ def cycles(text):
 # -- values in memory ----------------------------------------------------------
 
 def supported(value):
-    if value is None or type(value) in (bool, str, *IDENTITIES.values()):
-        return True
-    if type(value) is int:
-        return -2**63 <= value < 2**63
-    if isinstance(value, CanonicalNode) and value[1] in ("entity_id", "version_id", "state_id"):
-        return True
-    items = machine._items(value)
-    return items is not None and all(map(supported, items))
+    left, seen = [value], {}
+    while left:
+        value = left.pop()
+        if value is None or type(value) in (bool, str, *IDENTITIES.values()):
+            continue
+        if type(value) is int:
+            if -2**63 <= value < 2**63:
+                continue
+            return False
+        if isinstance(value, CanonicalNode) and value[1] in ("entity_id", "version_id", "state_id"):
+            continue
+        items = machine._items(value)
+        if items is None:
+            return False
+        if id(value) not in seen:
+            seen[id(value)] = value  # held, so that its id stays its own
+            left += items
+    return True
 
 
 def encode(args):
@@ -405,7 +415,13 @@ def encode(args):
 
     for value in args:
         blobs.append(bytearray())
-        cell(value)
+        left = [value]
+        while left:  # inner tuples first, as Python cannot call itself once for each level of deep data
+            inner = [one for one in left[-1] if type(one) is tuple and id(one) not in seen] if type(left[-1]) is tuple else []
+            if inner:
+                left += reversed(inner)
+            else:
+                cell(left.pop())
     blobs.append(bytearray())
     cells(args)
     return blobs, pointers

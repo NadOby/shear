@@ -187,7 +187,9 @@ New programs are text files in `programs/`, with types and conditions where they
 What several programs use is in `programs/shared/`, and a program says in a comment which of those files it needs.
 `tests/test_programs.py` compares their results with Python. `tests/native_programs_acceptance.py`
 compares native code with the hosted machine, and fails if a function has no expectation there.
-`tests/native_contracts_acceptance.py` does the same for functions that need their contract.
+`tests/native_contracts_acceptance.py` does the same for functions that need their contract, and
+`tests/native_recursion_acceptance.py` for functions that wait for their own result or call each other, such as
+[expressions.sr](../programs/expressions.sr).
 
 The programs of `shear/examples/` are text files too. Their expected results stay in the Python
 modules beside them. Since GH-334, 22 of them have types and contracts. The other four replace

@@ -613,9 +613,9 @@ def built(state, names, directory, translator=native_contracts):
     return made, native.translate(Given(), made, directory)
 
 
-def examine(image, name, args, expected, need, kept=True):
+def examine(image, name, args, expected, need, kept=True, entrance=tuple):
     """One call. ``kept`` says that the arguments keep the contract."""
-    inputs = native.place(args)
+    inputs = native.place(entrance(args))
     before = [region.bytes() for region in inputs]
     at, (size, call) = inputs[-1].start, image.symbols[EntityID(name)]
     error, root = image.out.start, image.out.start + native.ERROR_BYTES
@@ -661,8 +661,9 @@ def examine(image, name, args, expected, need, kept=True):
         region.release()
 
 
-def compare(made, image, cases, room=ROOM, outside=False):
-    """``outside`` are cases whose arguments break the contract."""
+def compare(made, image, cases, room=ROOM, outside=False, entrance=tuple):
+    """``outside`` are cases whose arguments break the contract. ``entrance`` adds what native code
+    needs to know about them: see native_recursion."""
     checks, tally = [], {}
     for name, args in cases:
         expected, _ = made.hosted(name, args)
@@ -670,7 +671,7 @@ def compare(made, image, cases, room=ROOM, outside=False):
             assert expected[0] == "error" and "contract_rejected" in expected[1], f"{name}{args} keeps its contract"
         need = room[name](*args) if room and not outside else None
         tally[expected[0]] = tally.get(expected[0], 0) + 1
-        checks.append(lambda at, a=(name, args, expected, need, not outside): examine(at, *a))
+        checks.append(lambda at, a=(name, args, expected, need, not outside, entrance): examine(at, *a))
     messages = native.run(image, made, checks)
     bad = [f"{name}{args!r:.200}: {message}" for (name, args), message in zip(cases, messages, strict=True)
            if message]

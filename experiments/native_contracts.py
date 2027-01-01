@@ -31,7 +31,8 @@ __all__ = ["Limits", "Refused", "limits", "refused", "translate"]
 
 # -- formulas ------------------------------------------------------------------
 # A formula is a sum, (constant, ((atom, factor), ...)), so equal parts always meet. An atom is
-# ("param", i), an integer argument, ("len", i), the length of a list argument, or
+# ("param", i), an integer argument, ("len", i), the length of a list argument, ("height", i) or
+# ("path", i), measures of nested data that native_recursion explains, or
 # ("mul", a, b) or ("max", a, b) of two formulas.
 
 LARGEST = 4000  # parts of one formula
@@ -69,7 +70,7 @@ def mul(a, b):
 def positive(one):
     """Whether a formula is certainly 0 or more."""
     return one[0] >= 0 and all(factor > 0 and (
-        part[0] == "len" or part[0] == "max" and any(map(positive, part[1:]))) for part, factor in one[1])
+        part[0] in ("len", "height", "path") or part[0] == "max" and any(map(positive, part[1:]))) for part, factor in one[1])
 
 
 def greater(a, b):
@@ -101,7 +102,7 @@ def swap(one, leaf, most):
     found = number(one[0])
     for part, factor in one[1]:
         above = most and factor > 0
-        if part[0] in ("param", "len"):
+        if part[0] not in ("mul", "max"):
             new = leaf(part, above)
         else:
             a, b = (swap(inner, leaf, above and part[0] == "max") for inner in part[1:])
@@ -293,7 +294,7 @@ class Room:
             kind, index = part
             if index in self.fixed or most and part in self.shrinks:
                 return atom(*part)
-            limits = (self.known.numbers if kind == "param" else self.known.lists).get(index, ())
+            limits = {"param": self.known.numbers, "len": self.known.lists}.get(kind, {}).get(index, ())
             if not most or part in through:
                 return None
             return self.first_of(limits, lambda limit: self.entry(limit, True, (*through, part)))
@@ -394,8 +395,10 @@ class Room:
 
     def meet(self, one, call, env):
         """A formula about the parameters of ``call`` as one about ours that is not smaller, or None."""
-        return swap(one, lambda part, most: (self.value if part[0] == "param" else self.length)(
-            call.kids[part[1]], env, most), True)
+        return swap(one, lambda part, most: self.measured(part[0], call.kids[part[1]], env, most), True)
+
+    def measured(self, kind, node, env, most):
+        return {"param": self.value, "len": self.length}[kind](node, env, most)
 
     def keeps(self, callee, call, env):
         """The greatest length of the list that ``call`` returns, or None."""
@@ -421,7 +424,7 @@ class Room:
             a, b = (self.walk(kid, env, False) for kid in node.kids[1:])
             then((greater(a[0], b[0]), greater(a[1], b[1])))
             return stay, high
-        step = node.op == "call" and node.data == self.unit.name
+        step = node.op == "call" and node.data in (self.unit.circle or (self.unit.name,))
         for index, kid in enumerate(node.kids):
             into = step and index == self.kept and self.extends(kid, env)
             then(self.walk(kid, env, into or node.op == "concat" or joined and node.op == "tuple"))
@@ -488,6 +491,8 @@ class Limited(Body):
                 found = self.op(f"select i1 {self.op(f'icmp eq i64 {v.t}, {INT}')}, i64 {v.p}, i64 0")
             elif kind == "len":
                 found = self.length(self.parameters[operands[0]])
+            elif kind in ("height", "path"):  # the entrance puts them behind the arguments
+                found = self.load(self.at("%args", 16 * (len(self.parameters) + 2 * operands[0] + (kind == "path")) + 8))
             else:
                 a, b = map(self.amount, operands)
                 found = self.checked("mul", a, b, "s") if kind == "mul" else self.op(
@@ -652,7 +657,7 @@ class Translation:
     cannot wait for that, so it calls a second version of such a loop that relies on the contract.
     """
 
-    room = Room
+    room, limited = Room, Limited
 
     def __init__(self, functions, known):
         self.functions, self.known, self.twins = functions, known, {}
@@ -670,7 +675,7 @@ class Translation:
         code = self.prepare(module, unit)
         room = self.room(unit, unit.proven)
         unit.need = room.total
-        body = Limited(module, unit, room, self.known)
+        body = self.limited(module, unit, room, self.known)
         run = body.build()
         return [*code, *self.size(module, unit, room, body), run]
 
@@ -679,8 +684,8 @@ class Translation:
         code, units = [], dict(unit.units)
         for call in unit.calls:
             callee = units.get(call.data)
-            if (callee is not None and call.data != unit.name and callee.dynamic and not callee.limited
-                    and self.usable(call.data)):
+            if (callee is not None and call.data not in (unit.name, *unit.circle) and callee.dynamic
+                    and not callee.limited and self.usable(call.data)):
                 units[call.data] = self.twin(module, callee, code)
         unit.units, unit.proven = units, self.known[unit.name]
         unit.acc, unit.dynamic, unit.limited = None, True, True
@@ -699,7 +704,7 @@ class Translation:
         if unit.name not in self.twins:
             params, body, chunks = self.functions[unit.name]
             twin = strict.Unit(unit.units, f"{unit.number}_limited", unit.name, params, body, chunks, True)
-            twin.depth, twin.waits = unit.depth, unit.waits
+            twin.depth, twin.waits, twin.circle = unit.depth, unit.waits, unit.circle
             code += self.routines(module, twin, None)
             self.twins[unit.name] = twin
         return self.twins[unit.name]
