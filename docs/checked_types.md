@@ -272,7 +272,9 @@ python3 -m shear.explain programs/graph.sr reachable
 `explain(state)` gives the same as data, and the text is a view of it. The command ends with status 0 for
 an accepted program, 1 for a refused one and 2 if there is nothing to explain.
 
-**Provisional:** the wording and the layout.
+**Provisional:**
+
+- The wording and the layout.
 
 It does not list what can go wrong inside a body, such as an `e[i]` that is out of range, since the
 checker makes no claim about that (section 7). It names the promises that a proof may use, not
