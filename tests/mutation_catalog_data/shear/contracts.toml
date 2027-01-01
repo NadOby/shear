@@ -1,4 +1,4 @@
-source_blob = "84f895c1fe8a6de77dce8d3315b2f4601bd12ccd"
+source_blob = "87a954f1cdbe4e2565decbae68bbd6d47ca59f2b"
 
 [[survivor]]
 kind = "constant"
@@ -288,10 +288,9 @@ The two signs only have to differ. The text is hashed and not shown or stored.
 
 [[survivor]]
 kind = "constant"
-source = "EXPANDED = 1000  # rows made for one claim with products multiplied out"
+source = "self.gave_up = False  # on a question about integers, for one claim"
 occurrence = 0
-classification = "unspecified"
+classification = "equivalent"
 reason = """
-The exact limit of the work is not specified. That a claim which needs more is not
-proven, and that plain claims do not depend on it, is specified.
+It is set again before each claim, and only read for a claim.
 """
