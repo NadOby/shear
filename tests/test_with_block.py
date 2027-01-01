@@ -6,8 +6,10 @@ import subprocess
 import sys
 import time
 import unittest
+from collections import Counter
 from dataclasses import FrozenInstanceError
 from itertools import product
+from math import gcd
 from unittest import mock
 
 from shear import ContractRejected, EntityID, Runtime, bytecode, contracts, linear, machine
@@ -313,6 +315,31 @@ class KnowledgeTests(Case):
         except ContractRejected as error:
             return error.failures[0].result.value
         return "satisfied"
+
+    def test_an_error_says_if_the_search_gave_up(self):
+        need, typed = block("need(x, y)", "requires: x < y"), "fn need(x: int in 1.., y):\n    x\n"
+        # The checker remembers its answers, so each program has names of its own.
+        main = "fn main({0}: int, b: int):\n    {1}\n"
+        for needs, call in ((need, "need({0}, b)"), (typed, "need({0} - b, b)")):
+            text = needs + main.format("a", call.format("a"))
+            self.assertNotIn("gave up", str(self.refuse(text, result="unknown", gave_up=None)))
+            text = needs + main.format("c", call.format("c"))
+            with mock.patch.object(linear, "contradictory", return_value=None):
+                error = self.refuse(text, result="unknown", gave_up=True)
+            self.assertIn("the check gave up after too much work (at main/", str(error))
+        # A claim that is wrong does not say so, and neither does the next one.
+        with mock.patch.object(linear, "contradictory", return_value=None):
+            self.refuse(typed + main.format("d", "need(0, b)"), result="violated", gave_up=None)
+        for needs, call in ((need, "(need({0}, b), need(b, {0}))"), (typed, "(need({0} - b, b), need(b - {0}, b))")):
+            asked = []
+
+            def first(relations, whole=linear.contradictory):
+                asked.append(whole(relations))
+                return None if len(asked) == 1 else asked[-1]
+
+            with mock.patch.object(linear, "contradictory", side_effect=first), self.assertRaises(ContractRejected) as caught:
+                Runtime(program(needs + main.format("e", call.format("e"))))
+            self.assertEqual([failure.gave_up for failure in caught.exception.failures], [True, False])
 
     def test_table(self):
         when = "if {}:\n        {{}}\n    else:\n        0"
@@ -1061,27 +1088,63 @@ class LinearTests(unittest.TestCase):
         self.assertEqual((a + 2).times(3) - 1, a.times(3) + 5)
         self.assertEqual(sorted((a + b).atoms()), ["a", "b"])
 
-    def test_nothing_with_a_solution_is_contradictory(self):
-        rng = random.Random(304)
-        box = [dict(zip("abc", point)) for point in product(range(-3, 4), repeat=3)]
-        proven = 0
+    def relations(self, rng, names, most=7):
+        found = []
+        for _ in range(rng.randrange(1, most)):
+            form = linear.number(rng.randrange(-4, 5))
+            for name in names:
+                form += linear.atom(name).times(rng.choice((0, 0, 1, -1, 2, -3)))
+            found += linear.equal(form, linear.NOTHING) if rng.random() < .2 else [(rng.choice(("le", "le", "ne")), form)]
+        return found
+
+    def solved(self, relations, points):
+        """Whether one of the points satisfies all relations."""
+
+        def solves(point):
+            sums = [(kind, form.constant + sum(factor * point[name] for name, factor in form.terms))
+                    for kind, form in relations]
+            return all(found <= 0 if kind == "le" else found != 0 for kind, found in sums)
+
+        return any(map(solves, points))
+
+    def test_the_answer_is_exact_where_every_number_has_limits(self):
+        rng, seen = random.Random(304), Counter()
+        points = [dict(zip("abc", point)) for point in product(range(-3, 4), repeat=3)]
+        limits = [relation for name in "abc" for relation in (
+            *linear.at_most(linear.number(-3), linear.atom(name)), *linear.at_most(linear.atom(name), linear.number(3)))]
         for _ in range(1500):
-            relations = []
-            for _ in range(rng.randrange(1, 7)):
-                form = linear.number(rng.randrange(-4, 5))
-                for name in "abc":
-                    form += linear.atom(name).times(rng.choice((0, 0, 1, -1, 2, -3)))
-                relations.append((rng.choice(("le", "le", "ne")), form))
+            relations = self.relations(rng, "abc")
+            expected = not self.solved(relations, points)
+            self.assertIs(linear.contradictory((*limits, *relations)), expected, relations)
+            seen[expected] += 1
+        self.assertGreater(min(seen[True], seen[False]), 300)
 
-            def solves(point):
-                sums = [(kind, form.constant + sum(factor * point[name] for name, factor in form.terms))
-                        for kind, form in relations]
-                return all(found <= 0 if kind == "le" else found != 0 for kind, found in sums)
-
+    def test_more_relations_never_hide_a_contradiction(self):
+        rng, proven = random.Random(322), 0
+        points = [dict(zip("abcd", point)) for point in product(range(-3, 4), repeat=4)]
+        for _ in range(1500):
+            relations = self.relations(rng, "abcd")
             if linear.contradictory(relations):
                 proven += 1
-                self.assertFalse(any(map(solves, box)), relations)
-        self.assertGreater(proven, 50)
+                self.assertFalse(self.solved(relations, points), relations)
+                more = self.relations(rng, "abcde", 12)
+                self.assertIs(linear.contradictory((*relations, *more)), True, (relations, more))
+        self.assertGreater(proven, 100)
+
+    def test_equalities_are_solved_in_integers(self):
+        """Fractions satisfy these, and no number has limits that would end the search."""
+        a, b, c, d = map(linear.atom, "abcd")
+        odd = (*linear.equal(a + b, c.times(2)), *linear.equal(a - b, d.times(2) + 1))
+        self.assertIs(linear.contradictory(odd), True)
+        self.assertIs(linear.contradictory(odd[:2] + linear.equal(a - b, d.times(2) + 2)), False)
+        for factors, constants in (((6, 10, 15), ()), ((4, 6, 9), ()), ((-7, 5, 3), ()), ((6, -4), (1, 3)), ((6, 9), (1, 2, 4))):
+            form = linear.NOTHING
+            for name, factor in zip("abc", factors):
+                form += linear.atom(name).times(factor)
+            for at in range(-7, 8):
+                # The sum itself has a name too, so that the equality alone has no divisor.
+                relations = (*linear.equal(form, d + at), *linear.equal(d, linear.NOTHING))
+                self.assertIs(linear.contradictory(relations), at % gcd(*factors) != 0, (factors, at))
 
     def test_numbers_that_are_not_zero(self):
         x = linear.atom("x")
@@ -1094,21 +1157,58 @@ class LinearTests(unittest.TestCase):
         # -1 is left, also if 0 is excluded before 1.
         self.assertFalse(linear.contradictory((*between, ("ne", x), ("ne", x.times(2) - 2))))
 
-    def test_too_much_work_proves_nothing(self):
-        rng = random.Random(1)
-        names = [linear.atom(at) for at in range(14)]
-        relations = []
-        for _ in range(60):
-            form = linear.number(-1)
-            for name in rng.sample(names, 6):
-                form += name.times(rng.choice((-3, -2, 2, 3, 5)))
-            relations.append(("le", form))
-        self.assertIs(linear.contradictory(relations), False)
-        a, b = linear.atom("a"), linear.atom("b")
-        for bits, known in ((512, True), (513, False)):
+    def test_too_much_work_is_not_an_answer(self):
+        a, b, c = map(linear.atom, "abc")
+        relations = (*linear.less(a, b), *linear.less(b, c), *linear.less(c, a))
+        self.assertIs(linear.contradictory(relations), True)
+        self.assertIs(linear.contradictory(relations, 5), None)
+        for bits, known in ((512, True), (513, None)):
             huge = 2 ** (bits - 1)
             self.assertIs(linear.contradictory((("le", a + huge), ("le", a.times(-1)))), known)
             self.assertIs(linear.contradictory((("le", a.times(huge) + b + 1), ("le", a.times(-1)), ("le", b.times(-1)))), known)
+        # A number that is too large does not hide what the others show.
+        self.assertIs(linear.contradictory((*relations, *linear.less(a, linear.number(2 ** 600)))), True)
+
+    def test_many_numbers_can_be_excluded(self):
+        """Also in the middle: the two sides are then open, but only a few times."""
+        a = linear.atom("a")
+        for most in (2, 40):
+            limits = (*linear.at_most(linear.number(1), a), *linear.at_most(a, linear.number(most)))
+            for name in (a, a.times(-1)):
+                apart = [("ne", a - at if name is a else name + at) for at in range(1, most + 1)]
+                self.assertIs(linear.contradictory((*limits, *apart)), True, most)
+                for left in (0, most // 2, most - 1):
+                    self.assertIs(linear.contradictory((*limits, *apart[:left], *apart[left + 1:])), False, (most, left))
+
+    def test_splits_have_a_limit(self):
+        """Each number is -1 or 1, and only all of them together are impossible."""
+        for count, known in ((3, True), (linear.SPLITS + 8, None)):
+            relations, total = [], linear.NOTHING
+            for at in range(count):
+                one = linear.atom(at)
+                relations += [*linear.at_most(linear.number(-1), one), *linear.at_most(one, linear.number(1)), ("ne", one)]
+                total += one
+            # Each is odd, so the sum is odd exactly if there is an odd number of them. This says the opposite.
+            relations += linear.equal(total, linear.atom("half").times(2) + (count + 1) % 2)
+            self.assertIs(linear.contradictory(relations), known, count)
+
+    def test_hard_questions_end(self):
+        """Many long rows with large numbers, which a hidden point satisfies."""
+        rng = random.Random(5)
+        for count, rows, bits in ((20, 40, 60), (20, 120, 500), (64, 64, 500)):
+            point = [rng.randrange(-50, 50) for _ in range(count)]
+            relations = []
+            for _ in range(rows):
+                form = linear.NOTHING
+                for at in range(count):
+                    if rng.random() < .3:
+                        form += linear.atom(at).times(rng.randint(-2 ** bits, 2 ** bits))
+                form -= sum(factor * point[at] for at, factor in form.terms) + rng.randrange(2)
+                relations.append(("le", form))
+            start = time.process_time()
+            self.assertIsNot(linear.contradictory(relations), True)
+            self.assertLess(time.process_time() - start, 10)
+
 
 
 if __name__ == "__main__":

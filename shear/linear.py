@@ -7,10 +7,10 @@ all relations. A claim is proven by adding its opposite: if that is contradictor
 claim holds. False means that they can be true, None that the search was given up.
 
 The method looks for numbers that satisfy everything: the simplex method, in exact integers.
-If there are none, the relations are contradictory. It first looks for fractions. If it finds
-some where an integer is needed, or a form that is 0 and must not be, it splits the question
-in two. No relation is forgotten, so one more relation never hides a contradiction, unless the
-work reaches its limit.
+If there are none, the relations are contradictory. Equalities are solved first, in integers.
+Then it looks for fractions. If it finds some where an integer is needed, or a form that is 0
+and must not be, it splits the question in two. No relation is forgotten, so one more relation
+never hides a contradiction, unless the work reaches its limit.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from math import floor, gcd
 from typing import Any, Iterable
 
 WORK = 1_000_000  # factors made for one answer; a large one counts as several
-SPLITS = 12  # one inside the other
+SPLITS = 12  # one inside the other, where both halves stay open
 BITS = 512  # of a number in a row
 
 
@@ -221,41 +221,64 @@ def _point(held: dict[tuple, int], work: _Work) -> dict[int, Fraction] | None:
             rows[name] = {one: value // common for one, value in found.items() if value}, other // common, by // common
 
 
-def _impossible(forms: list[Form], apart: list[Form], work: _Work, splits: int) -> bool:
-    """Whether no integers make each of ``forms`` at most 0 and none of ``apart`` 0."""
+Open = tuple[list[list[Form]], list[Form]]
+
+
+def _look(forms: list[Form], apart: list[Form], work: _Work) -> Open | None:
+    """None if no integers make each of ``forms`` at most 0 and none of ``apart`` 0.
+
+    Otherwise the two halves of the question as new ``forms``, or nothing if integers were
+    found, and ``apart`` for both.
+    """
 
     work.spend(sum(len(form.terms) for form in forms))  # also if nothing has to be exchanged
     solved = _solved(forms, apart, work)
 
     if solved is None:
-        return True
+        return None
 
     held, apart = solved
     point = _point(held, work)
 
     if point is None:
-        return True
+        return None
 
-    sides = None
+    forms = [Form(frozenset(terms), constant) for terms, constant in held.items()]
 
     for form in apart:
         if form.constant + sum(factor * point.get(atom, 0) for atom, factor in form.terms) == 0:
-            sides = form + 1, NOTHING - form + 1
-            break
-    else:
-        for name, value in point.items():
-            if value.denominator > 1:
-                sides = atom(name) - floor(value), number(floor(value) + 1) - atom(name)
-                break
+            return [[*forms, form + 1], [*forms, NOTHING - form + 1]], apart
 
-    if sides is None:
-        return False
+    for name, value in point.items():
+        if value.denominator > 1:
+            return [[*forms, atom(name) - floor(value)], [*forms, number(floor(value) + 1) - atom(name)]], apart
 
-    if not splits:
-        raise _Spent
+    return [], apart
 
-    return all(
-        _impossible([*(Form(frozenset(terms), constant) for terms, constant in held.items()), side], apart, work, splits - 1) for side in sides)
+
+def _impossible(found: Open | None, work: _Work, splits: int) -> bool:
+    """Whether all that is open in ``found`` is impossible too."""
+
+    while found is not None:
+        halves, apart = found
+
+        if not halves:
+            return False
+
+        left = [one for half in halves if (one := _look(half, apart, work)) is not None]
+
+        if len(left) == 2:  # only this makes the search grow
+            if not splits:
+                raise _Spent
+
+            splits -= 1
+
+            if not _impossible(left.pop(), work, splits):
+                return False
+
+        found = left[0] if left else None
+
+    return True
 
 
 def _numbered(relations: Iterable[Relation]) -> list[Relation]:
@@ -279,8 +302,9 @@ def contradictory(relations: Iterable[Relation], work: int = WORK) -> bool | Non
         number.bit_length() for number in (form.constant, *(factor for _, factor in form.terms))) <= BITS]
 
     try:
-        return _impossible([form for kind, form in small if kind == "le"],
-                           [form for kind, form in small if kind == "ne"], _Work(work), SPLITS) or (
-            False if len(small) == len(relations) else None)
+        spent = _Work(work)
+        found = _look([form for kind, form in small if kind == "le"],
+                      [form for kind, form in small if kind == "ne"], spent)
+        return _impossible(found, spent, SPLITS) or (False if len(small) == len(relations) else None)
     except _Spent:
         return None

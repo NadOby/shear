@@ -162,6 +162,7 @@ program that was refused.
 | `result` | `violated` or `unknown` |
 | `must_fix` | `caller` or `function` |
 | `running` | true if old running code is the reason |
+| `gave_up` | true if a question about integers took too much work, so the claim may still hold |
 | `failures` | how many claims failed |
 
 A fact that does not apply is left out. The text of the exception says the same for people:
@@ -177,7 +178,8 @@ A fact that does not apply is left out. The text of the exception says the same 
   The VM and the compiler written in SHEAR do not know types on function lines.
 - The checker is Python, like the rest of the reference model.
 
-`shear/facts.py` holds what is known about values, `shear/linear.py` decides about sums and
+`shear/facts.py` holds what is known about values, `shear/linear.py` decides about sums
+([method and limits](experimental/GH-322.md)) and
 `shear/contracts.py` follows the code. `python3 -m tests.checked_types_fuzz [SEED]
 [PROGRAMS]` writes random typed programs, updates them while they run and observes every
 call. `tests.conditions_fuzz` does the same with conditions.
