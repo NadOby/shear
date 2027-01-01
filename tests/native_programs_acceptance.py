@@ -118,7 +118,7 @@ def enter(image, symbol, args, size):
 def check(stem, translator, proven, rng, root):
     state = program(stem)
     same, limits, refused, unending = EXPECTED[stem]
-    source = (PROGRAMS / f"{stem}.shear").read_text(encoding="utf-8")
+    source = (PROGRAMS / f"{stem}.sr").read_text(encoding="utf-8")
     named = {line[3:].partition("(")[0] for line in source.splitlines() if line.startswith("fn ")}
     assert named == {*same, *refused, *unending}, (
         f"{stem}: functions without an expectation {named ^ {*same, *refused, *unending}}")
@@ -174,7 +174,7 @@ def main():
     options = parser.parse_args()
     native.require_tools()
     print(f"seed {options.seed}", flush=True)
-    stems = {path.stem for path in PROGRAMS.glob("*.shear")}
+    stems = {path.stem for path in PROGRAMS.glob("*.sr")}
     assert stems == set(EXPECTED), f"programs without an expectation: {stems ^ set(EXPECTED)}"
     translator, proven = native.Translator(TRANSLATOR), native.Translator(PROVEN)
     rng = random.Random(options.seed)

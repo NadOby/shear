@@ -13,7 +13,7 @@ PROGRAMS = Path(__file__).resolve().parents[1] / "programs"
 
 
 def program(name):
-    return load(parse((PROGRAMS / f"{name}.shear").read_text(encoding="utf-8")))
+    return load(parse((PROGRAMS / f"{name}.sr").read_text(encoding="utf-8")))
 
 
 def fizzbuzz(limit):
@@ -83,7 +83,7 @@ class NumberTests(Programs, unittest.TestCase):
                 self.assertEqual((a // b, a % b), (self.run_("quotient", a, b), self.run_("remainder", a, b)))
 
     def test_division_by_zero_is_refused(self):
-        source = (PROGRAMS / "numbers.shear").read_text(encoding="utf-8")
+        source = (PROGRAMS / "numbers.sr").read_text(encoding="utf-8")
         for divisor in ("0", "-2", "n"):
             state = load(parse(f"{source}\nfn wrong(n: int):\n    quotient(n, {divisor})\n"))
             (found,) = check_state(state)

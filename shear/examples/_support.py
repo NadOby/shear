@@ -24,6 +24,6 @@ def program(entities: Mapping[EntityID, Any]) -> State:
 
 
 def from_file(name: str) -> State:
-    """The program in the text file ``name.shear`` beside this module."""
+    """The program in the text file ``name.sr`` beside this module."""
 
-    return parse(Path(__file__).with_name(f"{name}.shear").read_text(encoding="utf-8"))
+    return parse(Path(__file__).with_name(f"{name}.sr").read_text(encoding="utf-8"))

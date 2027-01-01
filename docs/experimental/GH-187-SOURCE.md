@@ -17,12 +17,12 @@ independently of fresh parse and parse with the original input as base.
 
 ## Where the decisions live
 
-- `lowering.shear` comes from [compiler_entities](../../shear/examples/compiler_source.py).
+- `lowering.sr` comes from [compiler_entities](../../shear/examples/compiler_source.py).
   Python builds functions and links. SHEAR's lower and compile_node enter
   lower_op in expanded and node modes. upper identifies arithmetic, child
   handles recursion or references, evals, seq_code and named_tail assemble
   chunks. self_lower reads and lowers lower's body.
-- `llvm-emitter.shear` captures the four functions built inside
+- `llvm-emitter.sr` captures the four functions built inside
   [prepare_emitter](../../experiments/llvm_emitter.py) before load.
   SHEAR ends checks terminators, emit selects addition tokens, plan maps
   successors and conditional emits branch fragments. Python prepares

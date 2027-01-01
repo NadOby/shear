@@ -16,7 +16,7 @@ from tests import test_closure_self_hosting, test_vm
 from tests.test_lang import make_state
 
 FILES = Path(__file__).parents[1] / "experiments"
-TEXT = (FILES / "machine.shear").read_text()
+TEXT = (FILES / "machine.sr").read_text()
 FUNCTIONS = "vm", "vm_apply", "vm_bind", "vm_capture", "vm_find", "vm_has", "vm_lookup", "vm_run", "vm_trap"
 
 
@@ -40,7 +40,7 @@ class SameTests(unittest.TestCase):
     def test_the_instructions_are_those_of_the_compiler(self):
         """The compiler does not say what its parts are, because they may be nodes of the graph."""
         ours, theirs = (re.search(r"type Instruction =\n(.*?)\n\n", text, re.S)[1]
-                        for text in (TEXT, (FILES / "lower_op.shear").read_text()))
+                        for text in (TEXT, (FILES / "lower_op.sr").read_text()))
         self.assertEqual(ours.replace(": Code", "").replace("params: tuple, captures: tuple", "params, captures"), theirs)
 
 

@@ -13,7 +13,7 @@ from shear.syntax import parse, render_program
 from shear.syntax.types import read
 from tests.test_lang import make_state
 
-TEXT = (Path(__file__).parents[1] / "experiments/evaluator.shear").read_text()
+TEXT = (Path(__file__).parents[1] / "experiments/evaluator.sr").read_text()
 INT, STR = IsKind("int"), IsKind("str")
 EVALUATE = constraint_evaluator.EVALUATE
 CONSTRAINTS = (

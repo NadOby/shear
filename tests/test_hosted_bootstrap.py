@@ -1310,7 +1310,7 @@ class CommandRunsInProcess(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def source(self, directory):
-        path = Path(directory) / "program.shear"
+        path = Path(directory) / "program.sr"
         path.write_text(render_program(small_runtime().active.state))
 
         return path
@@ -1355,7 +1355,7 @@ class CommandRunsInProcess(unittest.TestCase):
         })))
 
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "p.shear"
+            path = Path(directory) / "p.sr"
             path.write_text(render_program(runtime.active.state))
             code, out, _ = self.run_command(
                 "--source-file", str(path), "--entry", "hb_f",
@@ -1393,7 +1393,7 @@ class CommandRunsInProcess(unittest.TestCase):
                         SUPPORTED_KINDS - {"quote"},
                     ),
                 ):
-                    path = Path(directory) / "p.shear"
+                    path = Path(directory) / "p.sr"
                     path.write_text(render_program(runtime.active.state))
                     code, out, err = self.run_command(
                         "--source-file", str(path), "--entry", "hb_f",

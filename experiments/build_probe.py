@@ -46,7 +46,7 @@ def digest(data):
 
 class Replay:
     def __init__(self):
-        state = load(parse(Path(__file__).with_name("build.shear").read_text()))
+        state = load(parse(Path(__file__).with_name("build.sr").read_text()))
         self.planner = native.prepare(state)
         print(state.id.value, render_program(state))
         self.emitter = llvm_emitter.prepare_emitter()

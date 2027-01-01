@@ -15,13 +15,13 @@ code unchanged and approved the constraints they need. GH-292 added the constrai
 the parts of a tuple and GH-293 lets a constraint name another one, so a type can
 contain itself. GH-298 added the text form: `type`, `record`, fields, `match` and
 types on the function line.
-[lower_op.shear](experiments/lower_op.shear) shows a compiler function in this style.
+[lower_op.sr](experiments/lower_op.sr) shows a compiler function in this style.
 The owner accepted the style and keeps `e.field` in the cases of a `match`. GH-300 breaks
 long lines inside parentheses. GH-302 proves the [types on function lines](docs/checked_types.md)
 before activation. GH-304 adds conditions between parameters and a policy for what is not
 known, in a [`with { ... }` block](docs/checked_types.md) under the function line. GH-306
 writes [lists, instructions and several conditions](docs/syntax.md) in a friendlier way, and
-the functions of `lower_op.shear` are [proven to return instructions](docs/experimental/GH-306.md).
+the functions of `lower_op.sr` are [proven to return instructions](docs/experimental/GH-306.md).
 GH-310 does the same for the [constraint evaluator](docs/experimental/GH-310.md) and GH-312
 for the [machine](docs/experimental/GH-312.md).
 

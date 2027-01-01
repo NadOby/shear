@@ -205,7 +205,7 @@ any pre-existing program (`tests/golden.py`).
 
 ## 7. Implementation notes
 
-- Programs are data. Write them as text in `shear/examples/NAME.shear` and load
+- Programs are data. Write them as text in `shear/examples/NAME.sr` and load
   them with `from_file`; host code appears only as evaluators in an example's
   `context`.
 - Keep each program small and readable; one module per tag is fine.

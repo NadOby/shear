@@ -2,7 +2,7 @@
 
     python3 -m tests.types_text_acceptance
 
-``experiments/lower_op.shear`` replaces the function in today's compiler. Both versions
+``experiments/lower_op.sr`` replaces the function in today's compiler. Both versions
 compile every recorded input and plausible inputs of every kind, in both modes. The
 functions that call it have types too, and all are proven when the program loads. In mode
 0 a child must be a whole expression; for other children both must fail.
@@ -21,7 +21,7 @@ from shear.syntax import parse, render_program
 from shear.syntax.types import read
 from tests import native_compiler_acceptance as native
 
-SOURCE = Path(__file__).resolve().parent.parent / "experiments" / "lower_op.shear"
+SOURCE = Path(__file__).resolve().parent.parent / "experiments" / "lower_op.sr"
 LOWER_OP, EXPR = EntityID("lower_op"), EntityID("Expr")
 
 
