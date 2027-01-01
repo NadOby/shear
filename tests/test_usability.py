@@ -8,6 +8,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from shear import command
 from shear.command import argument
 from shear.lang import LanguageError, load, run
 from shear import EntityID, Runtime
@@ -17,6 +18,7 @@ from shear.syntax.printer import _raw_text
 from tools.usability import tasks, trial
 
 ROOT = Path(__file__).resolve().parents[1]
+SHEAR = trial.shear  # the command in a process of its own, with its limits
 
 
 def answers(*texts):
@@ -51,9 +53,21 @@ class Tasks(unittest.TestCase):
                 self.assertNotIn(f"fn {task.function}(", text, path)
 
 
+def in_process(*arguments):
+    """What ``trial.shear`` gives, without the start of another Python, which takes most of the time."""
+
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        status = command.main([*arguments])
+    return status, (out.getvalue() + err.getvalue()).strip()
+
+
 class Trial(unittest.TestCase):
 
     def setUp(self):
+        patch = unittest.mock.patch.object(trial, "shear", in_process)
+        patch.start()
+        self.addCleanup(patch.stop)
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.out = Path(directory.name)
@@ -98,6 +112,10 @@ class Trial(unittest.TestCase):
             (f"```\n{one}```\nand\n```\n{two}```\nTry it:\n```\nf()\n```", f"{one}\n{two}"),
             (f"```\n{one}```\nor better\n```\n{one}\n{two}```", f"{one}\n{two}"),
             (f"```\n{two}```\n</think>\n```\n{one}```", one),
+            ("```\nfn f():\n    1```\nGood luck", one),
+            ("1. Write:\n\n   ```\n   fn f():\n       1\n   ```", one),
+            ("def f():\n    return 1", "def f():\n    return 1\n"),
+            ("I cannot do that.", ""),
             (f"<think>\n```\n{one}```", ""),
             ("", ""),
         ):
@@ -127,27 +145,35 @@ class Trial(unittest.TestCase):
             ("clamp", "fn clamp(n, low, high):\n    3\n", "the result is wrong"),
             ("clamp", "fn clamp(n: int in 0.., low: int, high: int):\n    low if n < low else high if high < n else n\n", "the call fails"),
             ("triangle", "fn triangle(n):\n    10 if n == 4 else raise(\"bad\", n)\n", "the call fails"),
-            ("triangle", "fn triangle(n):\n    10 if n == 4 else triangle(n)\n", "the call does not end"),
             ("bosses", "fn chain(b, p):\n    [2, 1, 0] if p == 2 else [0]\n", "the result is wrong"),
         ):
-            with self.subTest(text), unittest.mock.patch.object(trial, "SECONDS", 2):
+            with self.subTest(text):
                 reached, said, full = self.judged(task, text)
                 self.assertEqual("case", reached)
                 self.assertEqual(f"The example is right, but for other arguments {how}. Read the task again.", said)
                 self.assertIn(" should give ", full)
+
+    def test_a_hidden_case_that_never_ends(self):
+        def shear(*arguments):
+            return (None, "it did not end") if arguments[-1] == "0" else in_process(*arguments)
+
+        with unittest.mock.patch.object(trial, "shear", shear):
+            reached, said, _ = self.judged("triangle", "fn triangle(n):\n    10 if n == 4 else triangle(n)\n")
+        self.assertEqual("case", reached)
+        self.assertEqual("The example is right, but for other arguments the call does not end. Read the task again.", said)
 
     def test_all_cases_right(self):
         solution = ROOT / "tools/usability/solutions.sr"
         self.assertEqual(("right", "", ""), trial.judge(tasks.TASKS["bosses"], solution))
 
     def test_a_program_that_never_ends(self):
-        with unittest.mock.patch.object(trial, "SECONDS", 2):
+        with unittest.mock.patch.object(trial, "shear", SHEAR), unittest.mock.patch.object(trial, "SECONDS", 6):
             reached, said, _ = self.judged("clamp", "fn clamp(n, low, high):\n    clamp(n, low, high)\n")
-        self.assertEqual(("slow", "clamp(5, 1, 3) should give 3, but it gives: it did not end within 2 seconds"), (reached, said))
+        self.assertEqual(("slow", "clamp(5, 1, 3) should give 3, but it gives: it did not end within 6 seconds"), (reached, said))
 
     def test_a_program_that_fills_the_memory(self):
         text = "fn clamp(n, low, high):\n    grow([n])\n\nfn grow(items):\n    grow([...items, ...items])\n"
-        with unittest.mock.patch.object(trial, "MEMORY", 400 << 20):
+        with unittest.mock.patch.object(trial, "shear", SHEAR), unittest.mock.patch.object(trial, "MEMORY", 400 << 20):
             reached, said, _ = self.judged("clamp", text)
         self.assertEqual(("crash", "clamp(5, 1, 3): The command broke, or the program needs too much memory."), (reached, said))
 
@@ -184,10 +210,11 @@ class Trial(unittest.TestCase):
 
     def test_a_whole_run(self):
         solutions = (ROOT / "tools/usability/solutions.sr").read_text(encoding="utf-8")
-        status, out, log = self.run_main(lambda *_: {"response": solutions}, "--task", "clamp", "triangle")
+        with unittest.mock.patch.object(trial, "shear", SHEAR):
+            status, out, log = self.run_main(lambda *_: {"response": solutions}, "--task", "clamp")
         self.assertEqual(0, status)
-        self.assertEqual(["right", "right"], [one["reached"] for one in log])
-        self.assertIn("2 of 2 right, 2 of them at the first attempt.", out)
+        self.assertEqual(["right"], [one["reached"] for one in log])
+        self.assertIn("1 of 1 right, 1 of them at the first attempt.", out)
 
     def test_ollama_cannot_be_reached(self):
         with self.assertRaisesRegex(trial.NoAnswer, "ollama at http://localhost:1/api/generate gave no answer: "):

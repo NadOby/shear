@@ -31,9 +31,11 @@ import re
 import resource
 import subprocess
 import sys
+import textwrap
 import time
 import urllib.error
 import urllib.request
+from http.client import HTTPException
 from pathlib import Path
 
 from .tasks import FAILS, REFUSED, TASKS, Task
@@ -43,7 +45,8 @@ SECONDS = 20  # for one run of the command: a program of a model may never end
 MEMORY = 2 << 30  # bytes for one run of the command: a list that doubles fills any computer within seconds
 OUTPUT = 1500  # characters of a message that the model gets, as many errors rarely help more than a few
 SHOWN = "program.sr"  # the same name for each attempt, so that the same message is the same text
-BLOCK = re.compile(r"^[ \t]*```[^\n]*\n(.*?)(?:^[ \t]*```|\Z)", re.S | re.M)
+BLOCK = re.compile(r"^[ \t]*```[^\n]*\n(.*?)(?:```|\Z)", re.S | re.M)
+BEGIN = re.compile(r"^[ \t]*(?:fn|record|type|cell|def|function|func)\b", re.M)  # also of other languages: they get a hint
 NAME = re.compile(r"^(?:fn|record|type) +(\w+)", re.M)
 PLACE = re.compile(r"line \d+, column \d+")
 STATUS = {1: REFUSED, 3: FAILS}
@@ -90,11 +93,12 @@ def program_in(answer: str) -> str:
     """The program in an answer, or "" if it has none.
 
     Blocks that declare different names are parts of one program. If a name comes twice, they are versions of it, and the
-    longest counts. Without a block the whole answer is the program.
+    longest counts. Without a block the whole answer is the program, if a line of it begins like one.
     """
 
     answer = answer.rpartition("</think>")[2].partition("<think>")[0]
-    blocks = [block for block in BLOCK.findall(answer) if NAME.search(block)] or BLOCK.findall(answer) or [answer]
+    found = [textwrap.dedent(block) for block in BLOCK.findall(answer)] or [answer if BEGIN.search(answer) else ""]
+    blocks = [block for block in found if NAME.search(block)] or found
     names = [name for block in blocks for name in NAME.findall(block)]
     text = "\n".join(blocks) if len(names) == len({*names}) else max(blocks, key=len)
     return text.strip("\n") + "\n" if text.strip() else ""
@@ -151,7 +155,7 @@ def fetch(url: str, seconds: int, body: dict | None = None) -> dict:
     try:
         with urllib.request.urlopen(request, timeout=seconds) as reply:
             return json.load(reply)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, HTTPException) as error:
         detail = error.read().decode(errors="replace") if isinstance(error, urllib.error.HTTPError) else error
         raise NoAnswer(f"ollama at {url} gave no answer: {detail}") from None
 

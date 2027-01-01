@@ -12,7 +12,7 @@ on:
         required: false
         default: '["qwen2.5-coder:3b", "qwen2.5-coder:7b", "qwen3:4b-instruct"]'
       tasks:
-        description: "Names of tasks in tools/usability/tasks.py, separated by spaces"
+        description: "Names of tasks in tools/usability/tasks.py, separated by spaces. All ten can need more than the 5 hours of a job"
         required: false
         default: "clamp triangle count_even only_positive position_of interleave"
       attempts:
