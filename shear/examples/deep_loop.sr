@@ -1,29 +1,32 @@
 # Tail-recursive loops far deeper than the interpreter's stack: a call, an apply of a reference to
 # itself, and two functions calling each other, each thousands of calls deep.
 
-fn is_even(n):
+fn is_even(n: int in 0..) -> bool:
     if n == 0:
         true
     else:
         is_odd(n - 1)
 
-fn is_odd(n):
+fn is_odd(n: int in 0..) -> bool:
     if n == 0:
         false
     else:
         is_even(n - 1)
 
-fn sum_apply(f, n, acc):
+fn sum_apply(f, n: int in 0.., acc: int):
     if n == 0:
         acc
     else:
         f(f, n - 1, acc + n)
 
-fn sum_loop(n, acc):
+fn sum_loop(n: int in 0.., acc: int) -> int:
+    with {
+        guarantees: 2 * result == 2 * acc + n * (n + 1),
+    }
     if n == 0:
         acc
     else:
         sum_loop(n - 1, acc + n)
 
-fn sum_via_apply(n):
+fn sum_via_apply(n: int in 0..):
     sum_apply(ref(sum_apply), n, 0)

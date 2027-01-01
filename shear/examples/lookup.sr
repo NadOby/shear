@@ -3,7 +3,7 @@
 # produces wrong_kind. Neither failure is silently converted into the default. why preserves the
 # origin, kind, and structured detail of each failure.
 
-fn `lookup.find`(key, pairs):
+fn `lookup.find`(key, pairs: tuple):
     if len(pairs) == 0:
         raise("missing", [["key", key]])
     elif pairs[0][0] == key:
@@ -11,13 +11,13 @@ fn `lookup.find`(key, pairs):
     else:
         `lookup.find`(key, pairs[1:])
 
-fn `lookup.find_or`(key, pairs, default):
+fn `lookup.find_or`(key, pairs: tuple, default):
     let r = catch(`lookup.find`(key, pairs), "missing")
     if r[0] == "ok":
         r[1]
     else:
         default
 
-fn `lookup.why`(key, pairs):
+fn `lookup.why`(key, pairs: tuple):
     let r = catch(`lookup.find`(key, pairs))
     r[1][:3]

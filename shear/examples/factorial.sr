@@ -1,6 +1,6 @@
 # n! by straightforward recursion on n.
 
-fn factorial(n):
+fn factorial(n: int in 0..) -> int in 1..:
     if n == 0:
         1
     else:

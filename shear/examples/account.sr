@@ -3,11 +3,11 @@
 
 cell `account.balance`: int in 0.. = 0
 
-fn `account.balance_of`():
+fn `account.balance_of`() -> int in 0..:
     `account.balance`
 
-fn `account.deposit`(amount):
+fn `account.deposit`(amount: int in 0..) -> int in 0..:
     `account.balance` += amount
 
-fn `account.withdraw`(amount):
+fn `account.withdraw`(amount: int in 0..) -> int in 0..:
     `account.balance` -= amount

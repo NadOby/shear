@@ -1,7 +1,10 @@
 # 1 + 2 + ... + n by recursion that is not a tail call, thousands of calls deep: the pending
 # additions of every call wait on the stack, which is not the host's stack.
 
-fn deep_sum(n):
+fn deep_sum(n: int in 0..) -> int in 0..:
+    with {
+        guarantees: 2 * result == n * (n + 1),
+    }
     if n < 1:
         0
     else:

@@ -1,6 +1,9 @@
 # Absolute value by a single comparison against 0.
 
-fn abs_value(x):
+fn abs_value(x: int) -> int in 0..:
+    with {
+        guarantees: result == x or result == 0 - x,
+    }
     if x < 0:
         0 - x
     else:
