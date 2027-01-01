@@ -605,6 +605,13 @@ fn f(trees: Trees, i: int in 0..) -> int:
 fn f(trees: Trees, i: int in 0..) -> int:
     1 + f(trees, i + 0) if i < len(trees) else 0
 """, "no proven limit"),
+    ("a contract of the caller that is one too weak", TREES + """
+fn f(trees: Trees, i: int in 0..) -> int:
+    with { requires: i <= len(trees) }
+    1 + g(trees, i + 1)
+fn g(trees: Trees, i: int in 0..) -> int:
+    f(trees, i) if i <= len(trees) else 0
+""", "no proven limit"),
     ("a test of another list", TREES + """
 fn f(trees: Trees, more: Trees, i: int in 0..) -> int:
     1 + f(trees, trees, i + 1) if len(more) > i else 0
@@ -699,7 +706,7 @@ def depths(directory):
 
 
 LAYERS = 24
-CIRCLE = 40
+CIRCLE = 20
 MISSING = """
 fn g(n: int) -> int:
     n

@@ -337,7 +337,8 @@ the one that uses it.
 ## 6. Where to go next
 
 - Larger programs: [basic.sr](../programs/basic.sr) for small ones, [expressions.sr](../programs/expressions.sr) for
-  a walk over a tree, [graph.sr](../programs/graph.sr) and
+  a walk over a tree, [sorted_tree.sr](../programs/sorted_tree.sr) and [derivative.sr](../programs/derivative.sr)
+  for building one, [graph.sr](../programs/graph.sr) and
   [components.sr](../programs/components.sr) for work on graphs. The last two need the types in
   [shared/graphs.sr](../programs/shared/graphs.sr), so name [both files](syntax.md#9-running-a-program).
 - All of the syntax: [syntax.md](syntax.md). All rules of contracts:

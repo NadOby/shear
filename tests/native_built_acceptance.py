@@ -94,6 +94,10 @@ fn sliced(tree: T) -> T:
     with { guarantees: len(result) == len(tree) }
     [sliced(tree[0]), ...sliced(tree[1:])] if 0 < len(tree) else []
 
+# One call for each item and one for each end: exactly the number of cells.
+fn spread(tree: T, i: int in 0..) -> T:
+    [spread(tree[i], 0), spread(tree, i + 1)] if i < len(tree) else []
+
 # An argument that can also be something else than a list.
 type Maybe = none | More
 record More(left: Maybe, right: Maybe)
@@ -148,6 +152,7 @@ ROOM = {
     "bigger": lambda list_: calls(height(list_) + 1, 1, area(3)),
     "reversed": lambda list_, done: (height(list_) + 2) * area(3),
     "mirror": lambda tree: calls(nodes(tree), 1, area(3)),
+    "spread": lambda tree, i: calls(cells(tree), 2, area(2)),
     "checked": lambda list_: calls(height(list_) + 1, 1, 2 * area(3)),  # the list of numbers too
 }
 DRAWS = {
@@ -162,6 +167,7 @@ DRAWS = {
     "raised_from": lambda rng: (lambda one: (one, len(one), 1, trees(rng, 1)[:len(one)]))(trees(rng, 4)),
     "copied": lambda rng: (nest(rng, 4),),
     "copied_from": lambda rng: (lambda one: (one, rng.randint(0, len(one))))(nest(rng, 4)),
+    "spread": lambda rng: (nest(rng, 4), few(rng, 3)),
     "sliced": lambda rng: (nest(rng, 4),),
     "paths": lambda rng: (maybe(rng, 5),),
     "filled": lambda rng: (maybe(rng, 3),),
@@ -244,6 +250,17 @@ fn g(tree: Tree, i: int in 0..) -> Tree:
     ("an item before the place", """
 fn f(tree: T, i: int in 0..) -> T:
     [f(tree[0], 0), f(tree, i + 1)] if i < len(tree) else []
+""", "different parts"),
+    ("the start again at the end", """
+fn f(tree: T, i: int in 0..) -> T:
+    if i < len(tree):
+        [g(tree[i]), f(tree, i + 1)]
+    elif 1 < len(tree):
+        [g(tree[0]), g(tree[1])]
+    else:
+        []
+fn g(tree: T) -> T:
+    f(tree, 0)
 """, "different parts"),
     ("two places that can be the same", """
 fn f(tree: T, i: int in 0.., j: int in 0..) -> T:
