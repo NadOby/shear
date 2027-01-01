@@ -15,7 +15,8 @@ reduced and printed as SHEAR text, or if no matching case reached a selected sha
 
 ``--module experiments.native_programs`` adds the shape ``counted``: loops that nothing
 proven ends. Cases of more than 3000 steps are dropped. Every program that the strict
-translator accepts must then give the same code in both, except a loop whose steps build nothing:
+translator accepts must then give the same code in both, except a loop whose steps build nothing
+or always stop at a function that native code does not know:
 only the wider module knows that its result has a fixed size (GH-316, GH-317).
 """
 import argparse
@@ -73,11 +74,20 @@ def builds(tree):
     return tree[0] in ("tuple", "concat", "slice") or any(builds(kid) for _, kid in below(tree))
 
 
+def stops(tree):
+    """Whether native code always gives up here, at a call of the function that it does not know."""
+    if tree[0] == "if":
+        return stops(tree[1]) or stops(tree[2]) and stops(tree[3])
+    return tree[:2] == ("call", HOSTED) or any(stops(kid) for _, kid in below(tree))
+
+
 def steps_build(name, tree):
-    """Whether the loop ``name`` builds something before it calls itself again."""
+    """Whether the loop ``name`` builds something and then calls itself again."""
     if name not in called(tree):
         return False
     op, *kids = tree
+    if op in ("if", "let") and stops(kids[op == "let"]) or op == "call" and stops(tree):
+        return False
     if op == "call" and tree[1] == name:
         return builds(tree)
     if op == "if":
