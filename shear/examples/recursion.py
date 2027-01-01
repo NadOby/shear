@@ -114,7 +114,6 @@ def _deep_loop() -> Example:
     sum_loop = EntityID("sum_loop")
     sum_via_apply = EntityID("sum_via_apply")
     is_even = EntityID("is_even")
-    n, acc = ("arg", "n"), ("arg", "acc")
 
     return Example(
         name="deep_loop",

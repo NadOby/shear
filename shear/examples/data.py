@@ -41,7 +41,6 @@ def _let_bindings() -> Example:
     roots = EntityID("real_roots")
     bump_twice = EntityID("bump_twice")
     shadow = EntityID("shadow")
-    a, b, c, d = ("arg", "a"), ("arg", "b"), ("arg", "c"), ("arg", "d")
 
     return Example(
         name="let_bindings",
@@ -60,7 +59,7 @@ def _let_bindings() -> Example:
         ),
         description=(
             "let names an intermediate value: the discriminant of a "
-            "quadratic is computed once and used three times, and a "
+            "quadratic is computed once and used twice, and a "
             "side-effecting bound expression runs exactly once. A let that "
             "reuses a parameter's name is rejected."
         ),

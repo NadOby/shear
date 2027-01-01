@@ -1,5 +1,5 @@
-# map(f, t) applies the function f refers to to every element of t; the step passes double, square
-# and size as references. Applying something that is not a function reference raises.
+# map(f, t) applies the function f refers to to every element of t; the steps pass double, square
+# and size as references. Applying something that is not a function raises.
 
 fn double(x):
     x + x

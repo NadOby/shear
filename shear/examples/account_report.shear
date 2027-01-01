@@ -15,4 +15,5 @@ fn `account_report.withdraw_or_refuse`(n):
     if r[0] == "ok":
         r[1]
     else:
+        # r[1] is (origin, kind, detail, where). The second pair of the detail is the constraint result.
         ["refused", r[1][2][1][1]]

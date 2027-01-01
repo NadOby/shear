@@ -1,4 +1,4 @@
-# compose(f, g) returns a closure capturing both callable values. One scenario captures a function
+# compose(f, g) returns a closure capturing both callable values. One step captures a function
 # reference and a closure; the other captures two closures.
 
 fn compose(f, g):

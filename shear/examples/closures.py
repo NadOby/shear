@@ -10,7 +10,6 @@ from ._support import from_file
 def _make_adder() -> Example:
     apply_adder = EntityID("apply_adder")
 
-
     return Example(
         name="make_adder",
         tags=frozenset({
@@ -44,7 +43,6 @@ def _compose() -> Example:
     run_compose = EntityID("run_compose")
     run_two_closures = EntityID("run_two_closures")
 
-
     return Example(
         name="compose",
         tags=frozenset({
@@ -68,7 +66,7 @@ def _compose() -> Example:
         ),
         description=(
             "compose(f, g) returns a closure capturing both callable "
-            "values. One scenario captures a function reference and a "
+            "values. One step captures a function reference and a "
             "closure; the other captures two closures."
         ),
     )

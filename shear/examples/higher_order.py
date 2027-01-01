@@ -18,7 +18,6 @@ def _map() -> Example:
     double = EntityID("double")
     square = EntityID("square")
     size = EntityID("size")
-    f, t = ("arg", "f"), ("arg", "t")
 
     return Example(
         name="map",
@@ -35,8 +34,8 @@ def _map() -> Example:
         ),
         description=(
             "map(f, t) applies the function f refers to to every element "
-            "of t; the step passes double, square and size as references. "
-            "Applying something that is not a function reference raises."
+            "of t; the steps pass double, square and size as references. "
+            "Applying something that is not a function raises."
         ),
     )
 
@@ -46,8 +45,6 @@ def _fold() -> Example:
     plus = EntityID("plus")
     times = EntityID("times")
     minus = EntityID("minus")
-    f, acc, t = ("arg", "f"), ("arg", "acc"), ("arg", "t")
-    a, b = ("arg", "a"), ("arg", "b")
 
     return Example(
         name="fold",
@@ -75,8 +72,6 @@ def _sort_swap() -> Example:
     data = EntityID("data")
     sort_data = EntityID("sort_data")
     swap_order = EntityID("swap_order")
-    before, x, s = ("arg", "before"), ("arg", "x"), ("arg", "s")
-    t, rest = ("arg", "t"), ("arg", "rest")
     ascending = (1, 1, 2, 3, 4, 5, 6, 9)
     descending = (9, 6, 5, 4, 3, 2, 1, 1)
 
@@ -104,7 +99,6 @@ def _map_long_tuple() -> Example:
     map_ = EntityID("map")
     double = EntityID("double")
     square = EntityID("square")
-    f, t = ("arg", "f"), ("arg", "t")
     long = tuple(range(1000))
     longer = tuple(range(2000))
 
