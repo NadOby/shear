@@ -68,15 +68,15 @@ Provide predictable defaults even when recovery is impossible.
 How contracts work today is in [checked types and conditions](checked_types.md).
 It follows these decisions:
 
-- Contracts are checked before a program runs. A check while it runs is for
+- For now contracts are checked before a program runs. A check while it runs is for
   values that nobody can see earlier, such as those from outside, or where a
   function asks for it.
-- What cannot be proven is refused by default. A weaker contract that is proven
-  is better than a strong one that only looks proven.
-- Every clause has a sane default. What is written refines the default or
-  adds to it.
-- Contracts and constraints share their logic and its three results: Satisfied,
-  Violated and Unknown.
+- What cannot be proven is refused by default. If a contract cannot be proven, write a
+  weaker one that can and say what is missing.
+- Every clause has a sane default. What is written replaces the default or is
+  combined with it. A program may tighten or loosen a default for its own functions.
+- A contract is an enriched composition of constraints. Both share their logic and its
+  three results: Satisfied, Violated and Unknown.
 - A violation is a structured error. It says which claim failed, where, and who
   must fix it.
 - The compiler can [print every contract](checked_types.md#8-explaining-a-program)
@@ -84,9 +84,8 @@ It follows these decisions:
 - Types are data beside the code. Adding them leaves the code unchanged.
 - Contracts do not become a language of their own inside SHEAR. Conditions are
   ordinary expressions, and new contract words need a real use.
-- Finding a proof and checking it are separate. The search may be large. Later a
-  small checker written in SHEAR confirms its steps, so only the checker must
-  be trusted.
+- Later, finding a proof and checking it will be separate. A small checker written in
+  SHEAR confirms the steps, so the search need not be trusted.
 
 ## Lifetime and deployment
 
@@ -104,16 +103,21 @@ restoration of external resources.
 
 ### Native code
 
-- Native code uses no heap. The caller provides the storage, and the size is
-  known before the call.
+- Native code should do without a heap. Memory use is worked out before a program
+  runs where that is possible. Today the caller provides all storage, and its
+  size is known before the call.
 - If a size cannot be worked out, native compilation refuses the function unless
-  a limit is declared or proven. The depth of a recursion is treated the same.
-- For a list of unknown size the caller gives a limit. Reaching it is an
-  ordinary result of the program and not a crash.
+  a limit is declared or proven. The function still runs on the Python machine.
+- The depth of a recursion will be treated the same. Today native code refuses
+  most recursion that is not a tail call.
+- A program that builds a list of unknown size takes a limit from its caller and
+  returns an ordinary result when it reaches it.
 - A call from outside is checked once at the entrance and gives the same
-  structured error as the hosted machine. Native code does not skip proven
-  checks until a measurement shows that they matter.
-- The change to native code is gradual. Python stays to compare with. In the end
+  structured error as the hosted machine. Today this check runs in Python, and the
+  caller must ask for it. Native code does not skip proven checks until a
+  measurement shows that they matter.
+- The change to native code is gradual. Python may translate the compiler ahead of
+  time, and it stays to compare with. In the end
   native code should be able to do all that the routes on the Python machine can.
   [Which machine runs which instruction](bytecode.md#9-where-each-instruction-runs)
   shows the gaps.
@@ -158,17 +162,18 @@ may interact through contracts.
 - The first user of SHEAR is SHEAR itself. Ordinary programs that run natively
   come before independence from Python. See the
   [order of work](roadmap_active.md#order-of-work).
-- SHEAR is ready for others when an agent, also a small one, can write a program
-  of moderate size with only the compiler, its help and its errors.
+- An idea for later and not a decision: SHEAR is in good shape when an agent, also a
+  small one, can write a program of moderate size with only the compiler, its
+  help, its errors and its tools.
 - Types of parameters and results and conditions between them are decided
   and implemented. Refinement between contracts and types of function values are
   still open. Parameterized contracts as generics remain a hypothesis.
   Use #195 to examine provider obligations before #194. Keep #57's host
   effects boundary explicit. #135 and #136 cover evaluator cost and adoption.
-- Resolve ownership across active versions before native code replaces its own
-  functions. Revisit #61 and #62 with record layout. No retention duration,
+- Resolve ownership across active versions before choosing a native heap
+  model or letting native code replace its own functions. Revisit #61 and #62 with record layout. No retention duration,
   reference-counting scheme or distributed consistency default is selected.
-- Apply inspectability to #199, #192 and #193. No CLI, syntax, permanent
+- Apply inspectability to #199, #192 and #193. No CLI, further syntax, permanent
   build interface or new backend follows from these principles.
 
 ## Maintaining the decision record

@@ -41,7 +41,7 @@ See the [language principles](docs/language_principles.md) for design decisions 
 ## Status of the reference model
 
 The executable reference model in `shear/` (section 24) now demonstrates
-four of the claims above. Design and history: [`docs/`](docs/),
+the following. Design and history: [`docs/`](docs/),
 [`CHANGES.md`](CHANGES.md), [`docs/roadmap.md`](docs/roadmap.md).
 Current work: [`docs/roadmap_active.md`](docs/roadmap_active.md).
 
@@ -75,13 +75,14 @@ transformation that declares its merges
 
 **Contracts are proven before a program runs.** A function line can name the
 types of parameters and results, and a `with` block adds conditions between
-them. A program with a claim that cannot be proven is refused. The compiler can
-print every contract and how each claim was established
-([`checked_types.md`](docs/checked_types.md)).
+them. By default a program with a claim that cannot be proven is refused. A
+function can ask for a check at run time instead, and values from outside are
+checked when they arrive. The compiler can print every contract and how each
+claim was established ([`checked_types.md`](docs/checked_types.md)).
 
-A corpus of ordinary programs in text files ([`programs/`](programs/),
-`shear/examples/`, [`corpus.md`](docs/corpus.md)) and seeded mutation tests
-check all of this. The largest two search a graph and find its connected
+A corpus of programs, most of them in text files ([`programs/`](programs/),
+`shear/examples/`, [`corpus.md`](docs/corpus.md)), and seeded mutation tests
+check all of this. Two of them search a graph and find its connected
 components ([GH-275](docs/experimental/GH-275.md)).
 
 **How the vision changed on contact with code.**
