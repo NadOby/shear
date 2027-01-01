@@ -453,6 +453,10 @@ class KnowledgeTests(Case):
             args = f"({' + '.join(left)}) * ({' + '.join(right)}); {' + '.join(parts)}"
             expected = "satisfied" if len(parts) <= 16 else "unknown"
             self.assertEqual(self.verdict("x == y", args, types=types), expected, len(parts))
+        # Times a number is still a sum, however long it is.
+        whole, parts = " + ".join(names), " + ".join(f"{name} + {name}" for name in names)
+        for args in (f"2 * ({whole}); {parts}", f"({whole}) * 2; {parts}"):
+            self.assertEqual(self.verdict("x == y", args, types=types), "satisfied")
 
     def test_long_products_take_little_time(self):
         """Squares of squares: the factors double their length and the parts multiply."""
