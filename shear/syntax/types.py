@@ -507,36 +507,53 @@ class Known:
         if isinstance(node, tuple) and len(node) > 1 and node[0] == "call" and isinstance(node[1], str):
             return self.of_constraint(self.result(node[1]))
 
-        found = self.field(node)
-        return None if found is None or found.mark == "..." else self.of_constraint(found.constraint)
+        # A slice reads many parts, so it has no type of its own.
+        found = self._read(node) if isinstance(node, tuple) and node[:1] == ("item",) else None
+        return None if found is None else self.of_constraint(found.constraint)
 
     def field(self, node: Any) -> Field | None:
-        """The field that an input-form node reads, if it reads one."""
+        """The field that an input-form node reads as a whole, if it reads one."""
+
+        found = self._read(node)
+        return found if found is not None and (found.mark == "...") == (node[0] == "slice") else None
+
+    def _read(self, node: Any) -> Field | None:
+        """The field that an input-form node reads, or reads one item of."""
 
         if not isinstance(node, tuple) or len(node) < 3:
             return None
 
-        rest = node[0] == "slice" and len(node) == 4
-
-        if rest:
+        if node[0] == "slice" and len(node) == 4:
             if _local(node[1]) is None or node[3] != ("len", node[1]):
                 return None
         elif node[0] != "item" or len(node) != 3:
             return None
+        elif isinstance(node[1], tuple) and node[1][:1] == ("slice",):
+            return self.field(node[1])  # ``e.args[i]``: every item of a rest field has its type
 
         info = self.type_of(node[1])
-        at = _literal(node[2], int)
 
-        if info is None or info[1] is None or at is None:
+        if info is None or info[1] is None:
             return None
 
-        shape = info[1]
-        at -= shape.offset
+        fields, at = info[1].fields, _literal(node[2], int)
+        rest = len(fields) - 1 if fields and fields[-1].mark == "..." else None
 
-        if not 0 <= at < len(shape.fields) or (shape.fields[at].mark == "...") != rest:
+        if node[0] == "item" and rest == info[1].offset == 0:
+            return fields[0]  # a list of items of one type: any index reads one
+
+        if at is None:
             return None
 
-        return shape.fields[at]
+        at -= info[1].offset
+
+        if node[0] == "slice":
+            return fields[rest] if at == rest else None
+
+        if rest is not None and at > rest:
+            at = rest
+
+        return fields[at] if 0 <= at < len(fields) else None
 
     def _with(self, name: str, info: Info | None, alias: str | None = None) -> "Known":
         """A new binding of ``name``: all that was known about the old one is gone."""
