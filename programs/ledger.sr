@@ -1,0 +1,66 @@
+# Totals of a list of bank events. Written by ChatGPT. Corrected after that: the types Event and Events,
+# which it used but did not declare, and index as a number from 0 on.
+
+type Event =
+    Deposit(amount: int)
+    Withdrawal(amount: int)
+    Transfer(amount: int)
+
+record Events(items: Event...)
+
+fn deposit_amount(event: Event) -> int:
+    match event:
+        Deposit:
+            event.amount
+        Withdrawal:
+            0
+        Transfer:
+            0
+
+fn withdrawal_amount(event: Event) -> int:
+    match event:
+        Deposit:
+            0
+        Withdrawal:
+            event.amount
+        Transfer:
+            0
+
+fn transfer_amount(event: Event) -> int:
+    match event:
+        Deposit:
+            0
+        Withdrawal:
+            0
+        Transfer:
+            event.amount
+
+fn deposit_total(events: Events, index: int in 0.., total: int) -> int:
+    if index < len(events):
+        deposit_total(
+            events,
+            index + 1,
+            total + deposit_amount(events[index])
+        )
+    else:
+        total
+
+fn withdrawal_total(events: Events, index: int in 0.., total: int) -> int:
+    if index < len(events):
+        withdrawal_total(
+            events,
+            index + 1,
+            total + withdrawal_amount(events[index])
+        )
+    else:
+        total
+
+fn transfer_total(events: Events, index: int in 0.., total: int) -> int:
+    if index < len(events):
+        transfer_total(
+            events,
+            index + 1,
+            total + transfer_amount(events[index])
+        )
+    else:
+        total

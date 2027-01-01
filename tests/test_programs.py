@@ -1,4 +1,5 @@
 """GH-316: the programs in programs/ load from disk and give the right results."""
+import itertools
 import math
 import random
 import unittest
@@ -375,6 +376,67 @@ class DerivativeTests(Programs, unittest.TestCase):
             for x in range(-2, 3):
                 self.assertEqual(sum(one * x**place for place, one in enumerate(factors(f))), self.run_("value_at", f, x))
                 self.assertEqual(sum(one * x**place for place, one in enumerate(expected)), self.run_("value_at", found, x), f)
+
+
+class SummaryTests(Programs, unittest.TestCase):
+    name = "summary"
+
+    def test_lists(self):
+        self.assertIsNone(self.run_("summarize", ()))
+        rng = random.Random(370)
+        for _ in range(30):
+            items = tuple(rng.randint(-9, 9) for _ in range(rng.randint(1, 9)))
+            summary, limit = (len(items), sum(items), min(items), max(items)), rng.randint(-9, 9)
+            above = sum(limit < one for one in items)
+            self.gives(summary, "summarize", items)
+            self.assertEqual(above, self.run_("count_above", items, limit))
+            self.gives((summary, above), "describe", items, limit)
+        self.gives(((7, 38, -9, 25), 2), "example")
+
+
+class LedgerTests(Programs, unittest.TestCase):
+    name = "ledger"
+
+    def test_totals(self):
+        rng, kinds = random.Random(370), ("deposit", "withdrawal", "transfer")
+        for _ in range(30):
+            events = tuple((rng.choice(kinds), rng.randint(0, 99)) for _ in range(rng.randrange(9)))
+            for kind in kinds:
+                self.assertEqual(sum(amount for one, amount in events if one == kind),
+                                 self.run_(f"{kind}_total", events, 0, 0))
+
+    def test_what_is_no_event(self):
+        for events in ((("deposit",),), (("fee", 3),), ((1, 2),)):
+            with self.assertRaisesRegex(LanguageError, "events of deposit_total needs Events"):
+                self.run_("deposit_total", events, 0, 0)
+
+
+class RunLengthTests(Programs, unittest.TestCase):
+    name = "rle"
+
+    def test_random_lists(self):
+        rng = random.Random(370)
+        for _ in range(40):
+            items = tuple(rng.randint(0, 2) for _ in range(rng.randrange(12)))
+            runs = tuple((value, len([*group])) for value, group in itertools.groupby(items))
+            self.gives(runs, "encode", items)
+            self.gives(items, "decode", runs)
+            self.assertIs(True, self.run_("roundtrip", items))
+            self.assertEqual(len(runs), self.run_("count_runs", items))
+            self.assertEqual(max((count for _, count in runs), default=0), self.run_("longest_run", runs))
+            other = tuple(rng.randint(0, 2) for _ in range(rng.randrange(3)))
+            self.assertIs(items == other, self.run_("same", items, other, 0))
+            n = rng.randrange(14)
+            self.gives(items[:n] if n <= len(items) else (), "safe_first_n", items, n)
+            self.gives(runs[n] if n < len(runs) else "none", "run_at_or", runs, n, "none")
+
+    def test_what_is_refused(self):
+        with self.assertRaisesRegex(LanguageError, "runs of decode needs RunList"):
+            self.run_("decode", ((1, 2), (2, 0)))
+        with self.assertRaisesRegex(LanguageError, "no such run"):
+            self.run_("run_at", ((1, 2),), 1)
+        with self.assertRaisesRegex(LanguageError, "first_n"):
+            self.run_("first_n", (1, 2), 3)
 
 
 if __name__ == "__main__":

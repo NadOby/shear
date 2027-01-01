@@ -1,0 +1,58 @@
+# What a list of numbers holds: count, total, smallest and largest. Written by ChatGPT, and not changed.
+
+record Numbers(items: int...)
+
+record Summary(
+    count: int,
+    total: int,
+    minimum: int,
+    maximum: int
+)
+
+fn summarize(items: Numbers):
+    if len(items) == 0:
+        none
+    else:
+        scan(
+            items,
+            1,
+            1,
+            items[0],
+            items[0],
+            items[0]
+        )
+
+fn scan(items, i, count, total, low, high):
+    if i < len(items):
+        let value = items[i]
+        let next_low = value if value < low else low
+        let next_high = value if high < value else high
+        scan(
+            items,
+            i + 1,
+            count + 1,
+            total + value,
+            next_low,
+            next_high
+        )
+    else:
+        Summary(count, total, low, high)
+
+fn count_above(items: Numbers, limit: int):
+    count_above_from(items, limit, 0, 0)
+
+fn count_above_from(items, limit, i, count):
+    if i < len(items):
+        let next_count = count + 1 if limit < items[i] else count
+        count_above_from(items, limit, i + 1, next_count)
+    else:
+        count
+
+fn describe(items: Numbers, limit: int):
+    [
+        summarize(items),
+        count_above(items, limit)
+    ]
+
+fn example():
+    describe([12, -4, 7, 7, 25, 0, -9], 7)

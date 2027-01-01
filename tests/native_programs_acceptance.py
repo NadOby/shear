@@ -141,6 +141,45 @@ DERIVATIVE = {
     "power": lambda rng: (formula(rng, 1), rng.randrange(4)),
     "raised": lambda rng: (rng.randint(-3, 3), rng.randrange(9), 1),
 }
+EVENTS = "deposit", "withdrawal", "transfer"
+
+
+def events(rng):
+    return tuple((rng.choice(EVENTS), rng.randint(-9, 99)) for _ in range(rng.randrange(9)))
+
+
+LEDGER = {f"{one}_amount": lambda rng: (rng.choice(events(rng) or (("transfer", 1),)),) for one in EVENTS}
+LEDGER |= {f"{one}_total": lambda rng: (held := events(rng), rng.randint(0, len(held) + 1), rng.randint(-9, 9))
+           for one in EVENTS}
+SUMMARY = {
+    "summarize": lambda rng: (numbers(rng),),
+    "scan": lambda rng: (numbers(rng), rng.randrange(5), *(rng.randint(-9, 9) for _ in range(4))),
+    "count_above": lambda rng: (numbers(rng), rng.randint(-9, 9)),
+    "count_above_from": lambda rng: (numbers(rng), rng.randint(-9, 9), rng.randrange(5), rng.randrange(5)),
+    "describe": lambda rng: (numbers(rng), rng.randint(-9, 9)),
+    "example": lambda rng: (),
+}
+
+
+def runs(rng):
+    return tuple((rng.randint(-2, 2), rng.randint(1, 4)) for _ in range(rng.randrange(6)))
+
+
+def equal_or_not(rng):
+    a = numbers(rng, 0, 1, 4)
+    return a, rng.choice((a, numbers(rng, 0, 1, 4))), rng.randrange(3)
+
+
+RLE = {
+    "max_from": lambda rng: (held := runs(rng), rng.randint(0, len(held)), rng.randrange(5)),
+    "longest_run": lambda rng: (runs(rng),),
+    "count_from": lambda rng: (held := (1, *numbers(rng, 0, 2)), rng.randint(1, len(held)), rng.randint(1, 5)),
+    "count_runs": lambda rng: (numbers(rng, 0, 2),),
+    "same": equal_or_not,
+    "first_n": lambda rng: (held := numbers(rng), rng.randint(0, len(held))),
+    "safe_first_n": lambda rng: (numbers(rng), rng.randrange(14)),
+}
+RAISES = dict.fromkeys(("run_at", "run_at_or"), "unsupported instruction FAIL")
 # program -> (functions with a generator of arguments, cases beyond the native limits,
 # functions refused with the reason, also if it is in a function that they call, functions that never end)
 EXPECTED = {"basic": (BASIC, BASIC_LIMITS, {"factorial": NOT_TAIL, "fib": NOT_TAIL}, {"endless": (1,)}),
@@ -154,6 +193,11 @@ EXPECTED = {"basic": (BASIC, BASIC_LIMITS, {"factorial": NOT_TAIL, "fib": NOT_TA
             "sorted_tree": (SORTED_TREE, [], dict.fromkeys(
                 ("insert", "insert_all", "tree_of", "sum_between"), NOT_TAIL), {}),
             "derivative": (DERIVATIVE, [], dict.fromkeys(("derivative", "value_at"), NOT_TAIL), {}),
+            "ledger": (LEDGER, [], {}, {}),
+            # Two more run with native_recursion, see tests/native_built_acceptance.py.
+            "rle": (RLE, [], RAISES | dict.fromkeys(("decode_from", "decode_run", "decode", "roundtrip"), "mutual recursion")
+                    | dict.fromkeys(("encode_from", "encode"), "every step must extend one accumulator parameter"), {}),
+            "summary": (SUMMARY, [], {}, {}),
             "graph": (GRAPH, [], dict.fromkeys(("add_new", "reach_from", "reachable"), READS_ITSELF), {}),
             "numbers": (NUMBERS, EDGES + [("quotient_from", (2**63 - 1, 1, 1, 1, 1), True)], {}, {})}
 

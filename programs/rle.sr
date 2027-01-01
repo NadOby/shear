@@ -1,0 +1,129 @@
+# Run-length encoding. Written by Kimi from docs/guide.md and docs/learn.sr. Corrected after that: the
+# type Numbers instead of any tuple, what decode_run requires, and the length of done in encode_from.
+#
+# Try:
+#     python3 -m shear programs/rle.sr                          lists the functions
+#     python3 -m shear programs/rle.sr roundtrip '[1,1,2,3,3]'  -> true
+#     python3 -m shear programs/rle.sr decode '[[1,2],[2,0]]'   -> refused (count 0 is not in 1..)
+
+# One run: a value and how often it appears. The count is at least 1.
+record Run(value: int, count: int in 1..)
+
+# A list of runs. A field with `...` takes any number of items.
+record RunList(runs: Run...)
+record Numbers(items: int...)
+
+# ---- encoding ---------------------------------------------------------------
+
+# The rest of the work: items from place i on, the run we are in, runs done so far.
+fn encode_from(items: Numbers, i: int in 0.., run_value: int, run_count: int in 1.., done: RunList) -> RunList:
+    with { requires: i <= len(items) and len(done) < i }
+    if i < len(items):
+        if items[i] == run_value:
+            encode_from(items, i + 1, run_value, run_count + 1, done)
+        else:
+            encode_from(items, i + 1, items[i], 1, [...done, [run_value, run_count]])
+    else:
+        [...done, [run_value, run_count]]
+
+# The runs of a list: [[value, count], ...].
+fn encode(items: Numbers) -> RunList:
+    if 0 < len(items):
+        encode_from(items, 1, items[0], 1, [])
+    else:
+        []
+
+# ---- decoding ---------------------------------------------------------------
+
+fn decode_from(runs: RunList, i: int in 0.., done: tuple) -> tuple:
+    with { requires: i <= len(runs) }
+    if i < len(runs):
+        decode_run(runs[i].value, runs[i].count, runs, i + 1, done)
+    else:
+        done
+
+fn decode_run(value: int, n: int in 0.., runs: RunList, next: int in 0.., done: tuple) -> tuple:
+    with { requires: next <= len(runs) }
+    if 0 < n:
+        decode_run(value, n - 1, runs, next, [...done, value])
+    else:
+        decode_from(runs, next, done)
+
+# The list that the runs stand for.
+fn decode(runs: RunList) -> tuple:
+    decode_from(runs, 0, [])
+
+# ---- questions about runs ---------------------------------------------------
+
+# The largest count in the runs, or 0 for none.
+fn max_from(runs: RunList, i: int in 0.., best: int in 0..) -> int in 0..:
+    with { requires: i <= len(runs) }
+    if i < len(runs):
+        let c = runs[i].count
+        max_from(runs, i + 1, c if best < c else best)
+    else:
+        best
+
+fn longest_run(runs: RunList) -> int in 0..:
+    max_from(runs, 0, 0)
+
+# How many runs the items have.
+fn count_from(items: tuple, i: int in 1.., runs: int in 1..) -> int in 0..:
+    with { requires: i <= len(items) }
+    if i < len(items):
+        if items[i] == items[i - 1]:
+            count_from(items, i + 1, runs)
+        else:
+            count_from(items, i + 1, runs + 1)
+    else:
+        runs
+
+fn count_runs(items: tuple) -> int in 0..:
+    if 0 < len(items):
+        count_from(items, 1, 1)
+    else:
+        0
+
+# ---- equal lists, and a round trip ------------------------------------------
+
+fn same(a: tuple, b: tuple, i: int in 0..) -> bool:
+    if i < len(a) and i < len(b):
+        if a[i] == b[i]:
+            same(a, b, i + 1)
+        else:
+            false
+    else:
+        len(a) == len(b) and i == len(a)
+
+# Encoding and decoding give the list back.
+fn roundtrip(items: Numbers) -> bool:
+    same(decode(encode(items)), items, 0)
+
+# ---- a contract, and errors -------------------------------------------------
+
+# The first n items.
+fn first_n(items: tuple, n: int in 0..) -> tuple:
+    with {
+        requires: n <= len(items),
+        guarantees: len(result) == n,
+    }
+    items[:n]
+
+# The first n items, or all of them if there are fewer.
+fn safe_first_n(items: tuple, n: int in 0..) -> tuple:
+    if n <= len(items):
+        first_n(items, n)
+    else:
+        []
+
+# Run number n, counting from 0.
+fn run_at(runs: RunList, n: int in 0..):
+    if n < len(runs):
+        runs[n]
+    else:
+        raise("no such run", n)
+
+# Run number n, or `other` if there is none.
+fn run_at_or(runs: RunList, n: int in 0.., other):
+    let r = catch(run_at(runs, n), "no such run")
+    r[1] if r[0] == "ok" else other
