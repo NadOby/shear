@@ -135,6 +135,8 @@ def parse(function, chunks, root):
                 stack.append(Node(UNARY[op], at, take(1), data[0] if data else None))
             elif op in BINARY:
                 stack.append(Node(BINARY[op], at, take(2)))
+            elif op == "SLICE":
+                stack.append(Node("slice", at, take(3)))
             elif op == "MKTUPLE":
                 stack.append(Node("mk", at, take(data[0])))
             elif op == "CALL":
@@ -653,7 +655,7 @@ class Body:
         return self.require(node, kids[0], INT, "int", node.data)
 
     def op_tuple(self, node, kids, temp):
-        if node.data in ("len", "item"):
+        if node.data in ("len", "item", "slice"):
             return self.indexable(node, kids[0], node.data)
         return self.require(node, kids[0], TUPLE, "tuple", node.data)
 
@@ -687,6 +689,27 @@ class Body:
         base = self.op(f"inttoptr i64 {v.p} to ptr")
         return V(*self.load_cell(self.at(base, offset)), fresh=v.fresh and not v.flat, opaque=v.opaque,
                  deps=v.deps | index.deps, src=src)
+
+    def op_slice(self, node, kids, temp):
+        """Some items of a tuple, which are copied only where they are needed."""
+        v = self.read(node, kids[0])
+        start, stop = self.integers(node, kids[1:])
+        if v.tag != TUPLE:
+            self.refuse(node, "a slice of an unchecked operand")
+        for one in (v, start, stop):
+            self.depends(one)
+        count = self.count(v.p)
+        # Without a sign, a number below 0 is larger than every count.
+        ordered = self.op(f"icmp ule i64 {start.p}, {stop.p}")
+        inside = self.op(f"icmp ule i64 {stop.p}, {count}")
+        self.unless(self.op(f"and i1 {ordered}, {inside}"), lambda: self.error(
+            node, "out_of_range", length=V("3", count, INT), operation="slice", start=start, stop=stop))
+        self.spans = True
+        part = V(self.op(f"sub i64 {stop.p}, {start.p}"),
+                 self.op(f"add i64 {v.p}, {self.op(f'mul i64 {start.p}, 16')}"), span=True,
+                 fresh=v.fresh, opaque=v.opaque, deps=v.deps | start.deps | stop.deps, flat=v.flat)
+        v = V(tag=TUPLE, parts=(part,), made=node)
+        return v if temp else self.cell(node, v)
 
     def integers(self, node, kids):
         for v in kids:

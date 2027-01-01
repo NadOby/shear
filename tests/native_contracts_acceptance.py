@@ -110,6 +110,12 @@ def area(length):
     return 8 + 16 * max(0, length)
 
 
+def root(parents, node):
+    while node < len(parents) and parents[node] < node:
+        node = parents[node]
+    return node
+
+
 ROOM = {
     # graph.sr. add_new keeps one list. reach_from keeps one and calls add_new.
     "contains": lambda *_: 0,
@@ -124,6 +130,16 @@ ROOM = {
     "both": lambda a, b: 2 * area(0) + area(len(a)) + area(len(b)) + max(
         area(len(b) + 1), area(len(a) + len(b))),
     "closed": lambda items, _i, _done: area(len(items)) + area(len(items) + 2),
+    # components.sr. A table with a new value is a second one until the step ends.
+    "root": lambda *_: 0,
+    "put": lambda table, _place, _value: area(len(table)),
+    "join": lambda parents, a, b: 0 if root(parents, a) == root(parents, b) else area(len(parents)),
+    "join_edges": lambda graph, *_: 2 * area(len(graph)),
+    "count_up": lambda n, _done: area(n),
+    "roots": lambda parents, _done: area(len(parents)),
+    "components": lambda graph: 2 * area(0) + 3 * area(len(graph)),
+    "count_roots": lambda *_: 0,
+    "count_components": lambda graph: 2 * area(0) + 3 * area(len(graph)),
 }
 
 
@@ -140,6 +156,11 @@ def start(rng):
 
 def graph(rng):
     return tuple(numbers(rng, 5, 9) for _ in range(rng.randrange(9)))
+
+
+def table(rng, least=0):
+    """Parents, and now and then other numbers."""
+    return tuple(rng.randint(0, i if rng.random() < 0.9 else 20) for i in range(rng.randrange(least, 12)))
 
 
 def add_new(rng):
@@ -166,6 +187,16 @@ DRAWS = {
                            len(done) + rng.randrange(70)),
     "both": lambda rng: (numbers(rng), numbers(rng)),
     "closed": start,
+    "root": lambda rng: (table(rng), rng.randrange(12)),
+    "put": lambda rng: (held := table(rng, 1), rng.randrange(len(held)), rng.randrange(20)),
+    "join": lambda rng: (held := table(rng, 1), rng.randrange(len(held)), rng.randrange(len(held))),
+    "join_edges": lambda rng: (held := graph(rng), tuple(rng.randint(0, i) for i in range(len(held))),
+                               rng.randrange(9), rng.randrange(4)),
+    "count_up": lambda rng: (len(done := numbers(rng)) + rng.randrange(9), done),
+    "roots": lambda rng: (held := table(rng), numbers(rng, len(held) + 1, 9)),
+    "components": lambda rng: (graph(rng),),
+    "count_roots": lambda rng: (held := table(rng), rng.randint(0, len(held)), rng.randrange(5)),
+    "count_components": lambda rng: (graph(rng),),
 }
 
 FIRST = LISTS[:LISTS.index("# A number needs")] + """
@@ -183,6 +214,35 @@ SEVEN = (1, 2, 3, 4, 5, 2, 1)
 TOO_LARGE = object()  # the last argument of a call that is unsupported
 # (what it shows, text after FIRST, calls of main or the reason of a refusal)
 CASES = [
+    ("a table with one new value in each step", """
+fn main(a: Ints, i: int in 0..) -> Ints:
+    with { guarantees: len(result) == len(a) }
+    if i < len(a):
+        main([...a[:i], a[i] * i, ...a[i + 1:]], i + 1)
+    else:
+        a
+""", "no contract limits"),
+    ("a part is as long as its ends say", """
+fn main(a: Ints, i: int in 0.., done: Ints) -> Ints:
+    with {
+        requires: len(done) <= len(a),
+        guarantees: len(result) <= len(a),
+    }
+    if i < len(a):
+        main(a, i + 1, [...a[:i], a[i] + len(done), ...a[i + 1:]])
+    else:
+        done[len(done) - 1:] if 0 < len(done) else done
+""", [(SEVEN, 0, ()), (SEVEN, 6, (1, 2)), (SEVEN, 7, (1, 2, 3)), (SEVEN, 7, ()), ((), 0, ())]),
+    ("a part that the program does not have", """
+fn main(a: Ints, from: int, to: int) -> Ints:
+    with { guarantees: len(result) <= len(a) }
+    let part = a[from:to]
+    if len(part) <= len(a) and has(part, 3, 0):
+        part
+    else:
+        [...take(a, 0, [], 1), ...part][1:1]
+""", [(SEVEN, *ends) for ends in ((0, 7), (2, 3), (3, 3), (7, 7), (4, 7), (3, 2), (-1, 2), (0, 8), (8, 8), (-2, -1), (0, -1),
+                                  (2**63 - 1, 2**63 - 1))] + [((), 0, 0), ((), 0, 1)]),
     ("an empty list takes room too", """
 fn empty(a: Ints, i: int in 0.., done: Ints) -> Ints:
     with { requires: len(done) <= 0, guarantees: len(result) <= 0 }
@@ -622,7 +682,7 @@ def random_function(rng):
                            "has(unique(items, 0, []), i, 0)"))
 
     def value(depth):
-        kind = rng.randrange(9 if depth else 2)
+        kind = rng.randrange(11 if depth else 2)
         if kind == 0:
             return "done"
         if kind == 1:
@@ -639,6 +699,11 @@ def random_function(rng):
             return f"[...{value(depth - 1)}, {item()}, {item()}]"
         if kind == 7:
             return rng.choice(("[]", "[1, 2]", "items"))
+        if kind == 8:  # i is below len(items) here
+            return rng.choice(("items[:i]", "items[i:]", "items[i:i + 1]", "(done[1:] if 0 < len(done) else done)",
+                               "done[:len(done)]"))
+        if kind == 9:
+            return f"[...items[:i], {item()}, ...items[i + 1:]]"
         return f"[...{value(depth - 1)}, ...{value(depth - 1)}]"
 
     def step(pad):
@@ -777,6 +842,8 @@ def main():
     with TemporaryDirectory() as directory:
         root = Path(directory)
         check("graph", program("graph"), ["contains", "add_new", "reach_from", "reachable"], rng, root / "graph")
+        check("components", program("components"), ["root", "put", "join", "join_edges", "count_up", "roots",
+              "components", "count_roots", "count_components"], rng, root / "components")
         check("lists", load(parse(LISTS)), ["has", "unique", "how_many", "in_front", "double", "both", "closed"],
               rng, root / "lists")
         reading()

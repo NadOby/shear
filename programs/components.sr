@@ -1,0 +1,112 @@
+# Which nodes of a graph are connected, by union-find (GH-275).
+
+# The numbers of some nodes.
+record Nodes(items: int in 0.. ...)
+
+# Node n is at place n and holds the nodes that its edges lead to. An edge connects both ways.
+record Graph(nodes: Nodes...)
+
+# In a table of parents, place n holds a smaller node that is connected with n, or n itself. So the
+# parents of a node lead down to the smallest node that is known to be connected with it, its root.
+fn root(parents: Nodes, node: int in 0..) -> int in 0..:
+    with {
+        guarantees: result <= node,
+    }
+    if node < len(parents):
+        let parent = parents[node]
+        root(parents, parent) if parent < node else node
+    else:
+        node
+
+# table with value at one place.
+fn put(table: Nodes, place: int in 0.., value: int in 0..) -> Nodes:
+    with {
+        requires: place < len(table),
+        guarantees: len(result) == len(table),
+    }
+    [...table[:place], value, ...table[place + 1:]]
+
+# The parents after an edge between a and b: the larger root gets the smaller one as its parent.
+fn join(parents: Nodes, a: int in 0.., b: int in 0..) -> Nodes:
+    with {
+        requires: a < len(parents) and b < len(parents),
+        guarantees: len(result) == len(parents),
+    }
+    let x = root(parents, a)
+    let y = root(parents, b)
+    if x < y:
+        put(parents, y, x)
+    elif y < x:
+        put(parents, x, y)
+    else:
+        parents
+
+# The parents after the edges of node from i on, and after those of all later nodes. An edge to a
+# number that has no node is left out.
+fn join_edges(graph: Graph, parents: Nodes, node: int in 0.., i: int in 0..) -> Nodes:
+    with {
+        requires: len(parents) == len(graph),
+        guarantees: len(result) == len(graph),
+    }
+    if node < len(graph):
+        if i < len(graph[node]):
+            let other = graph[node][i]
+            if other < len(graph):
+                join_edges(graph, join(parents, node, other), node, i + 1)
+            else:
+                join_edges(graph, parents, node, i + 1)
+        else:
+            join_edges(graph, parents, node + 1, 0)
+    else:
+        parents
+
+# The numbers from len(done) to n - 1, after those in done.
+fn count_up(n: int in 0.., done: Nodes) -> Nodes:
+    with {
+        requires: len(done) <= n,
+        guarantees: len(result) == n,
+    }
+    if len(done) < n:
+        count_up(n, [...done, len(done)])
+    else:
+        done
+
+# The root of each node. A parent is smaller than its node, so its root is already in done.
+fn roots(parents: Nodes, done: Nodes) -> Nodes:
+    with {
+        requires: len(done) <= len(parents),
+        guarantees: len(result) == len(parents),
+    }
+    if len(done) < len(parents):
+        let parent = parents[len(done)]
+        roots(parents, [...done, done[parent] if parent < len(done) else parent])
+    else:
+        done
+
+# For each node the smallest node that is connected with it. Two nodes are connected if these are the
+# same.
+fn components(graph: Graph) -> Nodes:
+    with {
+        guarantees: len(result) == len(graph),
+    }
+    roots(join_edges(graph, count_up(len(graph), []), 0, 0), [])
+
+# How many components there are: the nodes from i on that are the smallest of theirs, and count.
+fn count_roots(smallest: Nodes, i: int in 0.., count: int in 0..) -> int in 0..:
+    with {
+        requires: i <= len(smallest),
+        guarantees: count <= result and result <= count + len(smallest) - i,
+    }
+    if i < len(smallest):
+        if smallest[i] == i:
+            count_roots(smallest, i + 1, count + 1)
+        else:
+            count_roots(smallest, i + 1, count)
+    else:
+        count
+
+fn count_components(graph: Graph) -> int in 0..:
+    with {
+        guarantees: result <= len(graph),
+    }
+    count_roots(components(graph), 0, 0)

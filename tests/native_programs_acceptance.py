@@ -41,8 +41,16 @@ def reverse(rng):
     return items, rng.randint(0, len(items)), numbers(rng, most=3)
 
 
+def root(parents, node):
+    while node < len(parents) and parents[node] < node:
+        node = parents[node]
+    return node
+
+
 # Results of unfixed size take one tuple: 8 bytes for its length and 16 for each item.
 def one_tuple(name, args):
+    if name == "put" or name == "join" and root(args[0], args[1]) != root(args[0], args[2]):
+        return 8 + 16 * len(args[0])
     grown = {"fizzbuzz": lambda limit, n, *_: limit + 1 - n,
              "reverse_from": lambda items, i, _done: len(items) - i,
              "digits": lambda n, _done: len(str(n))}.get(name)
@@ -96,9 +104,25 @@ EDGES += [(name, (a, *more)) for name, more in (("is_even", ()), ("digits", ((),
           for a in (2**63 - 1, 2**62)]
 READS_ITSELF = "the accumulator may only be extended, passed on or returned"
 GRAPH = {"contains": lambda rng: (numbers(rng, 0, 9), rng.randint(0, 9), rng.randint(0, 3))}
+BUILT = "a step passes on a value it built"
+
+
+def table(rng, least=0):
+    return tuple(rng.randint(0, i) for i in range(rng.randrange(least, 12)))
+
+
+COMPONENTS = {
+    "root": lambda rng: (table(rng), rng.randrange(12)),
+    "put": lambda rng: (held := table(rng, 1), rng.randrange(len(held)), rng.randrange(20)),
+    "join": lambda rng: (held := table(rng, 1), rng.randrange(len(held)), rng.randrange(len(held))),
+    "count_roots": lambda rng: (held := table(rng), rng.randint(0, len(held)), rng.randrange(5)),
+}
 # program -> (functions with a generator of arguments, cases beyond the native limits,
 # functions refused with the reason, also if it is in a function that they call, functions that never end)
 EXPECTED = {"basic": (BASIC, BASIC_LIMITS, {"factorial": NOT_TAIL, "fib": NOT_TAIL}, {"endless": (1,)}),
+            "components": (COMPONENTS, [], {
+                **dict.fromkeys(("join_edges", "components", "count_components"), BUILT),
+                **dict.fromkeys(("count_up", "roots"), READS_ITSELF)}, {}),
             "graph": (GRAPH, [], dict.fromkeys(("add_new", "reach_from", "reachable"), READS_ITSELF), {}),
             "numbers": (NUMBERS, EDGES + [("quotient_from", (2**63 - 1, 1, 1, 1, 1), True)], {}, {})}
 

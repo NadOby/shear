@@ -41,8 +41,9 @@ from tests.test_lang import make_state
 
 # What a case can reach. ``changed`` loops pass on new values, ``nested`` ones call
 # another when they end and ``append`` concatenates the result of a loop.
+# ``slice`` takes some items of a tuple.
 # ``refusing`` programs call a function that is not translated.
-SHAPES = "fixed", "loop", "changed", "nested", "prefix", "append", "descent", "ids", "refusing", "limited"
+SHAPES = "fixed", "loop", "changed", "nested", "prefix", "append", "slice", "descent", "ids", "refusing", "limited"
 COUNTED, STRICT, OPEN = "counted", "experiments.native_functions", "experiments.native_programs"
 RECURSIVE = "loop", "prefix", "descent", COUNTED
 HOSTED = "hosted"  # the helper that is never translated
@@ -69,7 +70,7 @@ def called(tree):
 
 
 def builds(tree):
-    return tree[0] in ("tuple", "concat") or any(builds(kid) for _, kid in below(tree))
+    return tree[0] in ("tuple", "concat", "slice") or any(builds(kid) for _, kid in below(tree))
 
 
 def steps_build(name, tree):
@@ -171,6 +172,8 @@ class Generator:
         pick = self.rng.randrange(9 if depth else 3)
         if "append" in self.shapes and self.rng.random() < .15:
             return self.atom("T", env)
+        if "slice" in self.shapes and self.rng.random() < .1:
+            return self.part(env, depth)
         if pick < 3 or pick < 6 and "append" not in self.shapes:
             return "tuple", *(self.value(env, 1) for _ in range(self.rng.randrange(4)))
         if pick < 6:
@@ -182,6 +185,12 @@ class Generator:
             return self.bind(env, self.row(env, depth - 1), lambda inner: (
                 "concat", ("arg", inner[-1]), self.row(env, depth - 1)))
         return "concat", self.row(env, depth - 1), self.row(env, depth - 1)
+
+    def part(self, env, depth):
+        """Some items of a tuple, seldom with an end that it does not have."""
+        whole = self.row(env, depth - 1) if depth and self.rng.random() < .3 else self.atom("T", env)
+        start, stop = self.pick((lit(0), lit(0), lit(1), self.number(env))), self.pick((("len", whole), ("len", whole), self.number(env)))
+        return "slice", whole, start, stop
 
     def fixed(self, env):
         if self.rng.random() < .5:  # the size often depends on an argument
@@ -409,6 +418,12 @@ class Evaluator:
             if not 0 <= index < len(items):
                 raise Stop("error")
             return items[index]
+        if op == "slice":
+            items, start, stop = (self.typed(kid, env, kind) for kid, kind in zip(kids, (tuple, int, int)))
+            if not 0 <= start <= stop <= len(items):
+                raise Stop("error")
+            self.reached.add("slice")
+            return items[start:stop]
         a, b = (self.typed(kid, env, int) for kid in kids)
         result = a < b if op == "lt" else a + b if op == "add" else a - b
         if not -2**63 <= result < 2**63:

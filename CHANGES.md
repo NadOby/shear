@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
+- GH-275. Write the [second realistic program](docs/experimental/GH-275.md#connected-components): connected components by union-find. The sizes of its tables are proven, and the whole program runs natively. For that, native code can now take a part of a list, as in `t[a:b]`.
 - GH-331. [Explain a program](docs/checked_types.md#8-explaining-a-program): `python3 -m shear.explain FILE.sr` prints every contract with its defaults, and for each claim what arrives and whether it is proven, checked later or refused.
 - GH-329. Let native code [take its room from a proven contract](docs/experimental/GH-329.md). A loop can now read the list that it is building if its contract limits the length. The graph search runs natively, and arguments from outside get the hosted error.
 - GH-275. Write the [first realistic program](docs/experimental/GH-275.md): which nodes of a graph can be reached within a few steps. The length of its list has a proven bound. Native code needs its contract, because the search reads the list that it is building.
