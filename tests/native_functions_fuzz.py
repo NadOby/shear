@@ -15,8 +15,8 @@ reduced and printed as SHEAR text, or if no matching case reached a selected sha
 
 ``--module experiments.native_programs`` adds the shape ``counted``: loops that nothing
 proven ends. Cases of more than 3000 steps are dropped. Every program that the strict
-translator accepts must then give the same code in both, except a loop that builds nothing: only the
-wider module knows that its result has a fixed size (GH-316, GH-317).
+translator accepts must then give the same code in both, except a loop whose steps build nothing:
+only the wider module knows that its result has a fixed size (GH-316, GH-317).
 """
 import argparse
 import random
@@ -70,6 +70,18 @@ def called(tree):
 
 def builds(tree):
     return tree[0] in ("tuple", "concat") or any(builds(kid) for _, kid in below(tree))
+
+
+def steps_build(name, tree):
+    """Whether the loop ``name`` builds something before it calls itself again."""
+    if name not in called(tree):
+        return False
+    op, *kids = tree
+    if op == "call" and tree[1] == name:
+        return builds(tree)
+    if op == "if":
+        return builds(kids[0]) or any(steps_build(name, kid) for kid in kids[1:])
+    return op != "let" or builds(kids[1]) or steps_build(name, kids[2])
 
 
 # -- generated programs --------------------------------------------------------
@@ -465,7 +477,7 @@ def compare(module, programs, limits):
         if strict:
             try:
                 same = strict.translate(own).ir == code or any(
-                    name in called(body) and not builds(body) for name, (_, body) in functions.items())
+                    name in called(body) and not steps_build(name, body) for name, (_, body) in functions.items())
                 assert same, f"the strict translator gives other code: {functions}"
                 proven = True
             except strict.Refused:
