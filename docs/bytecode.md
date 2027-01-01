@@ -398,11 +398,9 @@ machine.
 
 **Open:**
 
-- **Core canonicalization still uses the host stack.** A value nested a few
-  hundred levels deep (measured: a function body nested about 244 levels, or
-  a result built by recursion into a deeply nested tuple) exceeds the host
-  recursion limit in `canonical_serialize`, where the machine itself cannot.
-  This is a core limit, outside the machine.
+- **Nested code still uses the host stack.** A function body nested a few
+  hundred levels deep exceeds the host recursion limit while it is loaded. Data
+  has no such limit since GH-295.
 
 - **Leaf inlining.** A chunk per leaf costs a push and a pop to run. Folding
   leaves into their parent would give up per-node precision for them; not

@@ -6,7 +6,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Generator, Mapping
 
 from .canonical import (
     CanonicalNode,
@@ -188,6 +188,10 @@ class EvaluationContext:
         )
 
 
+# Asks for the result of a constraint on a part, and returns its own result.
+_Parts = Generator[tuple["Constraint", Any], ConstraintResult, ConstraintResult]
+
+
 class _Evaluation:
     def __init__(
         self,
@@ -216,12 +220,41 @@ class _Evaluation:
         while True:
             learned = len(self._known)
             self._visited.clear()
-            result = constraint._evaluate(subject, self)
+            result = self.evaluate(constraint, subject)
 
             if result.is_known or len(self._known) == learned:
                 return result
 
-    def named(self, entity: EntityID, subject: Any) -> ConstraintResult:
+    def evaluate(self, constraint: Constraint, subject: Any) -> ConstraintResult:
+        """Evaluate once.
+
+        The constraints that wait for the result of a part are kept in a
+        list, so nested data does not use the host's stack.
+        """
+
+        waiting: list[_Parts] = []
+
+        while True:
+            found = constraint._evaluate(subject, self)
+            result = None
+
+            if isinstance(found, ConstraintResult):
+                result = found
+            else:
+                waiting.append(found)
+
+            while waiting:
+                try:
+                    constraint, subject = waiting[-1].send(result)
+                    break
+                except StopIteration as finished:
+                    waiting.pop()
+                    result = finished.value
+            else:
+                assert result is not None
+                return result
+
+    def named(self, entity: EntityID, subject: Any) -> _Parts:
         key = entity, id(subject)
 
         if key in self._known:
@@ -233,7 +266,7 @@ class _Evaluation:
             return ConstraintResult.UNKNOWN
 
         self._visited.add(key)
-        result = definition._evaluate(subject, self)
+        result = yield definition, subject
 
         if result.is_known:
             self._known[key] = result
@@ -289,7 +322,7 @@ class Constraint(SemanticRecord):
         self,
         subject: Any,
         evaluation: _Evaluation,
-    ) -> ConstraintResult:
+    ) -> ConstraintResult | _Parts:
         if not evaluation.step():
             return ConstraintResult.UNKNOWN
 
@@ -299,7 +332,9 @@ class Constraint(SemanticRecord):
         self,
         subject: Any,
         evaluation: _Evaluation,
-    ) -> ConstraintResult:
+    ) -> ConstraintResult | _Parts:
+        """The result, or a generator that asks for the results of parts."""
+
         raise NotImplementedError
 
     def _payload(self) -> tuple[Any, ...]:
@@ -521,6 +556,13 @@ def _set_of_contents(values: tuple[Any, ...]) -> tuple[Any, ...]:
     return tuple(unique[key] for key in sorted(unique))
 
 
+def _outline(content: Any) -> tuple[str, int]:
+    """The kind and the number of parts, which equal contents share."""
+
+    nested = isinstance(content, CanonicalNode) and isinstance(content[2], tuple)
+    return kind_of(content), len(content[2]) if nested else 0
+
+
 @dataclass(frozen=True, eq=False, init=False)
 class OneOf(Constraint):
     """The subject is semantically equal to one of the given values."""
@@ -539,12 +581,20 @@ class OneOf(Constraint):
         subject: Any,
         evaluation: _Evaluation,
     ) -> ConstraintResult:
+        # Most answers need no serialization, which would read all of a
+        # nested subject again at each of its levels.
+        outline = _outline(subject)
+        alike = [value for value in self.values if _outline(value) == outline]
+
+        if not alike:
+            return ConstraintResult.VIOLATED
+
         encoded = canonical_serialize(subject)
 
         return _result(
             any(
                 canonical_serialize(value) == encoded
-                for value in self.values
+                for value in alike
             )
         )
 
@@ -590,11 +640,11 @@ class AllOf(Constraint):
         self,
         subject: Any,
         evaluation: _Evaluation,
-    ) -> ConstraintResult:
+    ) -> _Parts:
         unknown = False
 
         for part in self.parts:
-            result = part._evaluate(subject, evaluation)
+            result = yield part, subject
 
             if result is ConstraintResult.VIOLATED:
                 return result
@@ -635,11 +685,11 @@ class AnyOf(Constraint):
         self,
         subject: Any,
         evaluation: _Evaluation,
-    ) -> ConstraintResult:
+    ) -> _Parts:
         unknown = False
 
         for part in self.parts:
-            result = part._evaluate(subject, evaluation)
+            result = yield part, subject
 
             if result is ConstraintResult.SATISFIED:
                 return result
@@ -672,8 +722,8 @@ class Not(Constraint):
         self,
         subject: Any,
         evaluation: _Evaluation,
-    ) -> ConstraintResult:
-        result = self.part._evaluate(subject, evaluation)
+    ) -> _Parts:
+        result = yield self.part, subject
 
         if result is ConstraintResult.SATISFIED:
             return ConstraintResult.VIOLATED
@@ -714,16 +764,13 @@ class Role(Constraint):
         self,
         subject: Any,
         evaluation: _Evaluation,
-    ) -> ConstraintResult:
+    ) -> _Parts:
         if kind_of(subject) != "map":
             return ConstraintResult.VIOLATED
 
         for key, content in subject[2]:
             if key == self.name:
-                return self.part._evaluate(
-                    content,
-                    evaluation,
-                )
+                return (yield self.part, content)
 
         return ConstraintResult.VIOLATED
 
@@ -803,11 +850,11 @@ class Part(Constraint):
         self,
         subject: Any,
         evaluation: _Evaluation,
-    ) -> ConstraintResult:
+    ) -> _Parts:
         if kind_of(subject) != "tuple" or self.at >= len(subject[2]):
             return ConstraintResult.VIOLATED
 
-        return self.part._evaluate(subject[2][self.at], evaluation)
+        return (yield self.part, subject[2][self.at])
 
 
 @dataclass(frozen=True, eq=False)
@@ -833,14 +880,14 @@ class Rest(Constraint):
         self,
         subject: Any,
         evaluation: _Evaluation,
-    ) -> ConstraintResult:
+    ) -> _Parts:
         if kind_of(subject) != "tuple":
             return ConstraintResult.VIOLATED
 
         unknown = False
 
         for item in subject[2][self.start:]:
-            result = self.part._evaluate(item, evaluation)
+            result = yield self.part, item
 
             if result is ConstraintResult.VIOLATED:
                 return result
@@ -879,5 +926,5 @@ class Named(Constraint):
         self,
         subject: Any,
         evaluation: _Evaluation,
-    ) -> ConstraintResult:
+    ) -> _Parts:
         return evaluation.named(self.entity, subject)

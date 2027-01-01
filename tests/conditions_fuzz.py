@@ -695,16 +695,25 @@ def main():
     options = parser.parse_args()
     print(f"GH-304 random programs with conditions: seed {options.seed}", flush=True)
     fuzz = Fuzz()
-    for at in range(options.programs):
+
+    def enough():
+        share = options.programs // 40
+        return (min(fuzz.accepted, fuzz.reached, fuzz.mixed) > share and fuzz.cased_reached > options.programs // 100
+                and fuzz.checked and fuzz.results and fuzz.updates and fuzz.blocked)
+
+    # Some cases are rare. If a seed misses one, more programs follow.
+    for at in range(3 * options.programs + 1):
+        if at == 3 * options.programs or at >= options.programs and enough():
+            break
         try:
             rng = random.Random(options.seed * 100_003 + at)
             (fuzz.program, fuzz.tight, fuzz.mix, fuzz.tight, fuzz.cases)[at % 5](rng)
         except BaseException:
             print(f"problem in program {at} of seed {options.seed}", flush=True)
             raise
+    print(f"{at} programs, at least {options.programs} wanted")
     print(", ".join(f"{name} {count}" for name, count in vars(fuzz).items()))
-    assert fuzz.accepted > options.programs // 40 and fuzz.reached > options.programs // 40 and fuzz.mixed > options.programs // 40 and fuzz.cased_reached > options.programs // 100 and fuzz.checked and fuzz.results and fuzz.updates and fuzz.blocked, (
-        "too little was tested")
+    assert enough(), "too little was tested"
 
 
 if __name__ == "__main__":

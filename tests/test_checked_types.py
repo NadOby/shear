@@ -499,16 +499,17 @@ class ReviewTests(Case):
             self.assertEqual(run(self.accept(text), E("f")), 2)
             self.accept(f"fn f() -> int:\n    slice({bounds})\n")
 
-    def test_a_value_too_deep_to_check(self):
+    def test_a_deep_value_is_checked_to_its_end(self):
         text = ("type L =\n    Nil()\n    Cons(h: int, t: L)\nfn f(l: L) -> int:\n    1\n"
                 "fn main(l):\n    catch(apply(ref(f), (l,)))\n")
-        deep = ("nil",)
-        for at in range(300):
-            deep = ("cons", at, deep)
+        deep, wrong = ("nil",), ("nil", 1)
+        for at in range(3000):
+            deep, wrong = ("cons", at, deep), ("cons", at, wrong)
         runtime = self.accept(text)
         self.assertEqual(run(runtime, E("main"), ("cons", 1, ("nil",))), ("ok", 1))
-        self.assertFails(runtime, "f", deep, result="unknown", got=("tuple",), parameter="l")
-        self.assertEqual(run(runtime, E("main"), deep)[0], "failed")
+        self.assertEqual(run(runtime, E("main"), deep), ("ok", 1))
+        self.assertFails(runtime, "f", wrong, result="violated", got=("tuple",), parameter="l")
+        self.assertEqual(run(runtime, E("main"), wrong)[0], "failed")
 
     def test_types_that_never_meet_the_same_name(self):
         b, c = (AllOf(IsKind("tuple"), Length(1), Rest(0, Rest(0, Named(E(name))))) for name in "BC")

@@ -1,4 +1,4 @@
-source_blob = "cde197a04831b12c0d029dcdf0975e67d56ecf8f"
+source_blob = "77b4ee44dff696134092e1fd152a4d9e65a7f09f"
 
 [[survivor]]
 kind = "constant"
@@ -175,4 +175,15 @@ Constraint equality is specified between semantic constraints by canonical
 semantic content. The reflected-dispatch behaviour produced by returning
 NotImplemented for an unrelated Python object is host-language interoperability
 and is not part of the constraint semantic contract.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return kind_of(content), len(content[2]) if nested else 0"
+occurrence = 0
+classification = "equivalent"
+reason = """
+Private _outline results are only compared with each other, and contents of one
+kind are either all counted or all not. So any constant stands for "not counted"
+equally well.
 """

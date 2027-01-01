@@ -32,7 +32,7 @@ class AgreeTests(unittest.TestCase):
                 found = run(self.runtime, constraint_continuation.EVALUATE, subject, constraint, budget, None)
                 self.assertEqual(found, result.value, budget)
                 evaluation = _Evaluation(EvaluationContext({}, budget))  # the plain one knows no names
-                result = constraint._evaluate(canonicalize(subject), evaluation)
+                result = evaluation.evaluate(constraint, canonicalize(subject))
                 found = run(self.runtime, constraint_evaluator.EVALUATE, subject, constraint, budget)
                 self.assertEqual(canonicalize(found), canonicalize((result.value, evaluation.remaining)), budget)
 

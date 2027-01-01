@@ -268,7 +268,7 @@ class Fuzz:
         with mock.patch.object(machine, "_open", opened):
             try:
                 answer = run(runtime, EntityID(name), *args, call_depth_limit=25)
-            except (Enough, RecursionError):  # data that nests too deeply for the host (#295)
+            except Enough:
                 return
             except (LanguageError, ValueError) as error:
                 assert hasattr(error, "error"), (text, name, args, error)
