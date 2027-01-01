@@ -465,6 +465,7 @@ class Check(unittest.TestCase):
 
     def test_all_problems_as_data(self):
         status, out, err = self.run_("--check", "--json", a="fn f(a):\n    return a\n", b="fn g(x: No):\n    y\n")
+        self.assertTrue(out.startswith('[\n  {\n    "file": '), out)
         self.assertEqual((2, ""), (status, err))
         found = json.loads(out)
         self.assertEqual([{"file", "line", "column", "message", "hint"}] * len(found), [{*one} for one in found])
