@@ -28,7 +28,8 @@ transitions; it is a checkpoint of claims, not evidence.
 
 Run the local checks in [AGENTS.md](../AGENTS.md) while iterating.
 Batch commits for CI at integration checkpoints. Review can inspect local
-commits. Verify required hosted checks before publication.
+commits. Before a merge every CI job must have passed on the last commit, also
+those that GitHub does not require.
 
 **Decided.** No role may assume write access to GitHub or to the repository.
 A role states in its reply what it needs to write, and when it lacks the

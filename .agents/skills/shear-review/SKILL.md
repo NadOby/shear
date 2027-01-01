@@ -28,7 +28,7 @@ Replace `BASE` with the actual base commit or ref. For a hosted PR, add
 and commit statuses for the local `HEAD` after verifying that it matches the
 PR head. This needs GitHub CLI access. A head mismatch, unavailable data or
 missing checks leaves the corresponding evidence unverified. Recheck the PR
-head before publication, and verify applicable required checks and thread
+head before publication, and verify every CI job and thread
 resolution on GitHub.
 
 ## Acceptance and findings
@@ -48,8 +48,8 @@ Resolve and require fresh independent Review after findings are addressed.
 
 ## Publication
 
-For Publish, confirm independent acceptance, required hosted CI on the final
-head, and the disposition of every finding. Reverify the diff after updating
+For Publish, confirm independent acceptance, every hosted CI job on the final
+head (also those that GitHub does not require), and the disposition of every finding. Reverify the diff after updating
 the branch and require renewed independent Review after substantive changes.
 The runner only collects evidence. Publication and approval remain with the
 roles described in the repository workflow.

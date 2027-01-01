@@ -58,6 +58,21 @@ jobs:
             python -m tests.golden --against origin/main
           fi
 
+  generated:
+    name: generated
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Run the acceptances and random programs outside the lanes
+        run: python -B -m tests.generated_checks
+
   # Not a required check yet. LLVM must be the version that
   # tests/native_functions_harness.py pins; change both together.
   native:
