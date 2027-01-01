@@ -1,12 +1,17 @@
 """GH-331: the explanation of a program says what the checker did with each claim."""
 import contextlib
 import io
+import os
+import subprocess
+import sys
 import unittest
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
 from shear import EntityID
+from shear import contracts
 from shear import explain as module
 from shear.contracts import check_state
 from shear.explain import (
@@ -361,7 +366,37 @@ fn f(a: Ints, b: tuple) -> tuple:
         state = program("fn f(n: int) -> int:\n    f(" + " + ".join(["n"] * 40) + ")\n")
         line, = [line for line in shown(state).splitlines() if line.startswith("    call")]
         self.assertIn(" ...  (at ", line)
-        self.assertEqual(module.WIDE, len(line.partition("call ")[2].partition("  (at")[0]))
+        self.assertEqual(72, len(line.partition("call ")[2].partition("  (at")[0]))
+
+    def test_an_explanation_cannot_be_changed(self):
+        found = explain(self.state)
+        for one, name in ((found, "failures"), (found.functions[0], "failures"), (self.function("main").claims[0], "answer")):
+            with self.assertRaises(FrozenInstanceError):
+                setattr(one, name, ())
+
+    def test_the_observed_walk_finds_the_same_checks(self):
+        found = contracts.program_of(program("""\
+fn take(n: int in 0..) -> int:
+    with { on_unknown: check }
+    n
+
+fn main(x: int):
+    take(x)
+"""))
+        entity = EntityID("main")
+        observed, plain = module._Observed(found, entity), contracts._Walk(found, found, entity)
+        self.assertEqual(plain.run(), observed.run())
+        self.assertEqual(1, len(plain.checks))
+        self.assertEqual(plain.checks, observed.checks)
+
+    def test_a_call_of_something_that_is_not_a_function(self):
+        from shear import State
+
+        state = program("fn other(n: int) -> int:\n    n\n\nfn f(n: int) -> int:\n    other(n)\n")
+        other = EntityID("other")
+        values = {**state.values, other: program("cell other: int = 1\n\nfn f():\n    0\n").values[other]}
+        state = State(values, {name: owned for name, owned in state.ownership.items() if name != other})
+        self.assertIn("        other  not a function\n", shown(state, "f"))
 
     def test_a_contract_that_cannot_be_read(self):
         from shear import Relation, State, Value
@@ -452,6 +487,12 @@ class Command(unittest.TestCase):
         self.assertEqual(0, status)
         self.assertEqual(["contains", "reachable"], [
             line[3:].partition("(")[0] for line in out.splitlines() if line.startswith("fn ")])
+
+    def test_it_runs_as_a_module(self):
+        graph = str(ROOT / "programs/graph.sr")
+        done = subprocess.run([sys.executable, "-B", "-m", "shear.explain", graph, "contains"], cwd=ROOT,
+                              env={**os.environ, "PYTHONPATH": str(ROOT)}, capture_output=True, text=True, timeout=120)
+        self.assertEqual((0, self.run_(graph, "contains")[1], ""), (done.returncode, done.stdout, done.stderr))
 
     def test_without_a_file_it_prints_its_use(self):
         for arguments in ((), ("--help",)):

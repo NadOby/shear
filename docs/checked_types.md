@@ -279,8 +279,8 @@ an accepted program, 1 for a refused one and 2 if there is nothing to explain.
 - The wording and the layout.
 
 A call of a function that is a value (`apply`) or with other definitions (`trial`) is listed without
-claims, since the checker does not know what will run. If that has a contract, its arguments are checked when it happens. Code that the types rule out is
-not listed at all.
+claims, since the checker does not know what will run. If that has a contract, its arguments are checked
+when it happens. Code that the types rule out is not listed at all.
 
 It does not list what can go wrong inside a body, such as an `e[i]` that is out of range, since the
 checker makes no claim about that (section 7). It names the promises that a proof may use, not

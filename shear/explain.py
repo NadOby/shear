@@ -174,7 +174,7 @@ def _fact_text(fact: facts.Fact) -> str:
             continue
 
         items, held = facts.every_part((one,)), facts.length(one)
-        low, high = held.low or 0, held.high
+        low, high = held.low, held.high
         size = f"{low} item{'s' * (low != 1)}" if low == high else f"{low} or more items" if high is None else f"{low} to {high} items"
         found.append("[]" if high == 0 else f"tuple of {contracts._fact_text(items)} ({size})")
 
@@ -262,7 +262,7 @@ def _returns(state: State, program: contracts.Program, entity: EntityID) -> str:
     callee = program.callee(entity)
 
     if callee.params is None:
-        return "no such function"
+        return "not a function"
 
     _, result = program.signatures.get(entity, ({}, None))
     promised = _conditions(state, entity, callee.clauses.guarantees)
