@@ -429,7 +429,7 @@ node. What differs is the machine that runs them.
 | `INT` `TUPLE` `ADD` `SUB` `MUL` `LT` `EQ` | yes | yes | yes | numbers and comparison |
 | `LEN` `ITEM` `SLICE` `CONCAT` `MKTUPLE` | yes | yes | yes | lists |
 | `CALL` | yes | yes | yes | calls of a known function |
-| `POP` | yes | yes | no | a value that is not used, as in `seq`. `GOTO` comes after it, so native code rarely meets either |
+| `POP` | yes | yes | no | a value that is not used. Native code therefore refuses a `seq` of two or more values |
 | `INSPECT` `RECORD` | yes | yes | no | looking into values and building them |
 | `REF` `REFCHECK` `CLOSURE` `APPLY` `APPLYV` | yes | yes | no | functions as values |
 | `READ` `WRITE` | yes | no | no | cells |
