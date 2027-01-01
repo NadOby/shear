@@ -81,4 +81,5 @@ Spend at most a few hours on one scan. Stop when the questions are done, and say
 | --- | --- | --- |
 | Functions that call each other, in a circle or in a tree of calls | 2027-01, by the owner | Python machine: works, tests added with [#359](https://github.com/NadOby/shear/issues/359). Native code: refused, planned in the same ticket |
 | A chain of helpers where each calls the next one twice: the time to translate doubled with each | 2027-01, by a review | corrected with #359 |
+| Two functions whose contracts are proven from each other | 2027-01, with the first version of this page | works: a claim is about calls that end, which [is now documented](checked_types.md#1-meaning) and tested |
 | Data of thousands of levels | 2027-01 | corrected on the Python machine ([#295](https://github.com/NadOby/shear/issues/295)) |

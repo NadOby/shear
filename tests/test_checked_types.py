@@ -117,6 +117,12 @@ class ClaimTests(Case):
         self.assertEqual(run(runtime, E("fact"), 5), 120)
         self.refuse("fn down(n: int in 0..) -> int:\n    down(n - 1)\n", parameter="n", failed=IntRange(0))
 
+    def test_a_circle_proves_nothing_false_about_calls_that_end(self):
+        five = "fn f(n: int in 0..) -> int in 5..5:\n    {}\nfn g(n: int in 0..) -> int in 5..5:\n    f(n)\n"
+        self.accept(five.format("g(n)"))  # never returns, so it never returns anything else
+        self.accept(five.format("5 if n == 0 else g(n - 1)"))
+        self.refuse(five.format("4 if n == 0 else g(n - 1)"), must_fix="function", failed=IntRange(5, 5))
+
 
 class KnowledgeTests(Case):
     def test_tests_of_a_value(self):

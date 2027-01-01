@@ -20,6 +20,8 @@ parameters. Every other clause keeps its default.
 - A parameter without a type accepts anything. A function without a result type
   promises nothing.
 - Types say what a *successful* call receives and returns. A call may always fail.
+- A claim does not say that a call ends. `fn f(n) -> int in 5..5: f(n)` is accepted, because it never
+  returns anything else. The same holds for functions that call each other.
 - Loading, activating and trying a program need every claim below to be Satisfied.
   Violated and Unknown refuse it, as for cells.
 
