@@ -4,9 +4,9 @@ This document defines the current semantic model for constraints in SHEAR.
 
 Most of it is implemented. Section 20 says what the Python reference model
 provides and what is future work. The types in program text are constraints
-([syntax.md](syntax.md)). [checked_types.md](checked_types.md) says how they are
-proven before a program runs. A section that describes something that is not
-implemented says so.
+([syntax.md](syntax.md)). The types of function calls are proven before a
+program runs ([checked_types.md](checked_types.md)). The types of cells are
+checked when the program is loaded or activated and when a cell is written.
 
 ## 1. Constraints as semantic values
 
@@ -337,6 +337,9 @@ A constraint may exist independently of any contract.
 
 Contracts therefore build on the constraint model rather than replacing it.
 
+For functions, the types are constraints. The conditions in a `with` block are
+pure expressions instead, because they relate several values.
+
 See the [contract model](contract_model.md).
 
 ## 13. Constraints and transformations
@@ -477,8 +480,8 @@ and:
     constraint evaluation Unknown
         != ordinary execution failure
 
-The semantics of ordinary computation errors belong to the relevant future
-error and effect models.
+The semantics of ordinary computation errors belong to
+[error_handling.md](error_handling.md). An effect model does not exist yet.
 
 In the current reference model, an exception raised by an evaluator therefore
 propagates out of constraint evaluation. It is an ordinary computation
@@ -612,8 +615,8 @@ Decided since the first version of this document:
 | --- | --- |
 | representation and identity | a tagged canonical value (sections 7 and 20) |
 | composition and its three-valued rules | strong Kleene logic (section 9) |
-| interaction with contracts of functions | types, `requires` and `guarantees` ([checked_types.md](checked_types.md)) |
-| caching | results are remembered within one evaluation, and arguments that fit their type between calls ([checked_types.md](checked_types.md#3-values-from-outside)). A result is never part of the identity |
+| interaction with contracts of functions | types are constraints, conditions in a `with` block are pure expressions ([checked_types.md](checked_types.md)) |
+| caching | the answers of `Named` are remembered within one evaluation, and arguments that fit their type normally also between calls ([checked_types.md](checked_types.md#3-values-from-outside)). A result is never part of the identity |
 
 **Open:**
 

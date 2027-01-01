@@ -4,8 +4,9 @@ This document defines the current semantic model for contracts in SHEAR.
 
 The contracts of functions are implemented: types, `requires`, `guarantees` and
 `on_unknown`. [checked_types.md](checked_types.md) says how they are written,
-proven and reported. Contracts of other values are a design that is not
-implemented. Section 30 draws the line.
+proven and reported. Cells have a type and entities can have constraint
+relations, which the runtime checks. Everything else here is a design that is
+not implemented. Section 30 draws the line.
 
 ## 1. Contracts as semantic values
 
@@ -41,6 +42,10 @@ Conceptually:
         +--> Guarantee  -> Constraint
 
 A contract therefore does not introduce a second predicate system.
+
+For functions, the types are constraints. The conditions in a `with` block are
+pure expressions of the language, because they relate several values
+([checked_types.md](checked_types.md#7-conditions-and-policies)).
 
 The same constraint model is used independently of whether a constraint is
 attached to a contract.
@@ -193,8 +198,8 @@ Evaluation may require evaluation of the contract's constraints.
 The contract itself remains immutable.
 
 For functions the result of each claim is Satisfied, Violated or Unknown. A
-claim that is not Satisfied is reported with the clause, the part that failed
-and who must fix it ([checked_types.md](checked_types.md#5-errors)). The result
+claim that is not Satisfied is reported with the clause, who must fix it and,
+where it applies, the part that failed ([checked_types.md](checked_types.md#5-errors)). The result
 for other subjects is not specified.
 
 The result must preserve the distinction between:
@@ -548,8 +553,10 @@ Therefore:
         !=
     contract satisfied for subject
 
-The exact notion of contract well-formedness remains part of future contract
-validation semantics.
+A function contract that cannot be read or does not fit its function refuses the
+program, with the clause `signature`
+([checked_types.md](checked_types.md#1-meaning)). Well-formedness of other
+contracts is not specified.
 
 ## 26. Contract violation
 
@@ -590,8 +597,9 @@ A system may:
 - use certificates or other evidence.
 
 The contract model does not mandate one execution strategy. For functions SHEAR
-proves what it can before the program runs. It checks arguments that come from
-outside the proven code when the call happens.
+proves what it can before the program runs. It checks the arguments when the
+call happens if the call cannot be seen in advance, or if `on_unknown: check`
+allows it and the requirement is Unknown.
 
 An implementation may optimize or reorder checking where the observable
 semantic result remains valid.
@@ -647,12 +655,15 @@ Implemented for functions ([checked_types.md](checked_types.md)):
 | updates | a new version is refused if running code could break a contract |
 
 A type is a constraint. A condition in a `with` block is a pure expression,
-since it relates several values. It holds only if it is true. Cells have a type
-too, which the runtime checks whenever they are written.
+since it relates several values. It holds only if it is true.
+
+Other values have constraints that the runtime checks: the type of a cell
+([activation_model.md](activation_model.md)) and constraint relations
+([relation_model.md](relation_model.md) section 7).
 
 Not implemented:
 
-- contracts of anything but functions, including closures;
+- requirements and guarantees of anything but functions. Closures have none;
 - composition and refinement (sections 11 and 12);
 - evidence, certificates and provenance;
 - interaction with effects, capabilities and transformations.
@@ -664,12 +675,13 @@ Not implemented:
 - the policies for a violation and for an update that breaks running code.
   Today they have only their defaults;
 - contract composition and refinement;
-- implication between contracts;
+- implication between constraints and between contracts;
+- whether the order of requirements and guarantees matters;
 - evidence and certificates;
 - interaction with effects, capabilities and ownership;
 - interaction with transformations and representations;
 - inheritance or reuse of contracts;
-- contract versioning.
+- contract versioning and persistence.
 
 These questions must be resolved explicitly before the corresponding
 mechanisms become normative.
@@ -679,7 +691,7 @@ mechanisms become normative.
 Contracts are immutable semantic values.
 
 Contracts use the existing constraint model rather than introducing a second
-predicate system.
+predicate system. Conditions that relate several values are ordinary expressions.
 
 Requirements describe conditions for contractual applicability or validity.
 
