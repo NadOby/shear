@@ -426,8 +426,10 @@ class RunLengthTests(Programs, unittest.TestCase):
             self.assertEqual(max((count for _, count in runs), default=0), self.run_("longest_run", runs))
             other = tuple(rng.randint(0, 2) for _ in range(rng.randrange(3)))
             self.assertIs(items == other, self.run_("same", items, other, 0))
+            self.assertIs(True, self.run_("same", items, items, len(items)))
+            self.assertIs(False, self.run_("same", items, items, len(items) + 1))
             n = rng.randrange(14)
-            self.gives(items[:n] if n <= len(items) else (), "safe_first_n", items, n)
+            self.gives(items[:n], "safe_first_n", items, n)
             self.gives(runs[n] if n < len(runs) else "none", "run_at_or", runs, n, "none")
 
     def test_what_is_refused(self):

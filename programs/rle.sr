@@ -1,5 +1,6 @@
 # Run-length encoding. Written by Kimi from docs/guide.md and docs/learn.sr. Corrected after that: the
-# type Numbers instead of any tuple, what decode_run requires, and the length of done in encode_from.
+# type Numbers instead of any tuple, what decode_run requires, the length of done in encode_from, and
+# safe_first_n, which gave [] if there are fewer items.
 #
 # Try:
 #     python3 -m shear programs/rle.sr                          lists the functions
@@ -114,7 +115,7 @@ fn safe_first_n(items: tuple, n: int in 0..) -> tuple:
     if n <= len(items):
         first_n(items, n)
     else:
-        []
+        items
 
 # Run number n, counting from 0.
 fn run_at(runs: RunList, n: int in 0..):
