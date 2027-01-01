@@ -1170,11 +1170,6 @@ class _Walk:
 
         if kind == "if":
             yes, no = (self.case(roles["cond"], truth, scope, store) for truth in (True, False))
-            then, other = (self._literal(roles[role]) for role in ("then", "else"))
-
-            if then is False and other is True:  # not
-                return self.fails(roles["cond"], scope, store)
-
             return (
                 (self.true(roles["then"], scope, yes) or self.fails(roles["cond"], scope, store))
                 and (self.true(roles["else"], scope, no) or self.true(roles["cond"], scope, store))
