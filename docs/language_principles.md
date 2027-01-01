@@ -1,6 +1,7 @@
 # SHEAR language principles
 
-Owner decisions, 2026-12-27, GH-202. These govern future design. The
+Owner decisions, first written down on 2026-12-27 (GH-202) and extended on
+2027-01-01 (GH-339). These govern future design. The
 [executable baseline](language_baseline.md) still specifies today's subset.
 Changes to observable behavior require their own decisions and tests.
 
@@ -23,6 +24,21 @@ evidence. Inspection confers no right to modify. Language defaults must
 be explicit. Programs, modules and individual entities can refine them
 within their authority and inherited obligations. A default must be
 distinguishable from an invariant.
+
+## The graph and its text
+
+- The graph is the baseline. Text is only a view of it, in both directions.
+  Each text form has one meaning in the graph, and the printer can choose the
+  form from the graph alone. Text never adds or loses meaning.
+- Lists are written `[a, ...b, c]` and instructions in capitals, such as
+  `EVAL(x)`. More short forms may follow if they keep this rule.
+- Comments will be kept in the graph ([#307](https://github.com/NadOby/shear/issues/307)).
+  A comment belongs to what follows it.
+- The language has no loop construct. A function whose last step calls itself
+  is a loop.
+- Division and remainder stay outside the core for now. They are
+  [SHEAR functions](experimental/GH-317.md) with a proven result.
+- Source files end in `.sr`.
 
 ## Contracts and knowledge
 
@@ -49,6 +65,29 @@ Unknown remains distinct from success and failure. Failures should be
 inspectable, including their origin, propagation and recovery rules.
 Provide predictable defaults even when recovery is impossible.
 
+How contracts work today is in [checked types and conditions](checked_types.md).
+It follows these decisions:
+
+- Contracts are checked before a program runs. A check while it runs is for
+  values that nobody can see earlier, such as those from outside, or where a
+  function asks for it.
+- What cannot be proven is refused by default. A weaker contract that is proven
+  is better than a strong one that only looks proven.
+- Every clause has a sane default. What is written refines the default or
+  adds to it.
+- Contracts and constraints share their logic and its three results: Satisfied,
+  Violated and Unknown.
+- A violation is a structured error. It says which claim failed, where, and who
+  must fix it.
+- The compiler can [print every contract](checked_types.md#8-explaining-a-program)
+  that it assumes, written or default, and how each claim was established.
+- Types are data beside the code. Adding them leaves the code unchanged.
+- Contracts do not become a language of their own inside SHEAR. Conditions are
+  ordinary expressions, and new contract words need a real use.
+- Finding a proof and checking it are separate. The search may be large. Later a
+  small checker written in SHEAR confirms its steps, so only the checker must
+  be trusted.
+
 ## Lifetime and deployment
 
 Ownership is structural. Knowing an identity does not keep a resource
@@ -63,9 +102,29 @@ explicitly where needed. Allow independent release where safe. Serialization
 is desirable where meaningful. Restoring a description cannot guarantee
 restoration of external resources.
 
+### Native code
+
+- Native code uses no heap. The caller provides the storage, and the size is
+  known before the call.
+- If a size cannot be worked out, native compilation refuses the function unless
+  a limit is declared or proven. The depth of a recursion is treated the same.
+- For a list of unknown size the caller gives a limit. Reaching it is an
+  ordinary result of the program and not a crash.
+- A call from outside is checked once at the entrance and gives the same
+  structured error as the hosted machine. Native code does not skip proven
+  checks until a measurement shows that they matter.
+- The change to native code is gradual. Python stays to compare with. In the end
+  native code should be able to do all that the routes on the Python machine can.
+  [Which machine runs which instruction](bytecode.md#9-where-each-instruction-runs)
+  shows the gaps.
+- Programs that start by themselves wait until SHEAR makes them without Python.
+
+### Targets and libraries
+
 Target minimal hosted environments and eventually bare metal, including
 RISC-V. Performance is secondary to semantic obligations. A modular standard
 library uses the same mechanisms as other libraries. Permissions can differ.
+It grows from use: a function enters it when at least two programs need it.
 External accelerators, numerical libraries, databases and image libraries
 can supply implementations under contracts.
 
@@ -96,12 +155,18 @@ may interact through contracts.
   self-hosting. The [hosted bootstrap](hosted_bootstrap.md) demonstrates
   rebuilding with Python services. Full native reconstruction remains open.
   Follow [D3](roadmap.md#decision-d3-hosted-execution-route) for LLVM first.
-- Resolve type satisfaction, refinement and evidence before committing
-  to a type system. Parameterized contracts as generics remain a hypothesis.
+- The first user of SHEAR is SHEAR itself. Ordinary programs that run natively
+  come before independence from Python. See the
+  [order of work](roadmap_active.md#order-of-work).
+- SHEAR is ready for others when an agent, also a small one, can write a program
+  of moderate size with only the compiler, its help and its errors.
+- Types of parameters and results and conditions between them are decided
+  and implemented. Refinement between contracts and types of function values are
+  still open. Parameterized contracts as generics remain a hypothesis.
   Use #195 to examine provider obligations before #194. Keep #57's host
   effects boundary explicit. #135 and #136 cover evaluator cost and adoption.
-- Resolve ownership across active versions before choosing a native heap
-  model. Revisit #61 and #62 with record layout. No retention duration,
+- Resolve ownership across active versions before native code replaces its own
+  functions. Revisit #61 and #62 with record layout. No retention duration,
   reference-counting scheme or distributed consistency default is selected.
 - Apply inspectability to #199, #192 and #193. No CLI, syntax, permanent
   build interface or new backend follows from these principles.
