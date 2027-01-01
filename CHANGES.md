@@ -4,6 +4,8 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
+- GH-339. Record what a [stripped program](docs/language_principles.md#a-program-can-understand-and-change-itself) is: one that lacks the means to modify itself, in several levels.
+- GH-339. Remove what is decided from the open questions of the README, the [state model](docs/state_model.md) and the [semantic graph](docs/semantic_graph.md).
 - GH-339. Correct outdated statuses: finished plans are marked as history, and the [active roadmap](docs/roadmap_active.md) keeps only what still matters of the early native experiments.
 - GH-192. Add a [guide for newcomers](docs/guide.md), from a first function to contracts, shapes, errors and cells. A test runs every program and command in it.
 - GH-344. [Run a program from the command line](docs/syntax.md#9-running-a-program): `python3 -m shear FILE.sr FUNCTION ARGUMENT ...` proves its contracts, runs the function and prints the result. Without a function it lists what the file has.

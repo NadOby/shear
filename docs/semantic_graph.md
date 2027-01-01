@@ -219,24 +219,28 @@ The Python reference model currently implements the identity, value, state,
 reference, ownership, and transformation components needed to explore this
 architecture.
 
-The generalized graph itself is not yet fully specified or implemented.
-[`relation_model.md`](relation_model.md) defines its first concrete structure:
-relations are entities whose values are relation records.
+Two parts of the graph have a concrete form:
 
-The architecture described here therefore establishes direction rather than
-claiming a completed graph representation.
+- relations are entities whose values are relation records
+  ([`relation_model.md`](relation_model.md));
+- code is stored as such relations, one entity for each expression node
+  ([`graph_form.md`](graph_form.md), [D1](roadmap.md#decision-d1-graph-form-is-canonical)).
+  Types and contracts are stored beside the functions
+  ([`checked_types.md`](checked_types.md)).
+
+The text of a program is a view of this graph ([`syntax.md`](syntax.md)). The
+generalized graph beyond these parts is not fully specified or implemented.
 
 ## 12. Unresolved areas
 
 Important open questions include:
 
-- the exact graph representation;
+- the graph representation beyond relations and code;
 - graph persistence;
 - graph traversal semantics;
 - graph-local versus global identity;
 - opaque-value boundaries;
-- interaction between graph structure and type constraints;
-- interaction with program modification.
+- interaction between graph structure and type constraints.
 
 ## 13. Design principle
 

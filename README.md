@@ -16,7 +16,9 @@ malleability through composable semantic abstractions. The ambition is to
 achieve the capabilities and performance of a systems programming language.
 
 The semantic graph is the canonical representation of a SHEAR program.
-Every SHEAR program carries its own compiler. A running program retains its
+Every SHEAR program carries its own compiler, unless it is
+[stripped](docs/language_principles.md#a-program-can-understand-and-change-itself).
+A running program retains its
 semantic graph and the transformation machinery that produced its executable
 representation, so it keeps the ability to modify itself: it can produce a new
 version of its own program state, validate it, and activate it.
@@ -101,13 +103,15 @@ components ([GH-275](docs/experimental/GH-275.md)).
 - The compiler emits bytecode, data a program can produce itself, rather
   than host closures (roadmap D2).
 
-**Provisional**, named where they are specified: switching code in flight
-at every call; the per-run activation grant and trials without it; a
-function's `definition` relation, node identities and flat node ownership;
-function references as `EntityID`s that do not follow renames when held in
-cells; the bytecode and VM shapes; the operations of constant folding; the
-output of the SHEAR lowering pass and the pure-code limits of the SHEAR
-VM.
+**Decided for the reference model** ([language baseline](docs/language_baseline.md)):
+a running function keeps its code, and its next calls use the new version;
+the right to activate is granted for each run, and a trial never has it;
+function references are `EntityID`s and do not follow renames when they are held
+in cells; integers are exact.
+
+**Provisional**, named where they are specified: a function's `definition`
+relation; the bytecode and VM shapes; the operations of constant folding; the
+output of the SHEAR lowering pass and the pure-code limits of the SHEAR VM.
 
 **Text editing now exists.** `parse` and `render` provide the text
 representation, and `reconcile(state, text)` turns edited text into a
@@ -185,8 +189,9 @@ the semantic program.
 Every program image contains:
 
 - the semantic graph;
-- the compiler and transformation machinery needed to transform the semantic
-  graph and regenerate the program's executable representation.
+- unless it is stripped, the compiler and transformation machinery needed to
+  transform the semantic graph and regenerate the program's executable
+  representation.
 
 A program image may also contain:
 
@@ -296,8 +301,8 @@ acyclic.
 
 Ordinary references are independent and may form arbitrary cycles.
 
-Recursive destruction of an owned subtree is distinct from transformation
-disappearance.
+Disappearance and destruction are one operation: when an owner disappears,
+everything that it owns ends with it, unless the transformation keeps it.
 
 See [`docs/ownership_model.md`](docs/ownership_model.md).
 
@@ -432,7 +437,8 @@ effects introduced only where justified.
 
 Capabilities are semantic values representing authority or access.
 
-The exact effect and capability systems remain under development.
+Today there is one capability, the right to activate, which the host grants for
+a run. Effects are not modelled yet.
 
 ## 14. Contracts
 
@@ -464,7 +470,9 @@ conditions hold.
 Contract evaluation must preserve the distinction between established,
 violated, and unknown conditions where those distinctions apply.
 
-The contract system does not introduce a separate predicate system.
+The contract system does not introduce a separate predicate system. For
+functions, types are constraints, and conditions in a `with` block are ordinary
+expressions of the language.
 
 For functions, `requires` and `guarantees` are implemented and proven before a
 program runs ([`docs/checked_types.md`](docs/checked_types.md)). Composition,
@@ -487,13 +495,14 @@ Physical representation is generally distinct from semantic meaning.
 
 ## 16. Numeric and textual values
 
-The initial numeric family is expected to include conventional fixed-width
-integer and floating-point types.
+The reference model has exact integers of any size. Native code has integers of
+64 bits and reports a result that does not fit. Division is written in SHEAR
+([numbers.sr](programs/numbers.sr)) and not part of the core for now.
 
 Byte-oriented data is distinct from text.
 
-The exact numeric promotion, string, Unicode, normalization, and indexing
-semantics remain open.
+Fixed-width and floating-point types, numeric promotion, and the normalization
+of text remain open.
 
 ## 17. Errors and control flow
 
@@ -501,11 +510,12 @@ SHEAR does not use exceptions as its fundamental error mechanism.
 
 Errors are explicit values.
 
-A result can therefore be represented conceptually as:
+`raise` fails with a kind and a detail. `catch` turns the outcome into a value,
+`["ok", value]` or `["failed", error]`
+([`docs/error_handling.md`](docs/error_handling.md)).
 
-    Result<T, E>
-
-Control-flow semantics remain under development.
+Control flow is `if`, `match` and calls. A loop is a function that calls itself
+as its last step.
 
 ## 18. Concurrency
 
@@ -532,7 +542,9 @@ Names are immutable semantic bindings.
 Name resolution is intended to operate through semantic scope and graph
 relations rather than requiring namespaces as a fundamental semantic primitive.
 
-The exact module, scope, visibility, and name-resolution semantics remain open.
+Today a program has one global scope
+([`docs/name_resolution.md`](docs/name_resolution.md)). Modules, visibility and
+import remain open.
 
 ## 20. Entry points
 
@@ -540,7 +552,9 @@ Entry points are ordinary semantic values with execution significance.
 
 A program may contain multiple entry points.
 
-`main` may be a convention rather than a unique semantic primitive.
+`main` may be a convention rather than a unique semantic primitive. Today the
+[command](docs/syntax.md#9-running-a-program) can start any function whose
+arguments can be written as data.
 
 Executable construction should eventually resolve selected entry points into
 explicit semantic references so that program state is coherent and
@@ -588,7 +602,7 @@ The compiler is primarily a transformation layer operating on the semantic
 graph.
 
 The compiler is not only an external build tool. It is part of every program
-image, so a running program can apply the same transformation pipeline to its
+image that is not stripped, so a running program can apply the same transformation pipeline to its
 own semantic graph and regenerate its own executable representation.
 
 Conceptually:
@@ -629,8 +643,9 @@ The Python model is not the language implementation.
 It is an executable model of the semantic rules.
 
 Besides the core, it contains a small language layer: `lang.py` (code as
-graph form), `bytecode.py` (lowering and the virtual machine), `fold.py`
-(constant folding), and `shear/examples/` (the canary corpus, and the
+graph form), `bytecode.py` (lowering and the virtual machine), `syntax/` (program
+text), `contracts.py` (proofs of contracts), `command.py` (running a program),
+`fold.py` (constant folding), and `shear/examples/` (the canary corpus, and the
 compiler and VM written in SHEAR).
 
 Where the architecture is unresolved, the reference model should expose that
@@ -696,8 +711,8 @@ The current architecture is organized around several high-value invariants:
 19. Unknown continuity is distinct from known disappearance.
 20. Full semantic transformation composition is not implied by continuity
     composition.
-21. Every program image carries the compiler needed to transform and
-    recompile itself.
+21. Every program image that is not stripped carries the compiler needed to
+    transform and recompile itself.
 22. A mutable cell is versioned semantic state; its current content is
     runtime state and does not contribute to `StateID`.
 
@@ -885,8 +900,7 @@ semantic model provides enough evidence to choose among alternatives.
 
 Important open areas include:
 
-- exact semantic graph representation;
-- exact scope and name-resolution graph;
+- graph representation of anything but code and relations;
 - module root semantics;
 - module version activation;
 - pointer and reference rules;
@@ -895,10 +909,9 @@ Important open areas include:
 - lifetime analysis;
 - ownership transfer;
 - object movement and pinning;
-- exact string and Unicode semantics;
+- normalization of Unicode text;
 - collection primitives;
 - numeric promotion rules;
-- control-flow semantics;
 - asynchronous suspension;
 - task lifetime;
 - concurrency memory model;
@@ -908,7 +921,7 @@ Important open areas include:
 - effect hiding;
 - contract composition;
 - contract refinement;
-- contract validation;
+- validation of contracts of anything but functions;
 - contract evidence and certificates;
 - metaprogram resource budgets;
 - exact provenance representation;
@@ -920,8 +933,8 @@ Important open areas include:
 - foreign export ABI model;
 - representation-level guarantees;
 - formal operational semantics;
-- runtime activation: safe update points, live-state transfer, and
-  reclamation of superseded code versions;
+- runtime activation: other ways to switch code in flight, activation in native
+  code, and reclamation of superseded code versions there;
 - footprint of the compiler embedded in every program;
 - self-modification on platforms that restrict runtime code generation.
 
