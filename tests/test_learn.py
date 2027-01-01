@@ -3,12 +3,14 @@
 ``# CALL -> VALUE`` is run as it stands. ``-> refused`` is a program that the contract check refuses, and
 ``-> fails: TEXT`` an error that starts with TEXT.
 """
+import io
 import re
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
 from shear import EntityID, Runtime
-from shear.command import functions, plain
+from shear.command import functions, main, plain
 from shear.contracts import check_state
 from shear.lang import load, run
 from shear.syntax import parse
@@ -75,6 +77,12 @@ class Language(Learn):
     """What ``python3 -m shear --language`` prints."""
 
     path = ROOT / "shear" / "language.sr"
+
+    def test_the_command_prints_it(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(0, main(["--language"]))
+        self.assertEqual(self.text, out.getvalue())
 
     def test_it_stays_short(self):
         # Models with a small context get it with every question: about 1,500 tokens.
