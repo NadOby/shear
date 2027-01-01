@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
+- GH-344. [Run a program from the command line](docs/syntax.md#9-running-a-program): `python3 -m shear FILE.sr FUNCTION ARGUMENT ...` proves its contracts, runs the function and prints the result. Without a function it lists what the file has.
 - GH-213. Show [which machine runs which instruction](docs/bytecode.md#9-where-each-instruction-runs): the Python machine all 40, the machine written in SHEAR 29, native code 21. A test keeps the table right.
 - GH-275. Write the [second realistic program](docs/experimental/GH-275.md#connected-components): connected components by union-find. The sizes of its tables are proven, and the whole program runs natively. For that, native code can now take a part of a list, as in `t[a:b]`.
 - GH-337. Record the agreed [order of work](docs/roadmap_active.md#order-of-work), up to a compiler that does not need Python.

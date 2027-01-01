@@ -200,6 +200,8 @@ semantic and security gates.
   form.
 - `explain/`: prints the contracts of a program and how each claim is established, by observing
   the walk of `contracts`. `python3 -m shear.explain FILE.sr`.
+- `command.py`: runs a function of a program file. `python3 -m shear FILE.sr FUNCTION ARGUMENT ...`
+  (`docs/syntax.md` section 9).
 - `cells.py`, `runtime.py`: `CellDeclaration(constraint, initial)`;
   `Runtime` holds cell content outside `StateID`, checks constraints
   (anything but Satisfied rejects), activates transformation results
