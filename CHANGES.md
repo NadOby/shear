@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
+- GH-192. Add a [guide for newcomers](docs/guide.md), from a first function to contracts, shapes, errors and cells. A test runs every program and command in it.
 - GH-344. [Run a program from the command line](docs/syntax.md#9-running-a-program): `python3 -m shear FILE.sr FUNCTION ARGUMENT ...` proves its contracts, runs the function and prints the result. Without a function it lists what the file has.
 - GH-339. Write down the owner's decisions since 2026-12-27 in the [language principles](docs/language_principles.md): text as a view of the graph, contracts that are proven before a program runs, native code without a heap. The README describes the present state.
 - GH-213. Show [which machine runs which instruction](docs/bytecode.md#9-where-each-instruction-runs): the Python machine all 40, the machine written in SHEAR 29, native code 21. A test keeps the table right.
