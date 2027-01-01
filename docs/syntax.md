@@ -560,3 +560,38 @@ program-visible errors.
 - Corpus: every example renders without `raw` except `instrument`, whose
   template writes a cell (`("write", "hits", ...)`), which the syntax has no
   form for inside a quote.
+
+## 9. Running a program
+
+```sh
+python3 -m shear programs/basic.sr                  # lists its functions
+python3 -m shear programs/basic.sr factorial 5      # prints 120
+python3 -m shear programs/basic.sr sum_from '[1, 2, 3]' 0 0
+```
+
+An argument is a data literal (section 3). The shell removes quotes, so write `'"text"'` and
+`'[1, 2]'`. The result is printed as a literal too. What has none, such as a function, is shown in
+angle brackets. A list that is nested too deeply cannot be used. The limit is a few hundred levels for
+an argument and about a thousand for a result.
+
+Before a function runs, the contracts are proven, and the arguments are checked when it is called.
+The list of functions does not check contracts.
+`python3 -m shear.explain` shows [how each claim is established](checked_types.md#8-explaining-a-program).
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | there is a result |
+| 1 | the program is refused, so nothing ran |
+| 2 | the file, the function or an argument cannot be used |
+| 3 | the run failed, or the output cannot be written |
+| 130 | stopped with Ctrl-C |
+| 141 | nobody reads the output any more, as after `\| head` |
+
+**Provisional:**
+
+- The wording, the layout and the exit statuses.
+- A run may not change the program: `activate` fails.
+
+**Open:**
+
+How a program prints something itself. Today only the result is printed.

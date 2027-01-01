@@ -42,6 +42,7 @@ TARGETS = (
     "shear/canonical.py",
     "shear/cells.py",
     "shear/closures.py",
+    "shear/command.py",
     "shear/conditions.py",
     "shear/constraints.py",
     "shear/continuity.py",
@@ -109,6 +110,8 @@ OMITTED = {
         "re-export surface of the syntax package; behaviour lives in its modules",
     "shear/__init__.py":
         "public re-export surface; semantic behaviour lives in its modules",
+    "shear/__main__.py":
+        "command-line entry shim that calls command.main",
     "shear/explain/__main__.py":
         "command-line entry shim that calls explain.main",
     "shear/hosted_bootstrap/__init__.py":
