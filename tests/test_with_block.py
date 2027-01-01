@@ -1087,6 +1087,8 @@ class LinearTests(unittest.TestCase):
         self.assertTrue(linear.contradictory((*between, *apart, *linear.different(x, linear.number(-1)))))
         apart = [relation for at in (0, -1) for relation in linear.different(x, linear.number(at))]
         self.assertFalse(linear.contradictory((*between, *apart)))
+        # -1 is left, also if 0 is excluded before 1.
+        self.assertFalse(linear.contradictory((*between, ("ne", x), ("ne", x.times(2) - 2))))
 
     def test_too_much_work_proves_nothing(self):
         rng = random.Random(1)
