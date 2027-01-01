@@ -88,6 +88,10 @@ class MutationCatalogTests(unittest.TestCase):
 
         self.assertEqual(modules, accounted)
 
+    def test_every_module_of_the_explanation_is_accounted_for(self) -> None:
+        modules = {path.relative_to(ROOT).as_posix() for path in (ROOT / "shear/explain").glob("*.py")}
+        self.assertEqual(modules, {path for path in (*TARGETS, *OMITTED) if path.startswith("shear/explain/")})
+
     def test_targets_and_omissions_do_not_overlap(self) -> None:
         self.assertTrue(
             set(TARGETS).isdisjoint(OMITTED)
