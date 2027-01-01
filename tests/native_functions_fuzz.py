@@ -12,6 +12,10 @@ The hosted machine is the oracle. ``Evaluator`` runs the input expressions
 independently: it knows when native code must answer "unsupported", checks the hosted
 answer and records which shapes a case reached. The run fails on a mismatch, which is
 reduced and printed as SHEAR text, or if no matching case reached a selected shape.
+
+``--module experiments.native_programs`` adds the shape ``counted``: loops that nothing
+proven ends. Cases of more than 3000 steps are dropped. Every program that the strict
+translator accepts must then give the same code in both (GH-316).
 """
 import argparse
 import random
@@ -38,7 +42,8 @@ from tests.test_lang import make_state
 # another when they end and ``append`` concatenates the result of a loop.
 # ``refusing`` programs call a function that is not translated.
 SHAPES = "fixed", "loop", "changed", "nested", "prefix", "append", "descent", "ids", "refusing", "limited"
-RECURSIVE = "loop", "prefix", "descent"
+COUNTED, STRICT, OPEN = "counted", "experiments.native_functions", "experiments.native_programs"
+RECURSIVE = "loop", "prefix", "descent", COUNTED
 HOSTED = "hosted"  # the helper that is never translated
 BATCH, CASES, SHOWN = 40, 16, 2  # programs of an image, cases of a program, failures reduced
 KINDS = {"e": "T", "y": "T", "i": "I", "k": "I", "x": "A", "last": "A", "d": "D", "out": "O"}
@@ -70,6 +75,7 @@ class Generator:
     def __init__(self, rng, shapes):
         self.rng, self.pick, self.shapes, self.functions, self.lets = rng, rng.choice, shapes, {}, 0
         kinds = [s for s in ("fixed", *RECURSIVE, "append") if s in shapes] or ["loop"]
+        kinds += [COUNTED] * (4 * (COUNTED in shapes))
         main = self.pick(kinds)
         helpers = [k for k in kinds if k in RECURSIVE and not k == main == "prefix"]
         self.add("h", "fixed")
@@ -80,6 +86,8 @@ class Generator:
 
     def add(self, name, shape):
         needed = {"loop": ("e", "i", "out"), "prefix": ("e", "i"), "descent": ("d",)}.get(shape, ())
+        if shape == COUNTED:
+            needed = self.pick((("i",), ("e", "i"), ("i", "out"), ("e", "i", "out")))
         names = [n for n in KINDS if n in needed or n not in ("out", "d") and self.rng.random() < .45]
         self.rng.shuffle(names)
         self.name, self.params = name, tuple(names) or ("x",)
@@ -216,6 +224,33 @@ class Generator:
         if "y" in env and self.rng.random() < .3:  # the shorter of two tuples ends the loop
             body = "if", ("lt", I, ("len", ("arg", "y"))), body, end(env)
         return "if", ("lt", I, ("len", E)), body, end(env)
+
+    def counted(self, env):
+        """A loop that builds a tuple or nothing and ends when a number is small, if it does."""
+        built = "out" in self.params
+
+        def step(env, depth=2):
+            pick = self.rng.randrange(5) if depth else 4
+            if pick == 0:
+                return "if", self.test(env), step(env, depth - 1), step(env, depth - 1)
+            if pick == 1:
+                return "if", self.test(env), *self.rng.sample((step(env, depth - 1), end(env)), 2)
+            if pick == 2:
+                return self.bind(env, self.value(env, 1), lambda env: step(env, depth - 1))
+            new = {"i": self.pick((("sub", I, lit(1)), ("sub", I, lit(2)), self.advance(), self.number(env)))}
+            if "e" in env and self.rng.random() < .3:
+                new["e"] = self.atom("T", env)
+            if built:
+                new["out"] = "concat", OUT, self.row(env, 1)
+            return self.again(env, **new)
+
+        def end(env):
+            return self.pick(((OUT if built else I), self.value(env), self.call(env, True, I)))
+        down, stop = ("lt", lit(0), I), ("lt", I, lit(self.pick((1, 2))))
+        up = "lt", I, lit(self.pick((3, 6)))
+        test = self.pick((down, down, up, stop))
+        sides = step(env), end(env)
+        return "if", test, *(sides[::-1] if test == stop else sides)
 
     def prefix(self, env):
         def step(env, depth=1):
@@ -405,6 +440,7 @@ def compare(module, programs, limits):
     refusal or ``[arguments, expected, shapes reached, mismatch or None]`` per case.
     Every ``limits``-th case also runs in too little storage, or none if it is 0."""
     translator, answers, work = import_module(module), [], []
+    strict = import_module(STRICT) if module == OPEN else None
     entities = {k: v for at, (functions, _) in enumerate(programs) for k, v in state_of(functions, f"p{at}").items()}
     with mock.patch.object(native, "HostedSession", Lowering):
         program = native.Program(make_state(entities), [
@@ -413,10 +449,19 @@ def compare(module, programs, limits):
     for at, (functions, cases) in enumerate(programs):
         names = {f"p{at}{name}" for name in functions}
         own = {name: code for name, code in opaque.items() if program.names[name].value in names}
+        proven = False
         try:
-            translator.translate(own)
+            code = translator.translate(own).ir
         except translator.Refused as error:
             answers.append(str(error))
+            code = None
+        if strict:
+            try:
+                assert strict.translate(own).ir == code, f"the strict translator gives other code: {functions}"
+                proven = True
+            except strict.Refused:
+                pass
+        if code is None:
             continue
         program.opaque |= own
         answers.append([])
@@ -431,6 +476,8 @@ def compare(module, programs, limits):
                 expected = hosted
             rooms = (0, .3, .6, .999) if limits and index % limits == 0 and expected[0] == "ok" else ()
             mine.reached |= {"limited"} if rooms else set()
+            if strict and not proven and mine.reached & {"loop", "descent"}:
+                mine.reached.add(COUNTED)
             answers[-1].append([args, expected, mine.reached, None])
             work.append((answers[-1][-1], partial(
                 check, name=f"p{at}main", args=args, expected=expected, rooms=rooms)))
@@ -509,11 +556,12 @@ def main():
     parser.add_argument("programs", type=int, nargs="?", default=480)
     parser.add_argument("--program", type=int, help="replay only this program")
     parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--shapes", default=",".join(SHAPES), help="generate only these")
-    parser.add_argument("--module", default="experiments.native_functions")
+    parser.add_argument("--shapes", help="generate only these; default: all that the module knows")
+    parser.add_argument("--module", default=STRICT)
     options = parser.parse_args()
-    module, seed, shapes = options.module, options.seed, options.shapes.split(",")
-    if unknown := {*shapes} - {*SHAPES}:
+    known = SHAPES + (COUNTED,) * (options.module == OPEN)
+    module, seed, shapes = options.module, options.seed, (options.shapes or ",".join(known)).split(",")
+    if unknown := {*shapes} - {*known}:
         parser.error(f"unknown shapes {sorted(unknown)}")
     native.require_tools()
     numbers = range(options.programs) if options.program is None else [options.program]

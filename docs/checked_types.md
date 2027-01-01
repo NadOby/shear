@@ -73,6 +73,7 @@ and the promises of the calls that are involved. So after `a < b`, the value `b 
 `int in 1..`.
 
 A guarantee may say something else in each case, as `result == none if x == none else result <= x`.
+Each case may hold several conditions, joined with `and`.
 A proof learns the guarantees of the calls before it again, also for each case that it looks at. This
 needs calls that have certainly happened: after `let a = f(x) if d else x`, the guarantee of `f`
 says nothing in cases.

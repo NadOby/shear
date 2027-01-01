@@ -1,6 +1,6 @@
 """Every native check in one command: python3 -B -m tests.native_checks [--seed N] [--jobs N]
 
-Runs both acceptances, the tracked functions of independent reviewers and generated
+Runs all acceptances, the tracked functions of independent reviewers and generated
 programs, each in its own process with a seed drawn here, and prints the output of a
 failure with the command that repeats it. Needs the LLVM tools that
 tests/native_functions_harness.py names. CI runs this command.
@@ -19,6 +19,7 @@ from tests import native_functions_harness as native
 from tests.native_compiler_acceptance import NAMES
 
 COMPILER, FUNCTIONS = "tests.native_compiler_acceptance", "tests.native_functions_acceptance"
+PROGRAMS, OPEN = "tests.native_programs_acceptance", "experiments.native_programs"
 UNSEEN = ((COMPILER, "tests/native_compiler_unseen.py"), (FUNCTIONS, "tests/native_functions_unseen.py"),
           (FUNCTIONS, "tests/native_functions_counterexamples.py"))
 
@@ -56,11 +57,12 @@ def main():
     failed = forms["evals"] != "closed"
     if failed:
         print("FAIL: evals must compute its size in constant time")
-    checks = [(COMPILER, "--seed", seed), (FUNCTIONS, "--seed", seed), *(
+    checks = [(COMPILER, "--seed", seed), (FUNCTIONS, "--seed", seed), (PROGRAMS, "--seed", seed), *(
         (module, "--unseen", path, "--translator", digest, "--seed", seed) for module, path in UNSEEN)]
     with ThreadPoolExecutor(options.jobs) as pool:
         failed |= any(list(pool.map(run, checks)))
     failed |= bool(run(("tests.native_functions_fuzz", seed, str(options.programs))))
+    failed |= bool(run(("tests.native_functions_fuzz", seed, str(options.programs // 2), "--module", OPEN)))
     if failed:
         raise SystemExit("native checks FAILED")
     print("native checks passed")

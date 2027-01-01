@@ -3,6 +3,9 @@
 This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
+## 2027-01
+- GH-316. Write the [first everyday programs](docs/experimental/GH-316.md) as text files in `programs/`, from hello world to FizzBuzz, and compile all but two of them to native code. The translator can now also take loops that nothing proven ends. A guarantee of several conditions inside a case is now proven.
+
 ## 2026-12
 - GH-313. Remember [arguments that fit their type](docs/checked_types.md), so that a call that is checked as it happens does not repeat the work for the same content. The compiler can now run on the typed machine.
 - GH-312. Give the machine written in SHEAR [its types and conditions](docs/experimental/GH-312.md): it only runs lists of known instructions. A chunk with an unknown or malformed instruction is refused before it runs.

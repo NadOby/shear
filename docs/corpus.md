@@ -180,7 +180,16 @@ recorded, now tier 2 examples. What each needed, as first written:
   about 5 Python stack frames per SHEAR call (measured on graph form;
   the tuple-body interpreter stopped one call earlier).
 
-## 5. Acceptance tests
+## 5. Programs on disk
+
+**Decided:** the corpus consists of ordinary SHEAR programs that are loaded from disk (GH-316).
+New programs are text files in `programs/`, with types and conditions where they say something.
+`tests/test_programs.py` compares their results with Python. `tests/native_programs_acceptance.py`
+compares native code with the hosted machine, and fails if a function has no expectation there.
+
+The programs of `shear/examples/` are still built in Python. They move to text files step by step.
+
+## 6. Acceptance tests
 
 `tests/test_corpus.py` pins the format and the canary property: the corpus
 must fail under deliberately broken interpreters (wrong integer results,
@@ -192,7 +201,7 @@ canaries. They must run under the ordinary language path, round-trip through
 text syntax, and add golden records without changing the golden records of
 any pre-existing program (`tests/golden.py`).
 
-## 6. Implementation notes
+## 7. Implementation notes
 
 - Programs are data. Build them with `shear.lang` (`Function`, `links`)
   and core constructors only; host code appears only as evaluators in an

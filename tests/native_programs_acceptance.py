@@ -1,0 +1,129 @@
+"""GH-316: every program in programs/ gives the same result natively as hosted.
+
+    python3 -B -m tests.native_programs_acceptance [--seed N]
+
+Each function of a program is either compared with the hosted machine, on drawn
+arguments that keep its contract, or listed in REFUSED with the reason that the
+translator gives. A function in neither table is a failure. Needs the LLVM tools
+that tests/native_functions_harness.py names; tests/native_checks.py runs this.
+"""
+import argparse
+import random
+import signal
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from shear import EntityID
+from tests import native_functions_harness as native
+from tests.native_functions_acceptance import compare
+from tests.test_programs import PROGRAMS, program
+
+TRANSLATOR, PROVEN = "experiments.native_programs", "experiments.native_functions"
+NOT_TAIL = "recursion that is not a tail call"
+
+
+def numbers(rng, low=-9, high=9, most=12):
+    return tuple(rng.randint(low, high) for _ in range(rng.randrange(most)))
+
+
+def fizzbuzz(rng):
+    n, limit = rng.randint(1, 40), rng.randint(0, 300)
+    n = min(n, limit + 1)
+    return limit, n, (n - 1) % 3 + 1, (n - 1) % 5 + 1, numbers(rng, most=3)
+
+
+def reverse(rng):
+    items = numbers(rng)
+    return items, rng.randint(0, len(items)), numbers(rng, most=3)
+
+
+# Results of unfixed size take one tuple: 8 bytes for its length and 16 for each item.
+def one_tuple(name, args):
+    grown = {"fizzbuzz": lambda limit, n, *_: limit + 1 - n,
+             "reverse_from": lambda items, i, _done: len(items) - i}.get(name)
+    return 8 + 16 * (len(args[-1]) + grown(*args)) if grown and grown(*args) else 0
+
+
+BASIC = {
+    "hello": lambda rng: (),
+    "max_of": lambda rng: (rng.randint(-3, 3), rng.randint(-3, 3)),
+    "fib_loop": lambda rng: (rng.randint(0, 91), 0, 1),
+    "gcd": lambda rng: (rng.randint(1, 400), rng.randint(1, 400)),
+    "sum_from": lambda rng: (items := numbers(rng), rng.randint(0, len(items)), rng.randint(-9, 9)),
+    "reverse_from": reverse,
+    "find_from": lambda rng: (numbers(rng, 0, 9), rng.randint(0, 9), rng.randint(0, 3)),
+    "fizz": lambda rng: (rng.randint(0, 99), rng.randint(1, 3), rng.randint(1, 5)),
+    "fizzbuzz": fizzbuzz,
+}
+# The last addition gives fib(93), which needs over 64 bits: native code reports "unsupported",
+# even where the hosted result itself still fits, as fib(92) does.
+BASIC_LIMITS = [("fib_loop", (n, 0, 1), True) for n in (92, 93, 100)]
+# program -> (functions with a generator of arguments, cases beyond the native limits,
+# functions refused with the reason, functions that never end)
+EXPECTED = {"basic": (BASIC, BASIC_LIMITS, {"factorial": NOT_TAIL, "fib": NOT_TAIL}, {"endless": (1,)})}
+
+
+def refusal(translator, state, name, directory):
+    try:
+        native.translate(translator, native.Program(state, [name]), directory)
+    except native.Refused as error:
+        return str(error)
+    return None
+
+
+def enter(image, symbol, args, size):
+    """Call one entry directly, without storage: the size of a result, or the result."""
+    cells, out = native.place(args), image.out.start
+    root = out + native.ERROR_BYTES
+    given = (root + 16, out) if size else (root, 0, root, out)
+    raise AssertionError(f"{symbol} ended with {image.call(symbol, cells[-1].start, *given)[0]}")
+
+
+def check(stem, translator, proven, rng, root):
+    state = program(stem)
+    same, limits, refused, unending = EXPECTED[stem]
+    source = (PROGRAMS / f"{stem}.shear").read_text(encoding="utf-8")
+    named = {line[3:].partition("(")[0] for line in source.splitlines() if line.startswith("fn ")}
+    assert named == {*same, *refused, *unending}, (
+        f"{stem}: functions without an expectation {named ^ {*same, *refused, *unending}}")
+    listed = [*same, *unending]
+    made = native.Program(state, listed)
+    built = native.translate(translator, made, root / stem)
+    assert not built.problems, built.problems
+    cases = [(name, draw(rng)) for name, draw in same.items() for _ in range(60)] + limits
+    _, tally = compare(made, built, cases, one_tuple)
+    print(f"{stem}: {len(cases)} cases, {tally}")
+    for name, reason in refused.items():
+        got = refusal(translator, state, name, root / f"{stem}-{name}")
+        assert got is not None and reason in got, f"{name} must be refused: {reason}; got {got}"
+    for name, args in unending.items():
+        # It must still run when the time is up: no result, no error, no lack of stack.
+        entries = *built.symbols[EntityID(name)], built.limited[EntityID(name)]
+        messages = native.run(built, made, [
+            lambda image, symbol=symbol, at=at: enter(image, symbol, args, at == 0)
+            for at, symbol in enumerate(entries)], seconds=2)
+        wanted = f"crash: child ended with -{int(signal.SIGALRM)}"
+        assert messages == [wanted] * 3, f"{name} must not end: {messages}"
+        assert refusal(proven, state, name, root / f"{stem}-{name}"), (
+            f"{name}: {PROVEN} must refuse a loop that it cannot prove to end")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
+    parser.add_argument("--seed", type=int, default=random.randrange(2**32))
+    options = parser.parse_args()
+    native.require_tools()
+    print(f"seed {options.seed}", flush=True)
+    stems = {path.stem for path in PROGRAMS.glob("*.shear")}
+    assert stems == set(EXPECTED), f"programs without an expectation: {stems ^ set(EXPECTED)}"
+    translator, proven = native.Translator(TRANSLATOR), native.Translator(PROVEN)
+    rng = random.Random(options.seed)
+    with TemporaryDirectory() as directory:
+        for stem in sorted(stems):
+            check(stem, translator, proven, rng, Path(directory))
+    print("native programs passed")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

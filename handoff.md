@@ -25,7 +25,10 @@ the functions of `lower_op.shear` are [proven to return instructions](docs/exper
 GH-310 does the same for the [constraint evaluator](docs/experimental/GH-310.md) and GH-312
 for the [machine](docs/experimental/GH-312.md).
 
-The next step that the owner agreed on is a verbose mode that prints all contracts. The
+The owner wants a [corpus of ordinary programs](docs/corpus.md) that are loaded from disk and
+compiled to native code. GH-316 starts it with small [everyday programs](docs/experimental/GH-316.md);
+division, recursion with a limited depth and moving the older examples to text files come next.
+After that comes a verbose mode that prints all contracts. The
 design of [comments in the graph](https://github.com/NadOby/shear/issues/307) is approved
 with low priority. The graph is the baseline: each text form has one meaning in it.
 
