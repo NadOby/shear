@@ -1,5 +1,6 @@
 """GH-316: the programs in programs/ load from disk and give the right results."""
 import math
+import random
 import unittest
 from pathlib import Path
 
@@ -97,6 +98,48 @@ class NumberTests(Programs, unittest.TestCase):
             for b in range(13):
                 self.assertEqual(math.gcd(a, b), self.run_("gcd_by_division", a, b))
         self.assertEqual(fizzbuzz(31), tuple(self.run_("fizz_line", n) for n in range(1, 32)))
+
+
+def reachable(graph, start, steps, limit):
+    """The same search with a set and one list for each step."""
+    found, edge = [start], [start]
+    for _ in range(steps):
+        edge = list(dict.fromkeys(
+            to for node in edge if node < len(graph) for to in graph[node] if to not in found))
+        found += edge
+    return tuple(found) if len(found) <= limit else "full"
+
+
+class GraphTests(Programs, unittest.TestCase):
+    name = "graph"
+
+    def test_small_graphs(self):
+        ring = ((1,), (2,), (3,), (0,))
+        for graph, start, steps, expected in (
+            (ring, 2, 0, (2,)), (ring, 2, 1, (2, 3)), (ring, 2, 3, (2, 3, 0, 1)), (ring, 2, 99, (2, 3, 0, 1)),
+            (((0, 0), ()), 0, 5, (0,)),  # an edge to itself, twice
+            (((2, 1), (3,), (3,), ()), 0, 1, (0, 2, 1)), (((2, 1), (3,), (3,), ()), 0, 2, (0, 2, 1, 3)),
+            (((7,),), 0, 3, (0, 7)), ((), 4, 3, (4,)),  # numbers without a node
+        ):
+            self.gives(expected, "reachable", graph, start, steps, 4)
+
+    def test_the_limit_counts_all_nodes_of_the_result(self):
+        star = ((1, 2, 3), (), (), ())
+        self.gives((0, 1, 2, 3), "reachable", star, 0, 1, 4)
+        self.gives("full", "reachable", star, 0, 1, 3)
+        self.gives((0,), "reachable", star, 0, 0, 1)
+
+    def test_random_graphs(self):
+        rng, full = random.Random(275), 0
+        for _ in range(150):
+            size = rng.randrange(1, 9)
+            graph = tuple(tuple(rng.randrange(size + 1) for _ in range(rng.choice((0, 1, 1, 2, 4)))) for _ in range(size))
+            args = graph, rng.randrange(size), rng.randrange(6), rng.randrange(1, 10)
+            expected = reachable(*args)
+            full += expected == "full"
+            self.gives(expected, "reachable", *args)
+        self.assertGreater(full, 15)
+        self.assertLess(full, 100)
 
 
 if __name__ == "__main__":

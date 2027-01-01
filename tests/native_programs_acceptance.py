@@ -15,6 +15,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from shear import EntityID
+from shear.relations import relation_of
 from tests import native_functions_harness as native
 from tests import native_functions_fuzz as fuzz
 from tests.native_functions_acceptance import compare
@@ -93,15 +94,28 @@ EDGES = [(name, (a, b)) for name in ("quotient", "remainder") for a in (-2**63, 
          for b in (1, 2, 94, 2**31, 2**62 + 1, 2**63 - 2, 2**63 - 1)]
 EDGES += [(name, (a, *more)) for name, more in (("is_even", ()), ("digits", ((),)))
           for a in (2**63 - 1, 2**62)]
+READS_ITSELF = "the accumulator may only be extended, passed on or returned"
+GRAPH = {"contains": lambda rng: (numbers(rng, 0, 9), rng.randint(0, 9), rng.randint(0, 3))}
 # program -> (functions with a generator of arguments, cases beyond the native limits,
-# functions refused with the reason, functions that never end)
+# functions refused with the reason, also if it is in a function that they call, functions that never end)
 EXPECTED = {"basic": (BASIC, BASIC_LIMITS, {"factorial": NOT_TAIL, "fib": NOT_TAIL}, {"endless": (1,)}),
+            "graph": (GRAPH, [], dict.fromkeys(("add_new", "reach_from", "reachable"), READS_ITSELF), {}),
             "numbers": (NUMBERS, EDGES + [("quotient_from", (2**63 - 1, 1, 1, 1, 1), True)], {}, {})}
+
+
+def needed(state, name):
+    """A function and all that it calls."""
+    found = [EntityID(name)]
+    for one in found:
+        relations = [relation_of(state.values[node]) for node in state.owned_subtree(one)]
+        found += sorted({relation.roles["target"] for relation in relations
+                         if relation is not None and relation.kind == "call"} - {*found})
+    return [one.value for one in found]
 
 
 def refusal(translator, state, name, directory):
     try:
-        native.translate(translator, native.Program(state, [name]), directory)
+        native.translate(translator, native.Program(state, needed(state, name)), directory)
     except native.Refused as error:
         return str(error)
     return None
