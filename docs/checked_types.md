@@ -235,10 +235,10 @@ tried again.
 ## 8. Explaining a program
 
 This prints the contract of every function and what the checker did with each claim. Names of
-functions may follow the file, to see only those.
+functions may follow [the files of the program](syntax.md#9-running-a-program), to see only those.
 
 ```sh
-python3 -m shear.explain programs/graph.sr reachable
+python3 -m shear.explain programs/graph.sr programs/shared/graphs.sr reachable
 ```
 
 ```text

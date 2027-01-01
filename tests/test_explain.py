@@ -19,8 +19,10 @@ from shear.explain import (
 )
 from shear.lang import load
 from shear.syntax import parse
+from tests import test_programs
 
 ROOT = Path(__file__).resolve().parents[1]
+GRAPH = str(ROOT / "programs/graph.sr"), str(ROOT / "programs/shared/graphs.sr")
 
 MIXED = """\
 cell total: int in 0.. = 0
@@ -456,7 +458,8 @@ class EveryProgram(unittest.TestCase):
         self.assertGreater(len(paths), 25)
         for path in sorted(paths):
             with self.subTest(path=path.name):
-                state = program(path.read_text(encoding="utf-8"))
+                on_disk = path.parent == test_programs.PROGRAMS
+                state = test_programs.program(path.stem) if on_disk else program(path.read_text(encoding="utf-8"))
                 found = explain(state)
                 expected = check_state(state)
                 self.assertEqual(expected, found.failures)
@@ -465,7 +468,7 @@ class EveryProgram(unittest.TestCase):
                 self.assertIn("The program is accepted.", text(found))
 
     def test_graph_is_proven_throughout(self):
-        found = explain(program((ROOT / "programs/graph.sr").read_text(encoding="utf-8")))
+        found = explain(test_programs.program("graph"))
         self.assertEqual({PROVEN}, {claim.answer for each in found.functions for claim in each.claims})
         self.assertEqual(4, len(found.functions))
 
@@ -496,17 +499,15 @@ class Command(unittest.TestCase):
             self.assertIn("mixed.sr: the program is nested too deeply", err)
             status, out, err = self.run_(str(Path(directory) / "missing.sr"))
             self.assertEqual((2, ""), (status, out))
-        graph = str(ROOT / "programs/graph.sr")
-        status, out, _ = self.run_(graph, "contains", "reachable")
+        status, out, _ = self.run_(*GRAPH, "contains", "reachable")
         self.assertEqual(0, status)
         self.assertEqual(["contains", "reachable"], [
             line[3:].partition("(")[0] for line in out.splitlines() if line.startswith("fn ")])
 
     def test_it_runs_as_a_module(self):
-        graph = str(ROOT / "programs/graph.sr")
-        done = subprocess.run([sys.executable, "-B", "-m", "shear.explain", graph, "contains"], cwd=ROOT,
+        done = subprocess.run([sys.executable, "-B", "-m", "shear.explain", *GRAPH, "contains"], cwd=ROOT,
                               env={**os.environ, "PYTHONPATH": str(ROOT)}, capture_output=True, text=True, timeout=120)
-        self.assertEqual((0, self.run_(graph, "contains")[1], ""), (done.returncode, done.stdout, done.stderr))
+        self.assertEqual((0, self.run_(*GRAPH, "contains")[1], ""), (done.returncode, done.stdout, done.stderr))
 
     def test_without_a_file_it_prints_its_use(self):
         for arguments in ((), ("--help",)):

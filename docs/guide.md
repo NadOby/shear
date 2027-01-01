@@ -323,7 +323,7 @@ count_to failed: write of cell count rejected: constraint is violated
 | `for` or `while` | SHEAR has no loops | a function whose last step calls itself |
 | `1 + f(n - 1)` for a long loop | the calls pile up, and after 100,000 the run fails | carry the sum in a parameter |
 | `if` without `else` | the program is not accepted | give both values |
-| `a / b` | there is no division | a copy of `quotient` and its helper from [numbers.sr](../programs/numbers.sr). A program is one file, and there is no import yet |
+| `a / b` | there is no division | `quotient` from [numbers.sr](../programs/numbers.sr). Name that file too when you run the program, as in `python3 -m shear mine.sr programs/numbers.sr` |
 | `f(x)` for a function without a result type, where a type is needed | the claim is refused, as nothing is known about the result | add `-> TYPE` to `f` |
 | `return x` | there is no `return`, and the error says `unknown name 'return'` | `x` as the last line |
 | `let a = 3`, then `closure(x) captures(): x + a` | the error says `unknown name 'a'` | `captures(a)` |
@@ -336,7 +336,8 @@ the one that uses it.
 ## 6. Where to go next
 
 - Larger programs: [basic.sr](../programs/basic.sr) for small ones, [graph.sr](../programs/graph.sr) and
-  [components.sr](../programs/components.sr) for work on graphs.
+  [components.sr](../programs/components.sr) for work on graphs. Both need the types in
+  [shared/graphs.sr](../programs/shared/graphs.sr), so name [both files](syntax.md#9-running-a-program).
 - All of the syntax: [syntax.md](syntax.md). All rules of contracts:
   [checked_types.md](checked_types.md).
 - A program can change itself while it runs, which is what SHEAR is made for:

@@ -8,13 +8,23 @@ from shear import EntityID, Runtime
 from shear.canonical import canonicalize
 from shear.contracts import check_state
 from shear.lang import LanguageError, load, run
-from shear.syntax import parse
+from shear.syntax import parse, parse_files
 
 PROGRAMS = Path(__file__).resolve().parents[1] / "programs"
 
 
-def program(name):
-    return load(parse((PROGRAMS / f"{name}.sr").read_text(encoding="utf-8")))
+# The files that a program needs besides its own.
+SHARED = {"graph": ("shared/graphs.sr",), "components": ("shared/graphs.sr",)}
+
+
+def texts(name):
+    """The files of a program with their names, its own file last."""
+    files = (*SHARED.get(name, ()), f"{name}.sr")
+    return [(file, (PROGRAMS / file).read_text(encoding="utf-8")) for file in files]
+
+
+def program(name, *more):
+    return load(parse_files([*texts(name), *more]))
 
 
 def fizzbuzz(limit):
@@ -114,7 +124,6 @@ class GraphTests(Programs, unittest.TestCase):
     name = "graph"
 
     def test_a_caller_can_rely_on_the_limit(self):
-        source = (PROGRAMS / "graph.sr").read_text(encoding="utf-8")
         caller = """
 fn count(graph: Graph, limit: int in 1..) -> int:
     with {{
@@ -127,7 +136,7 @@ fn count(graph: Graph, limit: int in 1..) -> int:
         len(found)
 """
         for claim, proven in (("1 <= result and result <= limit", True), ("result < limit", False)):
-            failures = check_state(load(parse(source + caller.format(claim))))
+            failures = check_state(program("graph", ("caller.sr", caller.format(claim))))
             self.assertEqual(proven, not failures, claim)
 
     def test_small_graphs(self):

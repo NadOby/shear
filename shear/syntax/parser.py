@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from ..cells import CellDeclaration, cell_declaration
 from ..conditions import CHECK, NAMES as CLAUSE_NAMES, REFUSE, RESULT, Clauses, problem
@@ -20,7 +20,7 @@ from ..lang import (
 from ..relations import Relation, relation_of
 from ..state import State
 from ..values import Value
-from .lexer import RESERVED, SourceError, Token, tokenize
+from .lexer import RESERVED, SourceError, Token, tokenize, tokenize_files
 from .forms import _FALSE, _ONE, _TRUE, _ZERO, _map_links
 from .types import (
     BUILTIN,
@@ -75,6 +75,7 @@ class _Parser:
         self.pos: int  # _declarations sets it
         self.kinds = _base_kinds(base)
         self.declared: dict[str, str] = {}
+        self.places: dict[str, Token] = {}
         self.mode = _ORDINARY
         self.locals: list[str] = []
         self.used: dict[str, None] = {}
@@ -112,7 +113,7 @@ class _Parser:
 
     def error(self, message: str, token: Token | None = None) -> SourceError:
         token = token or self.peek()
-        return SourceError(message, token.line, token.column)
+        return SourceError(message, token.line, token.column, token.file)
 
     def is_op(self, value: str, ahead: int = 0) -> bool:
         token = self.peek(ahead)
@@ -188,7 +189,7 @@ class _Parser:
                 depth += 1
             elif token.kind == "dedent":
                 depth -= 1
-            elif token.kind == "newline":
+            elif token.kind in ("newline", "eof"):  # a file that follows starts a line
                 at_start = True
             else:
                 if (
@@ -401,11 +402,12 @@ class _Parser:
         entities: dict[EntityID, Any] = {}
         used_by: dict[str, dict[str, None]] = {}
 
-        while True:
+        while self.pos < len(self.tokens):
             token = self.peek()
 
-            if token.kind == "eof":
-                break
+            if token.kind == "eof":  # of one file, where ``next`` stops
+                self.pos += 1
+                continue
 
             if token.kind == "indent":
                 raise self.error("unexpected indent")
@@ -459,9 +461,12 @@ class _Parser:
             raise self.error(f"{token.value!r} is a built-in type", token)
 
         if token.value in self.declared:
-            raise self.error(f"{token.value!r} is already declared", token)
+            first = self.places[token.value]
+            where = "" if first.file is None else f" in {first.file}, line {first.line}"
+            raise self.error(f"{token.value!r} is already declared{where}", token)
 
         self.declared[token.value] = kind
+        self.places[token.value] = token
         return token
 
     def cell(self) -> tuple[str, CellDeclaration]:
@@ -1633,3 +1638,14 @@ def parse(text: str, base: State | None = None) -> State:
     """
 
     return _Parser(tokenize(text), base).run(base)
+
+
+def parse_files(files: Iterable[tuple[str, str]]) -> State:
+    """Read one program from several texts, given with the names of their files.
+
+    The texts share one global scope, and their order means nothing. Each text holds whole
+    declarations. The state is that of one text with all of them and does not know the files.
+    Raises ``SourceError`` with the name of the file.
+    """
+
+    return _Parser(tokenize_files(files), None).run(None)

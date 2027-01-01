@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import Any, Iterable
 
 
 RESERVED = frozenset(
@@ -16,10 +16,15 @@ RESERVED = frozenset(
 
 
 class SourceError(ValueError):
-    """The text is not a valid program; ``line`` and ``column`` are 1-based."""
+    """The text is not a valid program; ``line`` and ``column`` are 1-based.
 
-    def __init__(self, message: str, line: int = 1, column: int = 1) -> None:
-        super().__init__(f"line {line}, column {column}: {message}")
+    ``file`` is the name of the file if the program was read from files.
+    """
+
+    def __init__(self, message: str, line: int = 1, column: int = 1, file: str | None = None) -> None:
+        place = f"line {line}, column {column}: {message}"
+        super().__init__(place if file is None else f"{file}: {place}")
+        self.file = file
         self.message = message
         self.line = line
         self.column = column
@@ -36,6 +41,7 @@ class Token:
     line: int
     column: int
     quoted: bool = False
+    file: str | None = None
 
 
 _NAME = re.compile(r"[^\W\d]\w*")
@@ -88,6 +94,22 @@ def _scan_name(line: str, start: int, number: int) -> tuple[str, int]:
         i += 1
 
     raise SourceError("unterminated name", number, start + 1)
+
+
+def tokenize_files(files: Iterable[tuple[str, str]]) -> list[Token]:
+    """The tokens of several texts, given with their names. Each text keeps its eof token."""
+
+    tokens: list[Token] = []
+
+    for file, text in files:
+        try:
+            tokens += (replace(token, file=file) for token in tokenize(text))
+        except SourceError as error:
+            raise SourceError(error.message, error.line, error.column, file) from None
+        except ValueError as error:  # a limit of the host, such as the number of digits
+            raise ValueError(f"{file}: {error}") from None
+
+    return tokens
 
 
 def tokenize(text: str) -> list[Token]:
