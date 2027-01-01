@@ -1,0 +1,259 @@
+# Learn SHEAR in a few minutes
+#
+# This file is a program. Save it as learn.sr, or run it where it is:
+#
+#     python3 -m shear docs/learn.sr                  lists the functions
+#     python3 -m shear docs/learn.sr larger 3 8       runs one
+#
+# A program can be in several files: name them all on that line.
+#
+# A comment with an arrow says what a call gives. tests/test_learn.py runs every one of them.
+# docs/guide.md explains the same things step by step.
+
+
+# ---- 1. Values ----------------------------------------------------------------------------------
+
+# A comment starts with `#`. There are whole numbers of any size, truth values, `none`, texts
+# and lists. Nothing can be printed yet: a program returns what it has to say.
+fn values():
+    [42, -7, true, false, none, "text", [1, [2, 3]]]
+
+# values() -> [42, -7, true, false, none, "text", [1, [2, 3]]]
+
+# 2 + 3 * 4 -> 14
+# 7 - 10 -> -3
+# 2 < 3 and not 3 <= 2 -> true
+# "a" == "a" or 1 != 1 -> true
+# 1 == true -> false
+
+# A text has a length and items, but texts cannot be joined or ordered yet.
+# len("abc") -> 3
+# "abc"[0] -> "a"
+
+# There is no division. `quotient` and `remainder` are functions in programs/numbers.sr.
+
+
+# ---- 2. Functions -------------------------------------------------------------------------------
+
+# A function gives the value of its last line. There is no `return`.
+# An `if` always has an `else`, because it must give a value.
+fn larger(a, b):
+    if a < b:
+        b
+    else:
+        a
+
+# larger(3, 8) -> 8
+
+# `let` names a value. It never changes after that.
+# The last line is a short `if`, which also needs its `else`.
+fn distance(a, b):
+    let d = a - b
+    d if 0 <= d else 0 - d
+
+# distance(3, 10) -> 7
+
+fn sign(n):
+    if n < 0:
+        "minus"
+    elif n == 0:
+        "zero"
+    else:
+        "plus"
+
+# sign(-5) -> "minus"
+
+
+# ---- 3. Lists and loops -------------------------------------------------------------------------
+
+# Places count from 0. A part goes up to its second number, without it.
+fn about(items):
+    [len(items), items[0], items[1:3], items[1:]]
+
+# about([5, 6, 7, 8]) -> [4, 5, [6, 7], [6, 7, 8]]
+
+# `...` puts all items of a list into another one. The old list stays as it is.
+fn framed(items):
+    ["first", ...items, "last"]
+
+# framed([1, 2]) -> ["first", 1, 2, "last"]
+
+# There is no `for` and no `while`. A function that calls itself as its last step is a loop.
+# What changes from round to round is a parameter. Two functions may also call each other this way.
+fn squares(n, i, done):
+    if i < n:
+        squares(n, i + 1, [...done, i * i])
+    else:
+        done
+
+# squares(5, 0, []) -> [0, 1, 4, 9, 16]
+
+# If something is left to do after the call, the calls pile up. That is fine for some ten thousands.
+fn factorial(n):
+    1 if n < 2 else n * factorial(n - 1)
+
+# factorial(20) -> 2432902008176640000
+
+
+# ---- 4. Types and contracts ---------------------------------------------------------------------
+
+# The simple types are `int`, `bool`, `str` and `tuple`, which is the type of every list.
+# A range is a type too, and its last number is included. A type can have a name.
+type UInt = int in 0..
+type Percent = int in 0..100
+
+# Types are optional. For each call that names the function they are proven before anything runs.
+# A call through a function value or inside a `closure` (section 6) is checked when it happens. Other
+# mistakes, such as an index that is too large, also fail when they happen.
+fn cents(euros: UInt, percent: Percent) -> UInt:
+    euros * percent
+
+# `refused` means that a program with this call does not start. Arguments from the command line
+# cannot be proven. They are checked when the function is called.
+# cents(3, 50) -> 150
+# cents(3, 101) -> refused
+
+# What a type cannot say goes into `with`. `requires` is for the caller to ensure, and
+# `guarantees` is what the function promises. `result` is the value it gives.
+fn last(items: tuple):
+    with { requires: 1 <= len(items) }
+    items[len(items) - 1]
+
+fn first_items(items: tuple, count: UInt) -> tuple:
+    with {
+        requires: count <= len(items),
+        guarantees: len(result) == count,
+    }
+    items[:count]
+
+# last([4, 5, 6]) -> 6
+# last([]) -> refused
+# first_items([4, 5, 6], 2) -> [4, 5]
+
+# The checker knows what holds in each branch. Without this `if` the program would be refused.
+fn last_or_none(items: tuple):
+    if 1 <= len(items):
+        last(items)
+    else:
+        none
+
+# last_or_none([]) -> none
+
+
+# ---- 5. Your own data ---------------------------------------------------------------------------
+
+# A record gives names to the parts of a list.
+record Point(x: int, y: int)
+
+fn moved(p: Point, right: int) -> Point:
+    Point(p.x + right, p.y)
+
+# moved(Point(1, 2), 10) -> [11, 2]
+
+# A type can have several shapes. A shape may contain the type itself, so this is a tree.
+type Expr =
+    Num(value: int)
+    Add(left: Expr, right: Expr)
+    Mul(left: Expr, right: Expr)
+
+# `match` looks at the shape. It must name all of them, or end with `else:`.
+fn value_of(e: Expr) -> int:
+    match e:
+        Num:
+            e.value
+        Add:
+            value_of(e.left) + value_of(e.right)
+        Mul:
+            value_of(e.left) * value_of(e.right)
+
+# value_of(Add(Num(2), Mul(Num(3), Num(4)))) -> 14
+
+# A shape is an ordinary list with its name in front.
+# Add(Num(1), Num(2)) -> ["add", ["num", 1], ["num", 2]]
+
+# `...` after the type of a field means any number of items. This is a list of numbers only.
+record Numbers(items: int...)
+
+fn sum(numbers: Numbers, i: UInt, total: int) -> int:
+    if i < len(numbers):
+        sum(numbers, i + 1, total + numbers[i])
+    else:
+        total
+
+# sum([4, 5, 6], 0, 0) -> 15
+# sum(["a"], 0, 0) -> refused
+
+
+# ---- 6. Functions as values ---------------------------------------------------------------------
+
+# `closure` makes a function. `captures` lists the names from around it that it uses.
+fn adder(n):
+    closure(x) captures(n): x + n
+
+fn twice(f, x):
+    f(f(x))
+
+# twice(adder(3), 10) -> 16
+
+# `ref` makes a value from a function that has a name.
+# twice(ref(factorial), 3) -> 720
+
+
+# ---- 7. Errors ----------------------------------------------------------------------------------
+
+# `raise` fails with a kind and any value that explains it.
+fn half(n: UInt) -> int:
+    if n == 0:
+        0
+    elif n == 1:
+        raise("odd", "one is left")
+    else:
+        1 + half(n - 2)
+
+# half(8) -> 4
+# half(7) -> fails: half: odd
+
+# `catch` gives ["ok", value] or ["failed", error]. With kinds after the call it catches only those.
+# catch(half(8)) -> ["ok", 4]
+fn half_or(n: UInt, other):
+    let r = catch(half(n), "odd")
+    r[1] if r[0] == "ok" else other
+
+# half_or(7, "no half") -> "no half"
+
+
+# ---- 8. Cells -----------------------------------------------------------------------------------
+
+# A cell is the only data that changes. Each write is checked against its type when it happens.
+# Each run of a program starts with the first value.
+cell counter: int in 0..3 = 0
+
+fn count_to(n: UInt):
+    if counter < n:
+        counter += 1
+        count_to(n)
+    else:
+        counter
+
+# count_to(3) -> 3
+# count_to(4) -> fails: write of cell counter rejected
+
+
+# ---- 9. Programs as data ------------------------------------------------------------------------
+
+# A program is a graph of nodes, and this text is one view of it. So a program can build code.
+# `quote` gives code as data, `literal` puts a value into it, and `function` makes a function of it.
+fn scaled(n):
+    n
+
+fn scale_by(factor):
+    function(["n"], quote(n * literal(factor)))
+
+# `activate` replaces a function while the program runs. The new program is checked first. If it is
+# refused, `activate` fails and the old function stays. Only a host that allows it can run this, and
+# the command does not.
+fn change_scale(factor):
+    activate(scaled = scale_by(factor))
+    scaled(10)
+
+# change_scale(7) -> 70
