@@ -11,8 +11,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from shear import ContractRejected, EntityID, Runtime
+from shear import ContractRejected, EntityID, Runtime, contracts, facts
 from shear.command import main
+from shear.constraints import Named
 from shear.lang import load
 from shear.problems import Problem, certain_failures, of_error, of_program
 from shear.relations import relation_of
@@ -284,6 +285,11 @@ class Places(unittest.TestCase):
         text = "fn z(n: int) -> str:\n    n\n\nfn a(n: int) -> str:\n    n\n"
         source = parse_source([("a.sr", text + "\nfn y(n):\n    z()\n\nfn b(n):\n    a()\n")])
         self.assertEqual([2, 5, 8, 11], [one.line for one in of_program(["a.sr"], source, load(source.state))])
+        files = [("b.sr", "fn b(n):\n    a()\n"), ("a.sr", "fn z(n):\n    n\nfn a(n):\n    z()\n")]
+        source = parse_source(files)
+        self.assertEqual([("a.sr", 4), ("b.sr", 2)], [
+            (one.file, one.line) for one in of_program(["b.sr", "a.sr"], source, load(source.state))])
+        source = parse_source([("a.sr", text + "\nfn y(n):\n    z()\n\nfn b(n):\n    a()\n")])
         self.assertEqual([8, 11], [one.line for one in certain_failures(["a.sr"], source, load(source.state))])
 
     def test_many_problems_in_one_function(self):
@@ -316,6 +322,17 @@ class Places(unittest.TestCase):
         for one, name in ((parse_source([("one.sr", "")]), "state"), (Problem("odd"), "message")):
             with self.assertRaises(FrozenInstanceError):
                 setattr(one, name, None)
+
+    def test_too_deep_for_a_place(self):
+        source = parse_source([("one.sr", "fn f():\n    1\n")])
+        with mock.patch.object(parser._Walk, "expr", side_effect=RecursionError):
+            self.assertEqual(1, source.token(EntityID("f"), EntityID("f/0.0")).line)
+
+    def test_an_item_that_the_search_gives_up_on(self):
+        state = parse("record Numbers(items: int...)\n")
+        with mock.patch.object(facts, "judge", return_value=facts.SATISFIED):
+            self.assertEqual("", contracts._wrong_item(
+                facts.value(("a",)), Named(EntityID("Numbers")), facts.Types(state)))
 
     def test_what_has_no_place(self):
         source = parse_source([("one.sr", "fn f(a):\n    a\n")])
@@ -379,9 +396,11 @@ class Check(unittest.TestCase):
                 "    g(a - b if b <= a else 0)\n")
         self.assertIn("it can help to put it around the whole call", self.run_("--check", a=text)[2])
         self.assertIn("it can help to put it around the whole call", self.run_("f", "1", "2", a=text)[2])
+        text = text.replace("n: int in 0..", "n: true").replace("-> int:\n    n", "-> bool:\n    n").replace("-> int:", "-> bool:")
         for other in ("a != b", "a >= b", "not a < b", "a < b and b < 3", "a < b or b < 3"):  # are an if in the graph
             _, _, err = self.run_("--check", a=text.replace("a - b if b <= a else 0", other))
-            self.assertIn("gets", err)
+            self.assertIn("n of g needs true and gets ", err)
+            self.assertIn("this is not proven, but", err)
             self.assertNotIn("around the whole call", err)
 
     def test_which_item_breaks_the_type(self):
@@ -390,6 +409,7 @@ class Check(unittest.TestCase):
         for body, says in (
             ('[["a", 1], ["b", 0]]', 'item [1] is ("b", ...), not Run; item [1] is 0, not int in 1..'),
             ('[["a", 1], 3, 4]', "item [1] is 3, not Run"),
+            ('[["a", 1], ["b"]]', 'item [1] is ("b",), not Run; item [1] is missing'),
             ('[["a", a]]', 'item [0] needs Run and gets ("a", ...); item [1] needs int in 1.. and gets int'),
         ):
             self.assertSays(head + body + "\n", place + says)
@@ -422,6 +442,8 @@ class Check(unittest.TestCase):
         _, _, err = self.run_("--check", a=text)
         self.assertEqual(1, err.count("argument(s)"), err)
         self.assertIn("hint: its parameters are n", err)
+        status, _, said = self.run_("g", a=text)
+        self.assertEqual((1, err), (status, said))
 
     def test_a_let_name_that_is_taken(self):
         again = "let name 'a' is already in scope"
