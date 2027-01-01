@@ -1,0 +1,64 @@
+# Which nodes of a graph can be reached within a few steps (GH-275).
+
+# The numbers of some nodes.
+record Nodes(items: int in 0.. ...)
+
+# Node n is at place n and holds the nodes that its edges lead to.
+record Graph(nodes: Nodes...)
+
+fn contains(nodes: Nodes, node: int, i: int in 0..) -> bool:
+    if i < len(nodes):
+        true if nodes[i] == node else contains(nodes, node, i + 1)
+    else:
+        false
+
+# found with the nodes of more from i on that it does not have, or "full" if that makes more than
+# limit.
+fn add_new(found: Nodes, more: Nodes, i: int in 0.., limit: int in 0..) -> Nodes | "full":
+    with {
+        requires: len(found) <= limit,
+        guarantees: true if result == "full" else len(found) <= len(result) and len(result) <= limit,
+    }
+    if i < len(more):
+        if contains(found, more[i], 0):
+            add_new(found, more, i + 1, limit)
+        elif len(found) < limit:
+            add_new([...found, more[i]], more, i + 1, limit)
+        else:
+            "full"
+    else:
+        found
+
+# found is also the list of work. The edges of the nodes from i to end are still to be followed in
+# this step. The nodes after end were found in this step, so they belong to the next one. After this
+# step, steps more are made. The result is found with all new nodes, or "full".
+fn reach_from(graph: Graph, found: Nodes, i: int in 0.., end: int in 0.., steps: int in 0.., limit: int in 0..) -> Nodes | "full":
+    with {
+        requires: i <= end and end <= len(found) and len(found) <= limit,
+        guarantees: true if result == "full" else len(found) <= len(result) and len(result) <= limit,
+    }
+    if i < end:
+        let node = found[i]
+        if node < len(graph):
+            let next = add_new(found, graph[node], 0, limit)
+            if next == "full":
+                "full"
+            else:
+                reach_from(graph, next, i + 1, end, steps, limit)
+        else:
+            reach_from(graph, found, i + 1, end, steps, limit)
+    elif 0 < steps and end < len(found):
+        reach_from(graph, found, end, len(found), steps - 1, limit)
+    else:
+        found
+
+# The nodes within steps of start, nearest first, or "full" if there are more than limit. A number
+# that has no node in the graph has no edges.
+fn reachable(graph: Graph, start: int in 0.., steps: int in 0.., limit: int in 1..) -> Nodes | "full":
+    with {
+        guarantees: true if result == "full" else 1 <= len(result) and len(result) <= limit,
+    }
+    if 0 < steps:
+        reach_from(graph, [start], 0, 1, steps - 1, limit)
+    else:
+        [start]

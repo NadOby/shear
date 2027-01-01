@@ -28,8 +28,9 @@ for the [machine](docs/experimental/GH-312.md).
 The owner wants a [corpus of ordinary programs](docs/corpus.md) that are loaded from disk and
 compiled to native code. GH-316 starts it with small [everyday programs](docs/experimental/GH-316.md);
 GH-317 adds [proven division](docs/experimental/GH-317.md), and GH-322 gives the checker a
-[new solver](docs/experimental/GH-322.md) for integers. Contracts for the older examples and the
-first realistic program (GH-275) come next, then recursion with a limited depth.
+[new solver](docs/experimental/GH-322.md) for integers. The
+[first realistic program](docs/experimental/GH-275.md) searches a graph. Native code that uses proven
+contracts comes next, so that it can take this program, then recursion with a limited depth.
 After that comes a verbose mode that prints all contracts. The
 design of [comments in the graph](https://github.com/NadOby/shear/issues/307) is approved
 with low priority. The graph is the baseline: each text form has one meaning in it.
