@@ -171,8 +171,9 @@ may interact through contracts.
   Use #195 to examine provider obligations before #194. Keep #57's host
   effects boundary explicit. #135 and #136 cover evaluator cost and adoption.
 - Resolve ownership across active versions before choosing a native heap
-  model or letting native code replace its own functions. Revisit #61 and #62 with record layout. No retention duration,
-  reference-counting scheme or distributed consistency default is selected.
+  model or letting native code replace its own functions. Revisit #61 and
+  #62 with record layout. No retention duration, reference-counting scheme
+  or distributed consistency default is selected.
 - Apply inspectability to #199, #192 and #193. No CLI, further syntax, permanent
   build interface or new backend follows from these principles.
 

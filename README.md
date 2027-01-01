@@ -76,8 +76,8 @@ transformation that declares its merges
 **Contracts are proven before a program runs.** A function line can name the
 types of parameters and results, and a `with` block adds conditions between
 them. By default a program with a claim that cannot be proven is refused. A
-function can ask for a check at run time instead, and values from outside are
-checked when they arrive. The compiler can print every contract and how each
+function can ask for its arguments to be checked at run time instead, and values
+from outside are checked when they arrive. The compiler can print every contract and how each
 claim was established ([`checked_types.md`](docs/checked_types.md)).
 
 A corpus of programs, most of them in text files ([`programs/`](programs/),
