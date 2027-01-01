@@ -327,7 +327,10 @@ class Room:
         """``work`` once for each place, since a name can be used many times."""
         key = work, id(node), id(env), most
         if key not in self.seen_before:
-            self.seen_before[key] = work(node, env, most), env  # held, so that its id stays its own
+            found = work(node, env, most)
+            if found is not None:
+                self.small(found, node)  # here, before formulas of formulas take too long
+            self.seen_before[key] = found, env  # held, so that its id stays its own
         return self.seen_before[key][0]
 
     def value(self, node, env, most=False):

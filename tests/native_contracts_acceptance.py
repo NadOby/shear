@@ -268,6 +268,14 @@ fn main(a: Ints, c: int) -> int:
     let x = take(a, 0, [], n)
     len(x) + len(take(a, 0, [], 9 - n)) if n <= 9 else 0
 """, "the room for this call is not known"),
+    ("one name can be a number or a list", """
+fn main(a: Ints, x: 3 | Ints) -> int:
+    let y = x
+    if y == 3:
+        len(take(a, 0, [], y))
+    else:
+        len(unique(y, 0, []))
+""", [(SEVEN, 3), (SEVEN, ()), (SEVEN, (1, 2)), ((), (1, 1, 2, 9)), (SEVEN, SEVEN)]),
     ("the larger branch counts, also for what stays", """
 fn main(a: Ints, c: int in 0..) -> Ints:
     with { guarantees: len(result) <= 20 }
@@ -342,6 +350,23 @@ def chain(length, calls):
 
 CASES += [("a formula does not grow with the number of paths to a function", chain(14, 2), [(SEVEN,)]),
           ("calls that need too much stack", chain(58, 1), "the native stack bound")]
+
+
+
+def lets(length):
+    """Each list is made of earlier ones in two ways, so its formula can double."""
+    text = FIRST + """fn main(a: Ints, p: int in 0.., q: int in 0..) -> int:
+    let x0 = take(a, 0, [], p)
+    let y0 = take(a, 0, [], q)
+"""
+    for at in range(1, length + 1):
+        text += (f"    let x{at} = ([...x{at - 1}, ...x0] if p < {at} else [...y{at - 1}, ...y0])\n"
+                 f"    let y{at} = ([...y{at - 1}, 1] if p < {at} else x{at - 1})\n")
+    return text + f"    len(x{length})\n"
+
+
+CASES += [("lists made of earlier ones", lets(4), [(SEVEN, 1, 9), (SEVEN, 9, 2), (SEVEN, 2, 2)]),
+          ("a formula that gets too large is given up in time", lets(40), "the formula for the room gets too large")]
 
 # (why, text, the function that is refused, part of the reason)
 REFUSED = [
@@ -687,6 +712,32 @@ def special(directory):
     print(f"special cases: {len(CASES)}")
 
 
+def shared():
+    """Two branches can use one node for their code, and a name in it stands for something else in each."""
+    made = native.Program(load(parse(FIRST + """
+fn main(a: Ints, c: int) -> int:
+    if c < 3:
+        let n = 1
+        len(take(a, 0, [], n + 1))
+    else:
+        let n = 6
+        len(take(a, 0, [], n + 1))
+""")), ["has", "unique", "take", "main"])
+    known = native_contracts.limits(made.runtime.active.state, [*made.functions])
+    name = EntityID("main")
+    params, body, chunks = made.functions[name]
+    places = [node for node, chunk in chunks.items() if any(step[0] == "LETBIND" for step in chunk)]
+    (one, two), sizes = places, []
+    code = next(step for step in chunks[one] if step[0] == "LETBIND")
+    joined = {**chunks, two: tuple(code if step[0] == "LETBIND" else step for step in chunks[two])}
+    assert joined != chunks
+    for each in (chunks, joined):
+        image = native_contracts.translate({**made.functions, name: (params, body, each)}, known)
+        number = image.symbols[name][0].removeprefix("native_size_")
+        sizes.append(image.ir.partition(f"define internal i32 @size{number}(")[2].partition("\n}")[0])
+    assert sizes[0] and sizes[0] == sizes[1], "one node for two branches changes the room"
+
+
 def unsupported(image, args):
     inputs = native.place(args)
     for symbol, *rest in ((image.symbols[EntityID("main")][0], image.out.start + 216, image.out.start),
@@ -730,6 +781,7 @@ def main():
               rng, root / "lists")
         reading()
         special(root)
+        shared()
         refusals(root)
         random_programs(rng, options.programs, root)
     print("native contracts passed")
