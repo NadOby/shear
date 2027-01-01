@@ -29,15 +29,18 @@ VARIANTS = {
            ("Kd", (("d1", "Rb", ""), ("d2", "Ta", "?")))),
     "Tb": (("Ka", (("x1", "Ta", ""), ("x2", "Rb", ""))),
            ("Ke", (("e1", None, ""), ("e2", None, "..."))),
-           ("Kb", (("y1", "Ra", ""),)))}
+           ("Kb", (("y1", "Ra", ""),)),
+           ("Kd", (("z1", "Ra", "..."),)))}
 RECORDS = {
     "Ra": (("r1", "Ta", ""), ("r2", "Rb", ""), ("r3", None, "")),
-    "Rb": (("s1", "int", ""), ("s2", "Tb", ""), ("if", "Ra", ""), ("s4", "Ra", "..."))}
+    "Rb": (("s1", "int", ""), ("s2", "Tb", ""), ("if", "Ra", ""), ("s4", "Ra", "...")),
+    "Rc": (("l1", "Ra", "..."),),  # lists: any index reads an item
+    "Rd": (("m1", "Rc", "..."),)}
 # A record is one shape without a tag.
 SHAPES = VARIANTS | {name: (("", fields),) for name, fields in RECORDS.items()}
 # Functions to call, by the type of their result.
 RESULTS = {"ga": "Ta", "gr": "Ra", "gu": "U", "gn": None}
-PARAM_TYPES = ("Ta", "Tb", "Ta", "Tb", "Ra", "Rb", "U", "int", None)
+PARAM_TYPES = ("Ta", "Tb", "Ta", "Tb", "Ra", "Rb", "Rc", "Rd", "U", "int", None)
 # Few names, so that shadowing is common. Some look like types, shapes, tags or keywords.
 NAMES = ("a", "b", "c", "op", "Ra", "Ka", "record", "match", "type", "x y", "ka")
 LITERALS = (0, 1, 2, 3, True, False, None, "ka", "kb", "kc", "ke", "zz", (1, 2))
@@ -117,7 +120,7 @@ class Generator:
                     end = self.rng.choice([self.literal(), ("len", self.name(scope))])
                 value = "slice", value, ("lit", start), end
             else:
-                at = ("lit", self.rng.choice([0, 1, 1, 2, 2, 3, 4, True])) if self.maybe(.95) else self.name(scope)
+                at = ("lit", self.rng.choice([0, 1, 1, 2, 2, 3, 4, True])) if self.maybe(.85) else self.name(scope)
                 value = "item", value, at
         return value
 
@@ -298,11 +301,28 @@ class Oracle:
             return None if kind is None else (kind, 0 if kind in RECORDS else facts.get(binding))
         if node[0] == "call":
             kind = RESULTS[node[1]]
-        elif node[0] == "item" and (field := self.field(node, scope, facts)) and field[2] != "...":
+        elif node[0] == "item" and (field := self.field(node, scope, facts)):
             kind = field[1]
+        elif node[0] == "item":
+            kind = self.item_type(node, scope, facts)
         else:
             return None
         return (kind, 0 if kind in RECORDS else None) if kind in SHAPES else None
+
+    def item_type(self, node, scope, facts):
+        """The type of ``e[i]`` if it is certainly an item of a rest field."""
+        whole, index = node[1], literal(node[2], int)
+        if whole[0] == "slice":  # e.rest[i]
+            field = self.field(whole, scope, facts)
+            return field and field[1]
+        info = self.value_type(whole, scope, facts)
+        if info is None or info[1] is None:
+            return None
+        fields = SHAPES[info[0]][info[1]][1]
+        if not fields or fields[-1][2] != "...":
+            return None
+        before = len(fields) - 1 + (info[0] in VARIANTS)  # parts that come before the items
+        return fields[-1][1] if before == 0 or index is not None and index >= before else None
 
     def field(self, node, scope, facts):
         """The field that ``e[i]`` or ``e[i:]`` reads, if it reads one."""

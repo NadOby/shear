@@ -220,6 +220,13 @@ The parser and the printer use the same rules for what is known about a name:
 - A parameter has its declared type. A `let` has the type of its value if that
   is a typed name, a typed field or a call of a function with a declared
   result. A copy of a name also has its shape, if that is known.
+- An item of a rest field has the type that the field declares. With
+  `record Edges(all: Edge...)` and `l: Edges`, `l[i].to` and `l.all[i].to` work for any
+  `i`, because every item is an `Edge`. If other parts come before the rest field, `l[i]`
+  could be one of them, and the first part of a variant counts too. There `i` must be a
+  number from the rest field on, or the field must be named, as in `p.steps[i].to`. An item
+  can be matched after `let e = l[i]`. A slice itself has no known type, because no declared
+  type names a part of a list. So after `let m = l.all` or `let m = l[1:]`, `m[i].to` is an error.
 - A record has its fields everywhere. A variant has the fields of one shape
   inside its `match` case, inside the block of `if e[0] == "lit":` and to the
   right of `e[0] == "lit" and`. The same holds for `op == "lit"` after

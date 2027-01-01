@@ -113,8 +113,8 @@ class KnownTests(unittest.TestCase):
         t, one, two = ("arg", "t"), ("lit", 1), ("lit", 2)
         self.assertEqual(known.field(("item", t, one)), many.fields[0])
         self.assertEqual(known.field(("slice", t, two, ("len", t))), many.fields[1])
-        for node in (None, 7, "item", (), ("item", t), ("item", t, one, one), ("item", t, two), ("slice", t, one),
-                     ("slice", t, two, two), ("slice", t, two, ("len", ("arg", "u"))), ("other", t, one),
+        for node in (None, 7, "item", (), ("item", 7, one), ("item", t), ("item", t, one, one), ("item", t, two),
+                     ("slice", t, one), ("slice", t, two, two), ("slice", t, two, ("len", ("arg", "u"))), ("other", t, one),
                      ("slice", ("tuple", t), two, ("len", ("tuple", t))), ("other", t, two, ("len", t))):
             with self.subTest(node=node):
                 self.assertIsNone(known.field(node))
