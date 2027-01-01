@@ -1216,6 +1216,18 @@ class LinearTests(unittest.TestCase):
                 ):
                     self.assertIs(linear.contradictory((*relations, *pairs), 20_000), known, (count, letter, relations))
 
+    def test_a_split_with_an_impossible_half_goes_first(self):
+        """The other numbers have limits, so they are not left out. Each can be above or below 0."""
+        x, y, z = map(linear.atom, "xyz")
+        claim = (*linear.at_most(x, y), *linear.at_most(y, z), *linear.at_most(z, x), *linear.different(x, z))
+        between = (*linear.less(linear.NOTHING, x), *linear.less(x, linear.number(3)),
+                   *linear.different(x, linear.number(1)), *linear.different(x, linear.number(2)))
+        for letter in ("a", "zz"):
+            others = [relation for at in range(20) for one in [linear.atom(f"{letter}{at:02}")] for relation in (
+                *linear.at_most(linear.number(-5), one), *linear.at_most(one, linear.number(5)), ("ne", one))]
+            for relations in (claim, between):
+                self.assertIs(linear.contradictory((*relations, *others)), True, (letter, relations))
+
     def test_a_question_can_need_both_halves(self):
         """Each number is -1 or 1, and only all of them together are impossible."""
         for count, known in ((2, True), (3, True), (16, None)):
