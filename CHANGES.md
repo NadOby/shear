@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
+- GH-295. Let data be nested to any depth on the Python machine, such as a [linked list](docs/constraint_model.md) with thousands of items. Types stopped at about 110 levels before.
 - GH-339. Record what a [stripped program](docs/language_principles.md#a-program-can-understand-and-change-itself) is: one that lacks the means to modify itself, in several levels.
 - GH-339. Remove what is decided from the open questions of the README, the [state model](docs/state_model.md) and the [semantic graph](docs/semantic_graph.md).
 - GH-339. Correct outdated statuses: finished plans are marked as history, and the [active roadmap](docs/roadmap_active.md) keeps only what still matters of the early native experiments.

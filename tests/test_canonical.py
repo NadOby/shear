@@ -277,6 +277,45 @@ class CanonicalIdempotenceTests(unittest.TestCase):
         self.assertEqual(renamed.entity, bar)
         self.assertTrue(semantic_equal(original, renamed))
 
+    def test_nested_values_do_not_use_the_host_stack(self) -> None:
+        depth = 20_000
+        for wrap, mark in ((lambda part: (part,), b"U"), (lambda part: [part], b"L")):
+            value = 7
+            for _ in range(depth):
+                value = wrap(value)
+            one = b"\0" * 7 + b"\1"
+            expected = (mark + one) * depth + b"I" + one + b"7"
+            self.assertEqual(expected, canonical_serialize(value))
+            content = canonicalize(value)
+            for _ in range(depth):
+                kind, (content,) = content[1:]
+                self.assertEqual({b"U": "tuple", b"L": "list"}[mark], kind)
+            self.assertEqual(7, content)
+
+    def test_nested_maps(self) -> None:
+        value: object = ()
+        for _ in range(5_000):
+            value = {"b": value, "a": 1}
+        content = canonicalize(value)
+        self.assertEqual(content[1:], ("map", (("a", 1), ("b", canonicalize(value["b"])))))
+        self.assertTrue(canonical_serialize(value).startswith(b"M" + b"\0" * 7 + b"\2S" + b"\0" * 7 + b"\1aI"))
+
+    def test_the_order_of_parts(self) -> None:
+        value = (1, [(), 2, (3, {(2,): "x", 1: [4, 5]})], {}, (), 6)
+        self.assertEqual(
+            ("__type__", "tuple", (
+                1,
+                ("__type__", "list", (
+                    ("__type__", "tuple", ()), 2,
+                    ("__type__", "tuple", (3, ("__type__", "map", (
+                        (1, ("__type__", "list", (4, 5))), (("__type__", "tuple", (2,)), "x"),
+                    )))),
+                )),
+                ("__type__", "map", ()), ("__type__", "tuple", ()), 6,
+            )),
+            canonicalize(value),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

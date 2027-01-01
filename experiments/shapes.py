@@ -32,7 +32,7 @@ class Named(Constraint):
         return DEFINITIONS[self.name, self.version]
 
     def _check(self, subject, evaluation):
-        return ConstraintResult.UNKNOWN if self.version is None else self.definition._evaluate(subject, evaluation)
+        return ConstraintResult.UNKNOWN if self.version is None else (yield self.definition, subject)
 
 
 def inner(constraint):

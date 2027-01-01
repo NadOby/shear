@@ -10,8 +10,9 @@ from shear import (ActivationRejected, AllOf, AnyOf, CellContentRejected, CellDe
                    TransformResult, Value, canonicalize)
 from shear.constraints import _Evaluation
 from shear.examples import constraint_continuation, constraint_evaluator
-from shear.lang import Function, LanguageError, run
+from shear.lang import Function, LanguageError, load, run
 from shear.semantic_access import inspect
+from shear.syntax import parse
 from tests.test_lang import make_state
 
 SAT, VIO, UNK = ConstraintResult.SATISFIED, ConstraintResult.VIOLATED, ConstraintResult.UNKNOWN
@@ -311,6 +312,74 @@ class RuntimeTests(unittest.TestCase):
             runtime.activate(self.moved(old, program(IntRange(0, 5))))
         self.assertEqual(caught.exception.relation, self.LINK)
         self.assertEqual((runtime.read(self.CELL), runtime.active.state), (9, old))
+
+
+class DeepData(unittest.TestCase):
+    """GH-295: nested data does not use the host's stack."""
+
+    DEPTH = 3_000
+    SOURCE = """\
+type Chain =
+    End
+    Link(item: int, rest: Chain)
+
+cell kept: Chain = ["end"]
+
+fn build(n: int in 0.., rest: Chain) -> Chain:
+    rest if n == 0 else build(n - 1, Link(n, rest))
+
+fn length(chain: Chain, n: int) -> int:
+    match chain:
+        End:
+            n
+        Link:
+            length(chain.rest, n + 1)
+
+fn keep(chain: Chain) -> int:
+    kept = chain
+    length(kept, 0)
+
+fn main(n: int in 0..) -> int:
+    keep(build(n, End))
+"""
+
+    def chain(self, last):
+        for item in range(self.DEPTH):
+            last = ("link", item, last)
+        return last
+
+    def test_a_long_linked_list(self):
+        runtime = Runtime(load(parse(self.SOURCE)))
+        self.assertEqual(self.DEPTH, run(runtime, EntityID("main"), self.DEPTH))
+        self.assertEqual(self.DEPTH, run(runtime, EntityID("keep"), self.chain(("end",))))
+
+    def test_the_last_link_counts(self):
+        runtime = Runtime(load(parse(self.SOURCE)))
+        with self.assertRaises(LanguageError):
+            run(runtime, EntityID("keep"), self.chain(("end", 1)))
+        self.assertEqual(0, run(runtime, EntityID("keep"), ("end",)))
+
+    def test_every_constraint_with_parts(self):
+        for step, wrap in (
+            (lambda part: Role("value", part), lambda data: {"value": data}),
+            (lambda part: Part(1, part), lambda data: (0, data)),
+            (lambda part: Rest(1, part), lambda data: (0, data, "end")),
+        ):
+            state = state_of({A: AnyOf(OneOf("end"), AllOf(step(Not(Not(Named(A)))), step(Named(A))))})
+            for data, expected in (("end", SAT), ("wrong", VIO)):
+                for _ in range(self.DEPTH):
+                    data = wrap(data)
+                self.assertIs(expected, Named(A).evaluate(data, state=state))
+
+    def test_a_budget_ends_it(self):
+        state = state_of({A: AnyOf(OneOf("end"), Part(0, Named(A)))})
+        data = "end"
+        for _ in range(self.DEPTH):
+            data = (data,)
+        # Each level takes four steps, and the end takes three.
+        needed = 4 * self.DEPTH + 3
+        for budget, expected in ((needed, SAT), (needed - 1, UNK)):
+            self.assertIs(expected, Named(A).evaluate(data, EvaluationContext(budget=budget), state))
 
 
 if __name__ == "__main__":

@@ -63,88 +63,81 @@ def canonical_serialize(value: Any) -> bytes:
     Canonical serialization is the basis for semantic identity. Type tags are
     therefore part of the representation and distinct semantic types must not
     collapse to the same byte sequence.
+
+    The values still to write are kept in a list, so nested data does not use
+    the host's stack.
     """
 
-    if isinstance(value, SemanticRecord):
-        return canonical_serialize(value.canonical_node())
+    written: list[bytes] = []
+    pending = [value]
 
-    if value is None:
-        return b"N"
+    while pending:
+        value = pending.pop()
 
-    if isinstance(value, bool):
-        return b"B" + (
-            b"\x01"
-            if value
-            else b"\x00"
-        )
+        if isinstance(value, SemanticRecord):
+            pending.append(value.canonical_node())
 
-    if isinstance(value, int):
-        return b"I" + _encode_bytes(
-            str(value).encode("ascii")
-        )
+        elif value is None:
+            written.append(b"N")
 
-    if isinstance(value, str):
-        return b"S" + _encode_text(value)
+        elif isinstance(value, bool):
+            written.append(b"B\x01" if value else b"B\x00")
 
-    if isinstance(value, bytes):
-        return b"Y" + _encode_bytes(value)
+        elif isinstance(value, int):
+            written.append(b"I" + _encode_bytes(str(value).encode("ascii")))
 
-    if isinstance(value, EntityID):
-        return b"E" + _encode_text(value.value)
+        elif isinstance(value, str):
+            written.append(b"S" + _encode_text(value))
 
-    if isinstance(value, VersionID):
-        return b"V" + _encode_text(value.value)
+        elif isinstance(value, bytes):
+            written.append(b"Y" + _encode_bytes(value))
 
-    if isinstance(value, StateID):
-        return b"T" + _encode_text(value.value)
+        elif isinstance(value, EntityID):
+            written.append(b"E" + _encode_text(value.value))
 
-    if isinstance(value, tuple):
-        encoded_items = tuple(
-            canonical_serialize(item)
-            for item in value
-        )
+        elif isinstance(value, VersionID):
+            written.append(b"V" + _encode_text(value.value))
 
-        return (
-            b"U"
-            + _encode_length(len(encoded_items))
-            + b"".join(encoded_items)
-        )
+        elif isinstance(value, StateID):
+            written.append(b"T" + _encode_text(value.value))
 
-    if isinstance(value, list):
-        encoded_items = tuple(
-            canonical_serialize(item)
-            for item in value
-        )
+        elif isinstance(value, (tuple, list)):
+            kind = b"U" if isinstance(value, tuple) else b"L"
+            written.append(kind + _encode_length(len(value)))
+            pending += reversed(value)
 
-        return (
-            b"L"
-            + _encode_length(len(encoded_items))
-            + b"".join(encoded_items)
-        )
+        elif isinstance(value, Mapping):
+            # Keys decide the order, so they are written out first.
+            items = [
+                (canonical_serialize(key), item)
+                for key, item in value.items()
+            ]
+            items.sort(key=lambda item: item[0])
+            written.append(b"M" + _encode_length(len(items)))
 
-    if isinstance(value, Mapping):
-        encoded_items = [
-            (
-                canonical_serialize(key),
-                canonical_serialize(item),
-            )
-            for key, item in value.items()
-        ]
+            for key, item in reversed(items):
+                pending += (item, _Written(key))
 
-        encoded_items.sort(
-            key=lambda item: item[0]
-        )
+        elif isinstance(value, _Written):
+            written.append(value.content)
 
-        return (
-            b"M"
-            + _encode_length(len(encoded_items))
-            + b"".join(
-                key + item
-                for key, item in encoded_items
-            )
-        )
+        else:
+            raise _unsupported(value)
 
-    raise TypeError(
+    return b"".join(written)
+
+
+class _Written:
+    """Bytes that are already serialized."""
+
+    __slots__ = ("content",)
+
+    def __init__(self, content: bytes) -> None:
+        self.content = content
+
+
+def _unsupported(value: Any) -> TypeError:
+    return TypeError(
         "unsupported value for canonical semantic serialization: "
         f"{type(value).__name__}"
     )
@@ -155,81 +148,74 @@ def canonicalize(value: Any) -> Any:
 
     Canonicalization is idempotent: already-canonical content is returned
     unchanged, so ``canonicalize(canonicalize(x)) == canonicalize(x)``.
+
+    Containers that are still open are kept in a list, so nested data does
+    not use the host's stack.
     """
 
-    if isinstance(value, CanonicalNode):
-        return value
+    opened: list[tuple[str, list[Any], list[Any]]] = []  # kind, parts to do (last first), done
 
-    if isinstance(value, SemanticRecord):
-        return value.canonical_node()
+    while True:
+        if isinstance(value, CanonicalNode):
+            pass
 
-    if value is None or isinstance(
-        value,
-        (bool, int, str),
-    ):
-        return value
+        elif isinstance(value, SemanticRecord):
+            value = value.canonical_node()
 
-    if isinstance(value, bytes):
-        return _node(
-            "bytes",
-            value.hex(),
-        )
+        elif value is None or isinstance(value, (bool, int, str)):
+            pass
 
-    if isinstance(value, EntityID):
-        return _node(
-            "entity_id",
-            value.value,
-        )
+        elif isinstance(value, bytes):
+            value = _node("bytes", value.hex())
 
-    if isinstance(value, VersionID):
-        return _node(
-            "version_id",
-            value.value,
-        )
+        elif isinstance(value, EntityID):
+            value = _node("entity_id", value.value)
 
-    if isinstance(value, StateID):
-        return _node(
-            "state_id",
-            value.value,
-        )
+        elif isinstance(value, VersionID):
+            value = _node("version_id", value.value)
 
-    if isinstance(value, tuple):
-        return _node(
-            "tuple",
-            tuple(
-                canonicalize(item)
-                for item in value
-            ),
-        )
+        elif isinstance(value, StateID):
+            value = _node("state_id", value.value)
 
-    if isinstance(value, list):
-        return _node(
-            "list",
-            tuple(
-                canonicalize(item)
-                for item in value
-            ),
-        )
+        else:
+            if isinstance(value, (tuple, list)):
+                kind, parts = "tuple" if isinstance(value, tuple) else "list", [*value]
+            elif isinstance(value, Mapping):
+                kind, parts = "map", [part for item in value.items() for part in item]
+            else:
+                raise _unsupported(value)
 
-    if isinstance(value, Mapping):
-        items = [
-            (
-                canonicalize(key),
-                canonicalize(item),
-            )
-            for key, item in value.items()
-        ]
+            parts.reverse()
+            done: list[Any] = []
+            opened.append((kind, parts, done))
 
-        items.sort(
-            key=lambda item: canonical_serialize(item[0])
-        )
+            if parts:
+                value = parts.pop()
+                continue
 
-        return _node(
-            "map",
-            tuple(items),
-        )
+            value = _closed(*opened.pop())
 
-    raise TypeError(
-        "unsupported value for canonical semantic serialization: "
-        f"{type(value).__name__}"
+        # One value is finished. It closes every container that it ends.
+        while opened:
+            kind, parts, done = opened[-1]
+            done.append(value)
+
+            if parts:
+                value = parts.pop()
+                break
+
+            opened.pop()
+            value = _closed(kind, parts, done)
+        else:
+            return value
+
+
+def _closed(kind: str, _parts: list[Any], done: list[Any]) -> CanonicalNode:
+    if kind != "map":
+        return _node(kind, tuple(done))
+
+    items = sorted(
+        zip(done[::2], done[1::2]),
+        key=lambda item: canonical_serialize(item[0]),
     )
+    return _node("map", tuple(items))

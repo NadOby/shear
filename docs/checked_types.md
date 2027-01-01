@@ -123,8 +123,8 @@ for a check of one call at run time with
 A function asks for it for all its calls with `on_unknown: check` (section 7).
 Writing to a cell with a type is another way.
 
-A value nested too deeply for the evaluator is Unknown and refused. For a list built from
-pairs that is about a hundred levels. Cells have the same limit (#295).
+Values may be nested to any depth, such as a linked list with thousands of items. Cells take
+them too.
 
 ## 4. Updates while code runs
 

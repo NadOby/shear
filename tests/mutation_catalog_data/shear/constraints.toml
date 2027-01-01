@@ -1,4 +1,4 @@
-source_blob = "cde197a04831b12c0d029dcdf0975e67d56ecf8f"
+source_blob = "6190cf1620512db381b2f98411e84f0370757cf9"
 
 [[survivor]]
 kind = "constant"
@@ -17,7 +17,7 @@ source = "return False"
 occurrence = 0
 classification = "equivalent"
 reason = """
-_Evaluation.step is consumed only through `if not evaluation.step()`. Replacing
+_Evaluation.step is consumed only through its truth value in `_Evaluation.evaluate`. Replacing
 this false return with None preserves that truth-value result and therefore
 every evaluation outcome.
 """

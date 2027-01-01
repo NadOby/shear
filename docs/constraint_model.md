@@ -581,9 +581,9 @@ A name is not a relation. An update that renames or removes a definition does
 not rewrite the constraints that name it. The name is then Unknown, and the
 update is rejected if a cell or constraint relation depends on it.
 
-The reference model uses host recursion, about nine Python frames for each
-level of a recursive type. Data nested about a hundred levels deep raises the
-host's `RecursionError` and changes nothing (error_handling.md section 1).
+The reference model keeps the constraints that wait for a part in a list, not
+on the host's stack. So data may be nested as deeply as memory allows, such as
+a linked list with thousands of items.
 
 The evaluators written in SHEAR are functions without access to the state.
 They answer Unknown for every name, so an admission authority built on them

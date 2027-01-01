@@ -61,7 +61,7 @@ def by_hand(constraint, subject):
 def with_budget(constraint, subject, budget, externals=EXTERNALS):
     """The model's result and the budget it leaves."""
     evaluation = _Evaluation(EvaluationContext(externals, budget))
-    return constraint._evaluate(canonicalize(subject), evaluation), evaluation.remaining
+    return evaluation.evaluate(constraint, canonicalize(subject)), evaluation.remaining
 
 
 class MeaningTests(unittest.TestCase):
