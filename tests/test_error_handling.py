@@ -46,6 +46,7 @@ from shear.lang import (
 )
 from shear.relations import relation_of
 from shear.syntax import SourceError, parse, render_program
+from shear.syntax.types import Signature, read, signature_relation
 
 F = EntityID("f")
 G = EntityID("g")
@@ -729,9 +730,11 @@ def _probe(entry: EntityID, arity: int) -> EntityID:
 
 def _probed(example: Example, kinds: tuple[str, ...] | None) -> State:
     """The example's program plus, per entry and arity a step uses, a probe
-    function that calls the entry under ``catch`` (with ``kinds`` if given)."""
+    function that calls the entry under ``catch`` (with ``kinds`` if given).
+    A probe has the types of the entry's parameters, so that its call is proven."""
 
     values = dict(example.program.values)
+    signatures = read(example.program).signatures
 
     for scenario in example.scenarios:
         for step in scenario:
@@ -749,6 +752,12 @@ def _probed(example: Example, kinds: tuple[str, ...] | None) -> State:
                 probe_links,
                 links(probe, target=step.entry),
             )
+
+            if step.entry in signatures:
+                needs = (need for _, need in signatures[step.entry].params)
+                typed = Signature(tuple(zip(params, needs, strict=True)), None)
+                signature = EntityID(f"{probe.value}.signature")
+                values[signature] = Value.create(signature, signature_relation(probe, typed))
 
     return State.create(values)
 
