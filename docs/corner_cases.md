@@ -8,7 +8,7 @@ questions to ask on purpose, and what was found so far.
 **Decided:**
 
 - **After each step** of the [order of work](roadmap_active.md#order-of-work), before the next one
-  starts. One agent with a fresh context does it, and did not write the change.
+  starts. An agent with a fresh context does it, one that did not write the change.
 - **In each plan** for a language or compiler change. The plan answers the questions that fit and says which
   cases it leaves out.
 - **After a surprise.** If someone finds a case that this page would have missed, add the question.
@@ -18,7 +18,7 @@ questions to ask on purpose, and what was found so far.
 1. Take what changed since the last scan, and the features that it touches.
 2. Go through the questions. Write the smallest program for each answer that has no test yet.
 3. Run it on each [route](bytecode.md#9-where-each-instruction-runs): the Python machine, the
-   compiler written in SHEAR and native code.
+   machine written in SHEAR and native code. Compile it with both compilers, which must agree.
 4. Sort the results:
 
 | What happens | What to do |
@@ -48,9 +48,20 @@ Spend at most a few hours on one scan. Stop when the questions are done, and say
 **Together with other features**
 
 - Does it work inside an `if`, a `let`, a `closure`, a `quote`, a `catch`, a `match` case?
-- With a function that is called through a value? With one that is replaced while it runs?
+- With a function that is called through a value?
 - With a function that has a contract, one that has none, and one whose contract is too weak?
 - When the program is in several files? When two names are the same?
+
+**Programs that change themselves**
+
+- A function is replaced while calls of it still wait, or while a closure or a value holds it.
+- The replacement fails its check or its trial, or breaks the contract of a caller.
+
+**Contracts**
+
+- Can functions that call each other prove a false claim from each other, for example because no
+  call ever ends?
+- What does the checker say if a claim is true but it cannot prove it?
 
 **When it goes wrong**
 

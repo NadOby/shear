@@ -54,7 +54,8 @@ AGENTS.md describes.
 pull request. Search the documents for the names and the old behaviour, also in
 pages of other tickets that say "not yet" or "refused". The PR lists the pages.
 Review checks them and searches again, and text that is now false is a finding
-like a defect in code. The documents are working material, so a separate search for outdated
+like a defect in code. In a record of an earlier ticket, keep the results and
+correct only what the page says about the present. The documents are working material, so a separate search for outdated
 text should rarely be needed.
 
 **Decided.** Look for [corner cases](corner_cases.md) on purpose: in each plan for a
