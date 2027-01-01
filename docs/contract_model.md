@@ -676,7 +676,7 @@ Not implemented:
   Today they have only their defaults;
 - contract composition and refinement;
 - implication between constraints and between contracts;
-- whether the order of requirements and guarantees matters;
+- requirement and guarantee ordering;
 - evidence and certificates;
 - interaction with effects, capabilities and ownership;
 - interaction with transformations and representations;
@@ -691,7 +691,7 @@ mechanisms become normative.
 Contracts are immutable semantic values.
 
 Contracts use the existing constraint model rather than introducing a second
-predicate system. Conditions that relate several values are ordinary expressions.
+predicate system. Conditions in a `with` block are ordinary expressions.
 
 Requirements describe conditions for contractual applicability or validity.
 
