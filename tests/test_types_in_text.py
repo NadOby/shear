@@ -268,6 +268,9 @@ fn size(t: Tree, n):
         text = TREE + ("fn f(t: Tree):\n    match t:\n        Leaf:\n            [t[0], t[2], t[true], t[1:], t[2:]]\n"
                        "        Many:\n            [t[0], t[2], t[3], t[1:], t.rest, t.first]\n        else:\n            0\n")
         self.assertTrue(render(load(parse(text)), EntityID("f")).endswith(text[len(TREE):]))
+        for lines in ("record L(all: int...)\n\nfn f(l: L):\n    [l[1:], l.all, l[0]]\n",
+                      "record O(a, b?)\n\nfn f(o: O):\n    [o[2], o.b, o[1:]]\n"):
+            self.assertPrints(lines)
 
     def test_a_case_twice_or_unknown_is_not_a_match(self):
         for tags in (("leaf", "leaf"), ("leaf", "other"), ("other", "leaf")):
@@ -352,7 +355,7 @@ class ErrorTests(Case):
 
     def test_items_without_one_known_type(self):
         head = ("type T =\n    A(x)\n    B(y, z)\nrecord Ts(all: T...)\nrecord Any(all...)\nrecord R(x, y)\n"
-                "record Mixed(all: int | R...)\nrecord Path(start: R, rest: R...)\n")
+                "record Mixed(all: int | R...)\nrecord Path(start: R, rest: R...)\ntype W =\n    Go(steps: R...)\n")
         line = head.count("\n") + 2
         for params, text, message, column in (
                 ("l: tuple, i", "l[i].x", "the type of this value is not known here", 10),
@@ -364,6 +367,13 @@ class ErrorTests(Case):
                 ("l: Path, i", "l[0:][i].x", "the type of this value is not known here", 14),
                 ("l: Path, i", "l.rest[i].z", "'R' has no field 'z'", 15)):
             self.assertError(head + f"fn f({params}):\n    {text}\n", message, line, column)
+        for text in ("w[i].x", "w[0].x"):  # the word "go" is a part too
+            self.assertError(head + f"fn f(w: W, i):\n    match w:\n        Go:\n            {text}\n",
+                             "the type of this value is not known here", line + 2, 18)
+        self.assertSameCode(head + "fn f(w: W):\n    match w:\n        Go:\n            w[1].x\n        else:\n            0\n",
+                            'fn f(w):\n    if w[0] == "go":\n        w[1][0]\n    else:\n        0\n')
+        self.assertError(head + "fn f(l: Path, i):\n    let m = l.rest\n    m[i].x\n",
+                         "the type of this value is not known here", line + 1, 10)
 
     def test_reconcile_keeps_types_and_changes_them(self):
         text = EDGE + "fn f(e: Edge):\n    e.to\n"
