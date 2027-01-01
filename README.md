@@ -299,7 +299,7 @@ acyclic.
 Ordinary references are independent and may form arbitrary cycles.
 
 Disappearance and destruction are one operation: when an owner disappears,
-everything that it owns ends with it.
+everything that it owns ends with it, unless the transformation keeps it.
 
 See [`docs/ownership_model.md`](docs/ownership_model.md).
 
@@ -550,7 +550,8 @@ Entry points are ordinary semantic values with execution significance.
 A program may contain multiple entry points.
 
 `main` may be a convention rather than a unique semantic primitive. Today the
-[command](docs/syntax.md#9-running-a-program) can start any function whose arguments can be written as data.
+[command](docs/syntax.md#9-running-a-program) can start any function whose
+arguments can be written as data.
 
 Executable construction should eventually resolve selected entry points into
 explicit semantic references so that program state is coherent and
