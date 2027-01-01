@@ -317,12 +317,12 @@ class Recursion(Translation):
             raise Refused(unit.name, waiting(unit)[0].at,
                           "recursion that is not a tail call, and its result can be a list")
         code = self.prepare(module, unit)
-        room = Depth(unit, unit.proven)
-        unit.levels = room.levels
-        body = Deep(module, unit, room, self.known)
         try:
+            room = Depth(unit, unit.proven)
+            unit.levels = room.levels
+            body = Deep(module, unit, room, self.known)
             run = body.build()
-        except RecursionError:  # one Python call for each step that waits for a value
+        except RecursionError:  # some Python calls for each step that waits for a value
             raise Refused(unit.name, waiting(unit)[0].at, "too much is left to do after a waiting call") from None
         room.finish(body.frames)
         unit.need = room.total

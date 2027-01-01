@@ -257,6 +257,7 @@ fn f(n: int in 0..) -> int:
     ("too many places", RECURSION.format("".join(f"        let x{i} = f(n - 1)\n" for i in range(210)) + "        n"),
      "too many places"),
     ("a long expression", RECURSION.format("        [f(n - 1)" + ", n" * 900 + "][0]"), "too much is left to do"),
+    ("a long sum", RECURSION.format("        f(n - 1)" + " + n" * 300), "too much is left to do"),
     ("two functions that call each other", """
 fn g(n: int in 0..) -> int:
     if n == 0:
@@ -319,6 +320,9 @@ def depths(directory):
                     ("above", 2**62)):
         status = native.run(image, made, [lambda at, a=(name, (n,)): unsupported(at, *a)])
         assert not status[0], f"{name}({n}): {status[0]}"
+    # An ordinary function knows its room, and the recursion that it calls refuses to start.
+    status = native.run(image, made, [lambda at: unsupported(at, "above", (most + 1,), run=True)])
+    assert not status[0], f"above({most + 1}): {status[0]}"
     print("depths passed")
 
 
@@ -353,11 +357,12 @@ def unusual(directory):
     print("unusual programs passed")
 
 
-def unsupported(image, name, args):
+def unsupported(image, name, args, run=False):
+    """The size of a call is refused, or the call itself, which then must not write to its storage."""
     inputs = native.place(args)
-    out = image.out.start
-    status, _ = image.call(image.symbols[EntityID(name)][0], inputs[-1].start,
-                           out + native.ERROR_BYTES + 16, out)
+    out, symbols = image.out.start, image.symbols[EntityID(name)]
+    more = (0, 2**62, out + native.ERROR_BYTES, out) if run else (out + native.ERROR_BYTES + 16, out)
+    status, _ = image.call(symbols[run], inputs[-1].start, *more)
     assert status == native.UNSUPPORTED, f"status {status}"
 
 
