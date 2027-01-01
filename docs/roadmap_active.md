@@ -71,12 +71,12 @@ needs a plan that the owner accepts first.
   lists what native code can run.
 - Readable compiler text loses graph identity when it is loaded again
   ([GH-187](experimental/GH-187-SOURCE.md)). Keep the canonical graph and the
-  seed until step 7 has a plan. LLVM is first, on Linux. Custom MLIR remains
+  seed. LLVM is first, on Linux. Custom MLIR remains
   optional. Do not extend the C11 reference.
-- The experiments before GH-274 are history. They started with
-  [GH-184](experimental/GH-184-RESULTS.md) and ended with
-  [GH-269](experimental/GH-269.md). Each has its page in [experimental](experimental).
-  [GH-203](experimental/GH-203.md) lists the host services that native code needs.
+- The experiments before GH-274 are history, from
+  [GH-137](experimental/GH-137-NATIVE.md) to [GH-269](experimental/GH-269.md).
+  Each has its page in [experimental](experimental).
+  [GH-203](experimental/GH-203.md) lists the host services that native code needed then.
 
 ## Integration milestones
 
@@ -120,10 +120,12 @@ in the [publication workflow](roadmap.md#workflow).
 
 - The [order of work](#order-of-work) comes first. The priorities below apply to
   the remaining tickets.
-- Of the older tickets, #212 (where an obligation comes from) and #214 and #199
-  (errors and recovery) belong to steps 5 to 8. #195 (library descriptions) comes
-  before #194 (C interface). #192 (a short introduction) is part of step 2.
-  #193 (tools for the syntax) has low priority.
+- Of the older tickets, trace effective obligations (#212), and exercise diagnostics
+  and recovery (#214) with #199. Compare library descriptions (#195) before C ABI
+  work (#194). #192 and #193 have lower priority.
+- Resolve relevant obligations before a lasting representation choice. Do not wait
+  for unrelated language features. Measure resource use and regression cost on
+  repeatable workloads.
 - For gaps without tickets, search first and open one bounded issue when
   selected. Preserve project reconstruction, failure provenance through
   optimization, resource accounting and integrated verification as

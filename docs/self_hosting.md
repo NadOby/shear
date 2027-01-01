@@ -59,7 +59,7 @@ input form and returns its chunk. The host's chunk names its children by
 expression it is holding, so the chunk it produces holds each child's chunk
 in place of a reference. Called the *expansion* of a node:
 
-- `EVAL c`, `GOTO c`, `BRANCH a b`, and `LETBIND name c` hold child chunks;
+- `EVAL c`, `GOTO c`, `BRANCH a b`, `LETBIND name c` and `CATCH` hold child chunks;
 - `CLOSURE body params captures` holds the expanded closure-body chunk plus
   its parameter and capture-name tuples;
 - an operand that is an entity (`CALL f k`, `REF`, `CODE`, `READ`, `WRITE`)
@@ -95,9 +95,8 @@ inside the subset it can compile.
 
 The current expanded output does not preserve the host's per-node artifact
 boundaries or semantic child identities. It is not itself the admitted
-per-node representation selected by D3. Task 30 must establish the required
-node/version mapping and compiler provenance without replacing canonical
-graph source.
+per-node representation selected by D3. `compile_node(d)` and the admission of
+its chunks provide that ([hosted_bootstrap.md](hosted_bootstrap.md)).
 
 ## 3. Checks
 
