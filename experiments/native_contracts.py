@@ -253,7 +253,7 @@ class Room:
         last = range(len(unit.params))
         self.fixed = {i for i in last if all(self.same(kids[i], env, i) for kids, env, _ in self.steps)}
         built = {i: node for kids, env, node in self.steps for i in last
-                 if self.seen(kids[i], env)[0].op in ("mk", "concat", "call", "if", "let")}
+                 if self.seen(kids[i], env)[0].op in ("mk", "concat", "slice", "call", "if", "let")}
         kept = sorted(i for i in built if i in known.lists)
         if len(kept) > 1:
             raise Refused(unit.name, built[kept[1]].at, "a step passes on more than one list that it builds")
@@ -363,6 +363,11 @@ class Room:
         if node.op == "concat":
             a, b = (self.length(kid, env, most) for kid in node.kids)
             return None if a is None or b is None else add(a, b)
+        if node.op == "slice":
+            start, stop = self.value(node.kids[1], env), self.value(node.kids[2], env, most)
+            if start is not None and stop is not None:
+                return sub(stop, start)
+            return (stop or self.length(node.kids[0], env, True)) if most else None
         if node.op == "arg":
             index = self.param(node)
             return None if index is None else self.entry(atom("len", index), most)
@@ -429,7 +434,7 @@ class Room:
                 raise Refused(self.unit.name, node.at,
                               "the room for this call is not known before the function starts")
             then((self.small(keeps, node), self.small(need, node)))
-        elif node.op in ("mk", "concat") and not joined:
+        elif node.op in ("mk", "concat", "slice") and not joined:
             length = self.length(node, env, True)
             if length is None:
                 raise Refused(self.unit.name, node.at, "no contract limits the length of this list")

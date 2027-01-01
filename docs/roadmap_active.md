@@ -21,7 +21,7 @@ Each step makes the next one possible or cheaper.
 
 | Step | Work | Why here |
 |---|---|---|
-| 1 | Finish the second realistic program ([#275](https://github.com/NadOby/shear/issues/275)). Then list which instruction runs on which route, with a test ([#213](https://github.com/NadOby/shear/issues/213)) | The list shows the gaps between the routes |
+| 1 | List which instruction runs on which route, with a test ([#213](https://github.com/NadOby/shear/issues/213)) | The list shows the gaps between the routes |
 | 2 | Revise the whole documentation ([#339](https://github.com/NadOby/shear/issues/339)) | Some decisions and additions are hardly documented, and some old text misleads. Every later step starts from it |
 | 3 | Share functions and types between files. The loader joins the files, without new syntax | Every new program now copies its types from the last one |
 | 4 | Recursion with a limited depth and nested data in native code, designed together. The Python machine gets rid of its own limit for deep data ([#295](https://github.com/NadOby/shear/issues/295)) | The safe depth usually comes from the depth of the data. All later steps walk trees |

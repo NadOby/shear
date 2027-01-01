@@ -41,8 +41,16 @@ def reverse(rng):
     return items, rng.randint(0, len(items)), numbers(rng, most=3)
 
 
+def root(parents, node):
+    while node < len(parents) and parents[node] < node:
+        node = parents[node]
+    return node
+
+
 # Results of unfixed size take one tuple: 8 bytes for its length and 16 for each item.
 def one_tuple(name, args):
+    if name == "put" or name == "join" and root(args[0], args[1]) != root(args[0], args[2]):
+        return 8 + 16 * len(args[0])
     grown = {"fizzbuzz": lambda limit, n, *_: limit + 1 - n,
              "reverse_from": lambda items, i, _done: len(items) - i,
              "digits": lambda n, _done: len(str(n))}.get(name)
@@ -96,9 +104,25 @@ EDGES += [(name, (a, *more)) for name, more in (("is_even", ()), ("digits", ((),
           for a in (2**63 - 1, 2**62)]
 READS_ITSELF = "the accumulator may only be extended, passed on or returned"
 GRAPH = {"contains": lambda rng: (numbers(rng, 0, 9), rng.randint(0, 9), rng.randint(0, 3))}
+BUILT = "a step passes on a value it built"
+
+
+def table(rng, least=0):
+    return tuple(rng.randint(0, i) for i in range(rng.randrange(least, 12)))
+
+
+COMPONENTS = {
+    "root": lambda rng: (table(rng), rng.randrange(12)),
+    "put": lambda rng: (held := table(rng, 1), rng.randrange(len(held)), rng.randrange(20)),
+    "join": lambda rng: (held := table(rng, 1), rng.randrange(len(held)), rng.randrange(len(held))),
+    "count_roots": lambda rng: (held := table(rng), rng.randint(0, len(held)), rng.randrange(5)),
+}
 # program -> (functions with a generator of arguments, cases beyond the native limits,
 # functions refused with the reason, also if it is in a function that they call, functions that never end)
 EXPECTED = {"basic": (BASIC, BASIC_LIMITS, {"factorial": NOT_TAIL, "fib": NOT_TAIL}, {"endless": (1,)}),
+            "components": (COMPONENTS, [], {
+                **dict.fromkeys(("join_edges", "components", "count_components"), BUILT),
+                **dict.fromkeys(("count_up", "roots"), READS_ITSELF)}, {}),
             "graph": (GRAPH, [], dict.fromkeys(("add_new", "reach_from", "reachable"), READS_ITSELF), {}),
             "numbers": (NUMBERS, EDGES + [("quotient_from", (2**63 - 1, 1, 1, 1, 1), True)], {}, {})}
 
@@ -182,6 +206,33 @@ def fixed_sizes():
     print("loops with a result of fixed size passed")
 
 
+def slices():
+    """Parts of lists whose ends change from step to step, or that a helper of unfixed size takes."""
+    i, xs, ys, out, lit = *(("arg", name) for name in ("i", "xs", "ys", "out")), lambda value: ("lit", value)
+    length = "len", ys
+
+    def loop(start, stop):
+        again = "call", "main", xs, ("add", i, lit(1)), ("concat", out, ("slice", ys, start, stop)), ys
+        return {"main": (("xs", "i", "out", "ys"), ("if", ("lt", i, ("len", xs)), again, out))}
+
+    cut = ("t", "p", "q"), ("slice", ("arg", "t"), ("arg", "p"), ("arg", "q"))
+    called = {"cut": cut, "main": (("t", "p", "q"), ("call", "cut", lit(()), ("arg", "p"), ("arg", "q")))}
+    passed = {"cut": cut, "main": (("t", "p", "q"), ("call", "cut", *(("arg", name) for name in "tpq")))}
+    joined = {"join": (("t", "u"), ("concat", ("arg", "t"), ("arg", "u"))),
+              "main": (("t", "u"), ("call", "join", ("arg", "t"), ("arg", "u")))}
+    rows = [((1,) * n, 0, (), (4, 5, 6)) for n in range(6)]
+    ends = [(items, p, q) for items in ((), (1, 2, 3)) for p in range(-1, 5) for q in range(-1, 5)]
+    for translator in (TRANSLATOR, PROVEN):
+        for functions, cases in ((loop(lit(0), i), rows), (loop(i, length), rows), (loop(i, i), rows),
+                                 (loop(lit(1), length), rows), (called, ends), (passed, ends),
+                                 (joined, [((), ()), ((1, 2), ()), ((1,), (2, 3))])):
+            (answer,) = fuzz.compare(translator, [(functions, cases)], 1)
+            assert type(answer) is list and len(answer) == len(cases), f"{[*functions]}: {answer}"
+            bad = [row for row in answer if row[3]]
+            assert not bad, f"{translator} {functions}: {bad}"
+    print("parts of lists passed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     parser.add_argument("--seed", type=int, default=random.randrange(2**32))
@@ -193,6 +244,7 @@ def main():
     translator, proven = native.Translator(TRANSLATOR), native.Translator(PROVEN)
     rng = random.Random(options.seed)
     fixed_sizes()
+    slices()
     with TemporaryDirectory() as directory:
         for stem in sorted(stems):
             check(stem, translator, proven, rng, Path(directory))

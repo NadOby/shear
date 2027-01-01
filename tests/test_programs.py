@@ -7,7 +7,7 @@ from pathlib import Path
 from shear import EntityID, Runtime
 from shear.canonical import canonicalize
 from shear.contracts import check_state
-from shear.lang import load, run
+from shear.lang import LanguageError, load, run
 from shear.syntax import parse
 
 PROGRAMS = Path(__file__).resolve().parents[1] / "programs"
@@ -157,6 +157,69 @@ fn count(graph: Graph, limit: int in 1..) -> int:
             self.gives(expected, "reachable", *args)
         self.assertGreater(full, 15)
         self.assertLess(full, 100)
+
+
+def components(graph):
+    """The smallest node that is connected with each node, by a search from each one."""
+    near = {node: {node} for node in range(len(graph))}
+    for node, edges in enumerate(graph):
+        for to in edges:
+            if to < len(graph):
+                near[node].add(to)
+                near[to].add(node)
+    found = []
+    for node in near:
+        seen, work = {node}, [node]
+        for one in work:
+            work += near[one] - seen
+            seen |= near[one]
+        found.append(min(seen))
+    return tuple(found)
+
+
+class ComponentTests(Programs, unittest.TestCase):
+    name = "components"
+
+    def both(self, expected, graph):
+        self.gives(expected, "components", graph)
+        self.assertEqual(len(set(expected)), self.run_("count_components", graph))
+
+    def test_small_graphs(self):
+        for graph, expected in (
+            ((), ()), (((),), (0,)), (((0, 0),), (0,)),  # an edge to itself, twice
+            (((), (), ()), (0, 1, 2)), (((), (0,), (1,)), (0, 0, 0)), (((1,), (2,), ()), (0, 0, 0)),
+            (((3,), (2,), (), ()), (0, 1, 1, 0)), (((), (), (0, 1), ()), (0, 0, 0, 3)),
+            (((), (2,), (), (1, 0)), (0, 0, 0, 0)),  # two groups that a later edge joins
+            (((7,), (2, 3), ()), (0, 1, 1)),  # numbers without a node
+        ):
+            self.assertEqual(expected, components(graph))
+            self.both(expected, graph)
+
+    def test_a_long_chain(self):
+        self.both((0,) * 12, (*((n + 1,) for n in range(11)), ()))
+        self.both((0,) * 12, ((), *((n,) for n in range(11))))
+
+    def test_random_graphs(self):
+        rng, sizes = random.Random(275), set()
+        for _ in range(120):
+            size = rng.randrange(1, 11)
+            graph = tuple(tuple(rng.randrange(size + 1) for _ in range(rng.choice((0, 0, 1, 1, 2)))) for _ in range(size))
+            expected = components(graph)
+            sizes.add(len(set(expected)))
+            self.both(expected, graph)
+        self.assertGreater(len(sizes), 6)
+
+    def test_parts(self):
+        table = (0, 0, 2, 2, 3)
+        self.assertEqual([0, 0, 2, 2, 2, 9], [self.run_("root", table, node) for node in (0, 1, 2, 3, 4, 9)])
+        self.assertEqual(1, self.run_("root", (0, 5), 1))  # no smaller node, so it is a root
+        for place in range(5):
+            self.gives((*table[:place], 9, *table[place + 1:]), "put", table, place, 9)
+        for a, b, expected in ((1, 4, (0, 0, 0, 2, 3)), (4, 1, (0, 0, 0, 2, 3)), (3, 4, table)):
+            self.gives(expected, "join", table, a, b)
+        for name, args in (("put", (table, 5, 0)), ("join", (table, 0, 5)), ("join", (table, 5, 0))):
+            with self.assertRaisesRegex(LanguageError, f"{name} needs "):
+                self.run_(name, *args)
 
 
 if __name__ == "__main__":
