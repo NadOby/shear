@@ -46,8 +46,8 @@ Start a fresh session with this request, replacing the issue when known.
    Keep one integrator. Never loosen acceptance to repair a failure.
 3. [Verify](../.agents/skills/shear-verify/SKILL.md) the smallest witness
    and clean recovery. Run `python3 shear_dev.py verify docs` for a quick
-   check, then task-specific checks and `python3 shear_dev.py verify all`
-   for integration. Preview with `--dry-run`. Isolate timing-sensitive
+   check, then the checks that the change affects
+   ([testing](contributor_reference.md#testing)). CI runs the full suite. Preview with `--dry-run`. Isolate timing-sensitive
    tests. Reuse matching evidence. Missing history leaves goldens pending.
 4. [Review](../.agents/skills/shear-review/SKILL.md) in a fresh independent
    context. Run `python3 shear_dev.py review BASE` with the actual base.
@@ -55,7 +55,8 @@ Start a fresh session with this request, replacing the issue when known.
    changelog and PR conventions. When authorized, publish and check
    `python3 shear_dev.py review BASE --pr NUMBER` on the exact head.
    A successful command means evidence was collected. Independently
-   check required jobs and unresolved feedback before any merge.
+   check that every CI job passed, also those that GitHub does not require,
+   and unresolved feedback before any merge.
    Verify issue closure and update the checkpoint.
 5. [Operate](../.agents/skills/shear-operate/SKILL.md) with a fresh
    session per role as needed. Run `python3 shear_dev.py operate brief review`

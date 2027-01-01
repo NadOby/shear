@@ -26,6 +26,7 @@ python3 -m unittest discover -s tests -t . -p 'constraint_function_*_probe.py' -
 python3 -m tests.golden --against origin/main
 python3 -B -m tests.generated_checks
 python3 -B -m tests.native_checks
+python3 -m unittest discover -s tools/loop -v
 ```
 
 ## Delivery

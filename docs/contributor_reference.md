@@ -69,6 +69,10 @@ push run what the change affects:
 | the parser, the printer or types in text | the two `types_text` commands below |
 | how contracts are checked | `tests.checked_types_fuzz` and `tests.conditions_fuzz` |
 | the native translator or `programs/` | `tests.native_checks`, `tests.test_programs` |
+| `experiments/contracts.py`, `experiments/shapes.py` | `tests.contracts_acceptance`, and two that CI does not run: `tests.shapes_acceptance`, `tests.contracts_fuzz` |
+| `experiments/lower_op.sr` | `tests.types_text_acceptance` |
+| `.agents/`, `shear_dev.py` | `tests.test_development_skills` |
+| `tools/loop/` | `python3 -m unittest discover -s tools/loop -v` |
 | a document | `tests.test_docs` |
 | a test or `tests/lanes.py` | the test, `tests.test_lanes` |
 

@@ -1,4 +1,4 @@
-"""The checks outside the lanes that need no LLVM: python3 -B -m tests.generated_checks [--seed N] [--jobs N]
+"""Acceptances and random programs outside the lanes, without LLVM: python3 -B -m tests.generated_checks [--seed N] [--jobs N]
 
 Runs the acceptances of types in text and of contracts, and random typed programs with a seed
 drawn here. Each check is its own process. Prints the output of a failure with the command that
@@ -18,7 +18,7 @@ ROUNDS = 3  # of the random programs, each with its own seed
 def checks(seed):
     """The longest first, so that the others fill the time beside it."""
     return [
-        ("tests.contracts_acceptance",),
+        ("tests.contracts_acceptance", "--seed", str(seed)),
         ("tests.types_text_acceptance",),
         *(("tests.checked_types_fuzz", str(seed + at), "100") for at in range(ROUNDS)),
         *(("tests.conditions_fuzz", str(seed + at), "300") for at in range(ROUNDS)),
