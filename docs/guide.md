@@ -6,7 +6,7 @@ Python 3.14 and this repository. Run the commands from its root.
 
 ## 1. Run a program
 
-A program is a text file that ends in `.sr`.
+A program is a text file that ends in `.sr`. Save this one as `first.sr`:
 
 ```shear first.sr
 # The larger of two numbers.
@@ -59,22 +59,23 @@ What this shows:
 - **There are no loops.** `sum_from` calls itself as its last step, and that is a loop: the calls
   do not pile up. What a loop would change goes into the parameters, here `i` and `total`.
 - `[...done, twice]` is a new list: all of `done`, then `twice`. `items[i]` is one item, and
-  `items[a:b]` is the part from `a` up to but not including `b`.
+  `items[a:b]` is the part from `a` up to but not including `b`. Places count from 0. Unlike in
+  Python, `items[-1]` and a part that goes past the end fail.
 
 An argument on the command line is written as in a program: `5`, `-3`, `true`, `none`, `"text"`,
 `[1, [2, 3]]`. Put lists and texts in single quotes, or the shell changes them.
 
 ## 2. Say what a function takes and gives
 
-`sum` fails in the middle of its work if it gets something else than numbers:
+`sum` takes anything, and fails in the middle of its work if an item is not a number:
 
 ```console
 $ python3 -m shear first.sr sum '["a"]'
 sum failed: sum_from: add operands must be int
 ```
 
-Types on the function line and conditions in a `with` block prevent that. Together they are the
-*contract* of the function.
+Types on the function line and conditions in a `with` block say what a function expects. Together
+they are its *contract*. Save this as `typed.sr`:
 
 ```shear typed.sr
 fn take(items: tuple, count: int in 0..) -> tuple:
@@ -88,7 +89,10 @@ fn first_two(items: tuple) -> tuple:
     take(items, 2)
 ```
 
-- `int in 0..` is a number that is 0 or more. `int in 1..5` has both ends.
+- The simple types are `int`, `bool`, `str` and `tuple`. `tuple` is the type of every list, whatever
+  is in it. Section 3 says more about the items.
+- `int in 0..` is a number that is 0 or more. `int in 1..5` is a number from 1 to 5, and 5 is
+  included.
 - `requires` is what the caller must ensure. `guarantees` is what the function promises, and
   `result` is what it returns.
 
@@ -100,7 +104,8 @@ typed.sr is refused: take needs count <= len(items), but count is 2; len(items) 
 ```
 
 The list might be too short, and nothing in `first_two` rules that out. It does not matter that
-this list has three items. An `if` settles it, because the checker knows what holds in each branch:
+this list has three items. An `if` settles it, because the checker knows what holds in each branch.
+Save this as `fixed.sr`:
 
 ```shear fixed.sr
 fn take(items: tuple, count: int in 0..) -> tuple:
@@ -147,10 +152,45 @@ Types and conditions are optional. A function without them accepts anything and 
 The checker does not claim that each step in a body succeeds: an index that is too large still
 fails when it happens, unless a contract rules it out.
 
+### A contract for a loop
+
+A loop is a function that calls itself, so its contract must hold for every round. It usually has to say
+where the loop stands. This is `count.sr`:
+
+```shear count.sr
+# How many items from place i on are larger than limit.
+fn larger_from(items: tuple, limit: int, i: int in 0..) -> int in 0..:
+    with {
+        requires: i <= len(items),
+        guarantees: result <= len(items) - i,
+    }
+    if i < len(items):
+        let rest = larger_from(items, limit, i + 1)
+        rest + 1 if limit < items[i] else rest
+    else:
+        0
+
+fn count_larger(items: tuple, limit: int) -> int in 0..:
+    with { guarantees: result <= len(items) }
+    larger_from(items, limit, 0)
+```
+
+```console
+$ python3 -m shear count.sr count_larger '[3, 9, 5, 7]' 4
+3
+```
+
+- `requires: i <= len(items)` says where the loop stands. Without it the checker must assume that `i`
+  may be past the end, and refuses the program.
+- `guarantees: result <= len(items) - i` is about the items that are left. It is true at the end, where
+  none are left, and each round adds at most one.
+- `larger_from` adds 1 after the call, so its calls pile up, one for each item. That is fine for lists
+  of up to some ten thousands of items.
+
 ## 3. Describe your data
 
 A `record` gives names to the parts of a list. A `type` can have several shapes, and `match` looks at
-which one it is.
+which one it is. This is `shapes.sr`:
 
 ```shear shapes.sr
 record Point(x: int, y: int)
@@ -180,10 +220,12 @@ $ python3 -m shear shapes.sr example
 ```
 
 `match` must have a case for every shape, or an `else:`. Inside a case the fields of that shape are
-known, such as `s.radius`.
+known, such as `s.radius`. What you match must be a name with such a type: a parameter like `s: Shape`,
+or a `let` name for the result of a function that returns a `Shape`.
 
 Shapes and records are ordinary lists. A record is the list of its fields. A shape has its name
-in small letters as the first item. So this is how to write them outside a program:
+as the first item, with a small first letter: `Circle` is `"circle"` and `BigBox` is `"bigBox"`. A name
+in capitals, such as `EVAL`, stays as it is. So this is how to write them outside a program:
 
 ```console
 $ python3 -m shear shapes.sr area '["circle", [0, 0], 2]'
@@ -194,7 +236,34 @@ $ python3 -m shear shapes.sr area '["circle", [0, 0], 0]'
 area failed: s of area needs Shape and gets tuple (at area/0.0)
 ```
 
+A field with `...` after its type stands for any number of items. So this is a list that holds only
+numbers, in `numbers.sr`:
+
+```shear numbers.sr
+record Numbers(items: int...)
+
+fn sum_from(items: Numbers, i: int in 0.., total: int) -> int:
+    if i < len(items):
+        sum_from(items, i + 1, total + items[i])
+    else:
+        total
+
+fn sum(items: Numbers) -> int:
+    sum_from(items, 0, 0)
+```
+
+```console
+$ python3 -m shear numbers.sr sum '[4, 5, 6]'
+15
+$ python3 -m shear numbers.sr sum '["a"]'
+sum failed: items of sum needs Numbers and gets tuple (at sum/0.0)
+```
+
+Now the wrong list is refused at the entrance, before any work is done.
+
 ## 4. Functions as values, errors and cells
+
+This is `more.sr`:
 
 ```shear more.sr
 cell count: int in 0..3 = 0
@@ -254,8 +323,10 @@ count_to failed: write of cell count rejected: constraint is violated
 | `for` or `while` | SHEAR has no loops | a function whose last step calls itself |
 | `1 + f(n - 1)` for a long loop | the calls pile up, and after 100,000 the run fails | carry the sum in a parameter |
 | `if` without `else` | the program is not accepted | give both values |
-| `a / b` | there is no division | the functions in [numbers.sr](../programs/numbers.sr) |
+| `a / b` | there is no division | a copy of `quotient` and its helper from [numbers.sr](../programs/numbers.sr). A program is one file, and there is no import yet |
 | `f(x)` for a function without a result type, where a type is needed | the claim is refused, as nothing is known about the result | add `-> TYPE` to `f` |
+| `return x` | there is no `return`, and the error says `unknown name 'return'` | `x` as the last line |
+| `let a = 3`, then `closure(x) captures(): x + a` | the error says `unknown name 'a'` | `captures(a)` |
 | a `print` | a program cannot print yet | return the text |
 
 If a claim is refused, look at the values that the message names. Either the caller needs an `if`,
