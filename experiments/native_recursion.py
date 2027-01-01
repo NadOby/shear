@@ -422,7 +422,7 @@ class Circle:
         self.parts = {name: Part(one, known[name], self) for name, one in units.items()}
         self.edges = [edge for part in self.parts.values() for edge in part.edges]
         self.depth = self.limit()
-        self.calls = self.number_of_calls() if whole else None
+        self.calls = self.later_calls() if whole else None
         self.stays = self.high = self.under = number(0)
         for part in self.parts.values():
             stays, high = part.walk(part.unit.tree, {}, False)
@@ -449,11 +449,11 @@ class Circle:
             f"{what} of this recursion has no proven limit: pass on an int in 0.. that gets smaller, a part of "
             "an argument, or the same list with the next place after a test such as i < len(items)"))
 
-    def number_of_calls(self):
-        """How many calls there can be in all, with the first."""
+    def later_calls(self):
+        """How many calls there can be after the first."""
         several = [pair for part in self.parts.values() for pair in part.both]
         if not several:
-            return add(self.limit(True), number(1))
+            return self.limit(True)
 
         def apart(chosen):
             """Whether the calls of one step always work on different parts."""
@@ -477,8 +477,8 @@ class Circle:
         places = slices or any(place is not None for _, place in chosen.values())
         others = any(index not in self.known[name].always for name, (index, _) in chosen.items())
         visits = atom("cells" if places or others else "nodes", chosen[self.unit.name][0])
-        return scaled(greater(scaled(visits, 1 + (places and others)), number(1)),
-                      self.repeats("path", chosen, True) + 1)
+        return sub(scaled(greater(scaled(visits, 1 + (places and others)), number(1)),
+                          self.repeats("path", chosen, True) + 1), number(1))
 
     def choose(self, kind, every=False, fits=lambda chosen: True):
         """An argument of each function so that no call makes the measure larger, and each way
@@ -596,7 +596,11 @@ class Circle:
         return found
 
     def finish(self, frame):
-        """The room, with frames of at most ``frame`` bytes."""
+        """The room, with frames of at most ``frame`` bytes.
+
+        Every call but one keeps what stays and has at most one frame, for the next call. The one
+        that runs needs the most that is in use at once.
+        """
         count = greater(self.calls if self.whole else self.depth, number(0))  # also if the contract is broken
         self.total = self.parts[self.unit.name].small(
             add(mul(add(number(frame), self.stays), count), self.high), self.unit.tree)

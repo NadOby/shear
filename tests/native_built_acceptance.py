@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from experiments import native_recursion
+from experiments import native_contracts, native_recursion
 from shear import EntityID
 from shear.contracts import check_state
 from shear.lang import load
@@ -98,6 +98,27 @@ fn sliced(tree: T) -> T:
 fn spread(tree: T, i: int in 0..) -> T:
     [spread(tree[i], 0), spread(tree, i + 1)] if i < len(tree) else []
 
+fn spread_both(a: T, b: T) -> T:
+    spread([a, b], 0)
+
+# Two functions see each part: one passes it on as it is.
+fn passed(tree: Pairs) -> Pairs:
+    Both(turned(tree), tree)
+fn turned(tree: Pairs) -> Pairs:
+    match tree:
+        Num:
+            tree
+        Both:
+            Both(passed(tree.right), passed(tree.left))
+
+# An item that is no list costs a call of its own, and so does its place.
+type Hole = none | Holes
+record Holes(items: Hole...)
+fn opened(tree: Hole) -> T:
+    [] if tree == none else opened_from(tree, 0)
+fn opened_from(tree: Holes, i: int in 0..) -> T:
+    [opened(tree[i]), opened_from(tree, i + 1)] if i < len(tree) else []
+
 # An argument that can also be something else than a list.
 type Maybe = none | More
 record More(left: Maybe, right: Maybe)
@@ -143,16 +164,19 @@ def cells(value):
 
 
 def calls(count, values, room):
-    """The room of ``count`` calls that keep so many values and write so many bytes."""
-    return count * (frame(values) + room) + room
+    """The room of ``count`` calls that keep so many values and write so many bytes. The last one does not wait."""
+    return (count - 1) * (frame(values) + room) + room
 
 
 ROOM = {
     "up_to": lambda n: calls(n + 1, 1, area(3)),
     "bigger": lambda list_: calls(height(list_) + 1, 1, area(3)),
-    "reversed": lambda list_, done: (height(list_) + 2) * area(3),
+    "reversed": lambda list_, done: (height(list_) + 1) * area(3),
     "mirror": lambda tree: calls(nodes(tree), 1, area(3)),
     "spread": lambda tree, i: calls(cells(tree), 2, area(2)),
+    "spread_both": lambda a, b: area(2) + calls(cells((a, b)), 2, area(2)),
+    "passed": lambda tree: calls(2 * nodes(tree), 1, area(3)),
+    "opened": lambda tree: calls(2 * max(2 * cells(tree), 1), 2, area(2)),
     "checked": lambda list_: calls(height(list_) + 1, 1, 2 * area(3)),  # the list of numbers too
 }
 DRAWS = {
@@ -168,6 +192,11 @@ DRAWS = {
     "copied": lambda rng: (nest(rng, 4),),
     "copied_from": lambda rng: (lambda one: (one, rng.randint(0, len(one))))(nest(rng, 4)),
     "spread": lambda rng: (nest(rng, 4), few(rng, 3)),
+    "spread_both": lambda rng: (nest(rng, 3), nest(rng, 3)),
+    "passed": lambda rng: (pairs(rng, 5),),
+    "turned": lambda rng: (pairs(rng, 5),),
+    "opened": lambda rng: (holes(rng, 4),),
+    "opened_from": lambda rng: (holes(rng, 4) or (), few(rng, 3)),
     "sliced": lambda rng: (nest(rng, 4),),
     "paths": lambda rng: (maybe(rng, 5),),
     "filled": lambda rng: (maybe(rng, 3),),
@@ -179,6 +208,10 @@ DRAWS = {
 
 def maybe(rng, most):
     return (maybe(rng, most - 1), maybe(rng, most - 1)) if most and rng.random() < .7 else None
+
+
+def holes(rng, most):
+    return tuple(holes(rng, most - 1) for _ in range(rng.randrange(4))) if most and rng.random() < .7 else None
 
 
 def linked(values):
@@ -251,6 +284,33 @@ fn g(tree: Tree, i: int in 0..) -> Tree:
 fn f(tree: T, i: int in 0..) -> T:
     [f(tree[0], 0), f(tree, i + 1)] if i < len(tree) else []
 """, "different parts"),
+    ("an item, and the rest from it", """
+fn f(tree: T, i: int in 0..) -> T:
+    [f(tree[i + 1], 0), f(tree, i + 1)] if i + 1 < len(tree) else []
+""", "different parts"),
+    ("the rest from two places", """
+fn f(tree: T, i: int in 0..) -> T:
+    [f(tree, i + 1), f(tree, i + 2)] if i < len(tree) else []
+""", "different parts"),
+    ("one call in a let, and the same one after it", """
+fn f(tree: Pairs) -> Pairs:
+    match tree:
+        Num:
+            tree
+        Both:
+            let left = f(tree.left)
+            Both(left, f(tree.left))
+""", "different parts"),
+    ("a room that grows when a number gets smaller", """
+record Ints(items: int...)
+fn down(n: int in 0..) -> Ints:
+    with { guarantees: len(result) == n }
+    [] if n == 0 else [n, ...down(n - 1)]
+fn gap(b: int) -> Ints:
+    down(3 - b) if b < 4 else []
+fn gaps(list: Ints, i: int in 0..) -> tuple:
+    [gap(list[i]), gaps(list, i + 1)] if i < len(list) else []
+""", "not known before"),
     ("the start again at the end", """
 fn f(tree: T, i: int in 0..) -> T:
     if i < len(tree):
@@ -304,6 +364,43 @@ def refusals(directory):
     print(f"refused: {len(REFUSED)}", flush=True)
 
 
+def formulas(rng, count):
+    """What is said about a formula holds for the values of its arguments."""
+    atoms = [(kind, i) for kind in ("param", "len", *native_contracts.MEASURES) for i in range(2)]
+    sure = limited = 0
+    for _ in range(count):
+        values = {one: rng.randint(-4 if one[0] == "param" else 0, 4) for one in atoms}
+
+        def value(one):
+            return one[0] + sum(factor * (values[part] if part in values else (
+                (lambda a, b: a * b) if part[0] == "mul" else max)(*map(value, part[1:]))) for part, factor in one[1])
+
+        def made(most):
+            if not most or rng.random() < .3:
+                return rng.choice((native_contracts.number(rng.randint(-3, 3)), native_contracts.atom(*rng.choice(atoms))))
+            a, b = made(most - 1), made(most - 1)
+            return rng.choice((native_contracts.add, native_contracts.sub, native_contracts.mul, native_contracts.greater))(a, b)
+
+        one = made(4)
+        if native_contracts.positive(one):
+            sure += 1
+            assert value(one) >= 0, f"{one} with {values}"
+        known = {part: (rng.random() < .8, rng.random() < .5, rng.randrange(3)) for part in atoms}
+
+        def leaf(part, most):
+            some, exact, more = known[part]
+            if not some or not (exact or most):
+                return None
+            return native_contracts.number(values[part] + (0 if exact else more))
+
+        limit = native_contracts.swap(one, leaf, True, lambda part: part[0] != "param")
+        if limit is not None:
+            limited += 1
+            assert value(limit) >= value(one), f"{one} with {values}: limit {limit}"
+    assert min(sure, limited) > count // 20, (sure, limited)
+    print(f"formulas: {count}, never below 0: {sure}, with a limit: {limited}", flush=True)
+
+
 def compare_programs(rng, count, directory):
     """Ordinary programs that build lists and trees."""
     draws = {
@@ -351,7 +448,7 @@ def deep(directory):
     _, made, image = made_of(BUILT, directory)
     compare_calls(made, image, [("bigger", (links(3000),)), ("reversed", (links(3000), ("end",))),
                                 ("up_to", (3000,)), ("down", (300,))], {
-        "bigger": lambda _: calls(3002, 1, area(3)), "reversed": lambda *_: 3003 * area(3),
+        "bigger": lambda _: calls(3002, 1, area(3)), "reversed": lambda *_: 3002 * area(3),
         "up_to": lambda n: calls(n + 1, 1, area(3)), "down": lambda n: None})
     wide = nest(random.Random(1), 2)
     for _ in range(12):  # the same part many times: few tuples in memory, and many for a walk
@@ -487,6 +584,7 @@ def main():
     print(f"seed {options.seed}", flush=True)
     rng, start = random.Random(options.seed), time.monotonic()
     with TemporaryDirectory() as directory:
+        formulas(rng, 20000)
         refusals(Path(directory))
         compare(rng, 30, Path(directory) / "built")
         compare_programs(rng, 30, Path(directory))
