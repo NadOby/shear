@@ -205,7 +205,7 @@ fn twice(f, x):
 fn add_six(n):
     twice(closure(x) captures(): x + 3, n)
 
-fn half(n: int):
+fn half(n: int in 0..):
     if n == 0:
         0
     elif n == 1:
