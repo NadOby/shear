@@ -37,7 +37,35 @@ def waiting(unit):
     return found
 
 
-class Depth(Room):
+class Loop(Room):
+    """Also knows the arguments that no step makes larger. They are their own limit."""
+
+    @property
+    def shrinks(self):
+        if self.smaller is None:
+            self.smaller = frozenset(
+                (kind, i) for i in range(len(self.unit.params)) for kind in ("param", "len")
+                if all(self.less(kind, kids[i], env, i) or self.same(kids[i], env, i) for kids, env, _ in self.steps))
+        return self.smaller
+
+    smaller = None
+
+    def less(self, kind, node, env, index):
+        """Whether ``node`` is less than this argument (``n - 1``), or shorter (``t[1:]``)."""
+        node, env = self.seen(node, env)
+        if node.op != ("sub" if kind == "param" else "slice") or not self.same(node.kids[0], env, index):
+            return False
+        step, _ = self.seen(node.kids[1], env)
+        held = _decode(step.data) if step.op == "lit" else None
+        if type(held) is not int or held < 1:
+            return False
+        if kind == "param":
+            return True
+        stop, env = self.seen(node.kids[2], env)
+        return stop.op == "len" and self.same(stop.kids[0], env, index)
+
+
+class Depth(Loop):
     """The limit of the depth, and the room of one call."""
 
     def __init__(self, unit, known):
@@ -46,9 +74,16 @@ class Depth(Room):
         self.find(unit.tree, {})
         self.fixed = {i for i in range(len(unit.params))
                       if all(self.same(kids[i], env, i) for kids, env, _ in self.steps)}
-        self.shrinks = self.measure_of(waiting(unit))
+        calls = set(map(id, waiting(unit)))
+        # The contract says that a number in ``counts`` is never below 0, and so says each call.
+        self.depth = next((one for one in sorted(self.shrinks) if (one[0] == "len" or one[1] in known.counts) and all(
+            self.less(one[0], kids[one[1]], env, one[1]) for kids, env, node in self.steps if id(node) in calls)), None)
+        if self.depth is None:
+            raise Refused(unit.name, waiting(unit)[0].at,
+                          "the depth of this recursion has no proven limit: pass on an int in 0.. that gets "
+                          "smaller, or a shorter part of a list")
         self.stays, self.high = self.walk(unit.tree, {}, False)
-        self.levels = add(atom(*self.shrinks), self.below())
+        self.levels = add(atom(*self.depth), self.below())
 
     def find(self, node, env):
         """Collect all self calls with the names that they can use."""
@@ -62,37 +97,6 @@ class Depth(Room):
             self.steps.append((node.kids, env, node))
         for kid in node.kids:
             self.find(kid, env)
-
-    def measure_of(self, calls):
-        """What gets smaller in each waiting call and never larger in another one."""
-        calls = set(map(id, calls))
-        for i in range(len(self.unit.params)):
-            for kind, smaller in (("param", self.less), ("len", self.shorter)):
-                if (kind == "len" or i in self.known.counts) and all(
-                        smaller(kids[i], env, i) or id(node) not in calls and self.same(kids[i], env, i)
-                        for kids, env, node in self.steps):
-                    return kind, i
-        raise Refused(self.unit.name, next(node for _, _, node in self.steps if id(node) in calls).at,
-                      "the depth of this recursion has no proven limit: pass on an int in 0.. that gets "
-                      "smaller, or a shorter part of a list")
-
-    def at_least_one(self, node, env):
-        node, _ = self.seen(node, env)
-        held = _decode(node.data) if node.op == "lit" else None
-        return type(held) is int and held > 0
-
-    def less(self, node, env, index):
-        """``n - 1``. The contract says that the result is not below 0 either."""
-        node, env = self.seen(node, env)
-        return node.op == "sub" and self.same(node.kids[0], env, index) and self.at_least_one(node.kids[1], env)
-
-    def shorter(self, node, env, index):
-        """``t[1:]``."""
-        node, env = self.seen(node, env)
-        if node.op != "slice" or not self.same(node.kids[0], env, index) or not self.at_least_one(node.kids[1], env):
-            return False
-        stop, env = self.seen(node.kids[2], env)
-        return stop.op == "len" and self.same(stop.kids[0], env, index)
 
     def below(self):
         """How many calls of other functions of this kind can wait above this one."""
@@ -127,7 +131,8 @@ class Depth(Room):
 
     def finish(self, frame):
         """The room, with frames of at most ``frame`` bytes."""
-        self.total = self.small(add(mul(add(number(frame), self.stays), atom(*self.shrinks)), self.high),
+        depth = greater(atom(*self.depth), number(0))  # also if the contract is broken
+        self.total = self.small(add(mul(add(number(frame), self.stays), depth), self.high),
                                 self.unit.tree)
 
 
@@ -141,9 +146,12 @@ class Deep(Limited):
                          "%result = alloca [2 x i64], align 8"]
         self.places, self.frames, self.selves = [], 0, {}
 
-    def begin(self, entry):
+    def allowed(self):
         fits = self.op(f"icmp sle i64 {self.amount(self.plan.levels)}, {DEEPEST}")
         self.unless(fits, lambda: self.ret(2))  # the hosted machine has such a limit too
+
+    def begin(self, entry):
+        self.allowed()
         self.store("null", "%waiting", "ptr")
         self.store("%store", "%level", "ptr")
         return "%store"
@@ -289,6 +297,8 @@ class Deep(Limited):
 
 class Recursion(Translation):
     """The functions that native_contracts takes, and recursion with a limit."""
+
+    room = Loop
 
     def routines(self, module, unit, error):
         if not waiting(unit):

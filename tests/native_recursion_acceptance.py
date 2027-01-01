@@ -153,6 +153,12 @@ def compare(rng, count, directory):
     for name, draw in DRAWS.items():
         tally = contracts.compare(made, image, [(name, draw(rng)) for _ in range(count)], ROOM)
         print(f"{name}: {tally}", flush=True)
+    numbered = [name for name in DRAWS if name != "sum_list"]
+    cases = [(name, (-rng.randint(1, 5), *DRAWS[name](rng)[1:])) for name in numbered for _ in range(4)]
+    for name, args in cases:
+        refusal = native_recursion.refused(state, EntityID(name), args)
+        assert native.exact(refusal) == made.hosted(name, args)[0][1], f"{name}{args}"
+    print(f"broken contracts: {contracts.compare(made, image, cases, outside=True)}")
 
 
 RECORDS = "record Ints(items: int...)\n"
@@ -278,9 +284,114 @@ def unsupported(image, name, args):
     assert status == native.UNSUPPORTED, f"status {status}"
 
 
+# -- random functions ----------------------------------------------------------
+
+HELP = """
+fn place(t: Ints, one: int, i: int in 0..) -> int:
+    if i < len(t):
+        i if t[i] == one else place(t, one, i + 1)
+    else:
+        0 - 1
+
+fn tens(n: int in 0..) -> int:
+    if n == 0:
+        0
+    else:
+        10 + tens(n - 1)
+"""
+
+
+def random_function(rng, own):
+    """A function that calls itself in random places of random expressions."""
+    left = [rng.randint(1, 3)]  # self calls that may still be written
+    names = ["a", "b", "n"]
+
+    def call():
+        left[0] -= 1
+        return f"{own}(n - {rng.choice((1, 1, 1, 2) if two else (1,))}, {whole(1)}, {whole(1)}, t)"
+
+    def whole(depth):
+        kind = rng.randrange(12 if depth else 3)
+        if kind in (3, 4, 5) and left[0]:
+            return call()
+        if kind == 6:
+            return f"({whole(depth - 1)} + {whole(depth - 1)})"
+        if kind == 7:
+            return f"({whole(depth - 1)} - {whole(depth - 1)})"
+        if kind == 8:
+            return f"({whole(depth - 1)} if {condition(depth - 1)} else {whole(depth - 1)})"
+        if kind == 9:
+            return rng.choice((f"t[{whole(depth - 1)}]", "t[n - 1]", "len(t)"))
+        if kind == 10:
+            return rng.choice((f"place(t, {whole(depth - 1)}, 0)", "tens(n)", f"[{whole(depth - 1)}, {whole(depth - 1)}][0]",
+                               f"len([n, {whole(depth - 1)}])"))
+        return str(rng.randint(-2, 3)) if kind == 0 else rng.choice(names)
+
+    def condition(depth):
+        return rng.choice((f"{whole(depth)} < {whole(depth)}", f"{whole(depth)} == {whole(depth)}"))
+
+    def block(pad, depth):
+        kind = rng.randrange(4) if depth else 0
+        if kind == 1:
+            name = f"x{rng.randrange(10**9)}"
+            text = f"{pad}let {name} = {whole(2)}\n"
+            names.append(name)
+            text += block(pad, depth - 1)
+            names.remove(name)
+            return text
+        if kind == 2:
+            return (f"{pad}if {condition(1)}:\n{block(pad + '    ', depth - 1)}"
+                    f"{pad}else:\n{block(pad + '    ', depth - 1)}")
+        if kind == 3 and left[0]:  # often a call in tail position
+            return f"{pad}{call()}\n"
+        return f"{pad}{whole(3)}\n"
+
+    two = rng.random() < .3
+    guard = "    if n < 2:\n" if two else "    if n == 0:\n"
+    end = rng.choice(("a", "b - a", "t[a]", "a + len(t)"))
+    while True:
+        left[0] = rng.randint(1, 3)
+        body = block("        ", 3)
+        if f"{own}(n" in body:
+            return f"fn {own}(n: int in 0.., a: int, b: int, t: Ints) -> int:\n{guard}        {end}\n    else:\n{body}"
+
+
+def waits(image, name):
+    """Whether the code of a function keeps frames. Otherwise it is an ordinary loop."""
+    number = image.symbols[EntityID(name)][1].rpartition("_")[2]
+    return "label %place0" in image.ir.partition(f"@run{number}(")[2].partition("\n}")[0]
+
+
+def generated(seed, programs, directory):
+    """Starting the hosted compiler takes most of the time, so a program has many functions."""
+    tally, loops = {}, 0
+    for first in range(0, programs, 20):
+        texts = {f"f{at}": random_function(random.Random(seed * 100_003 + at), f"f{at}")
+                 for at in range(first, min(programs, first + 20))}
+        state = load(parse(RECORDS + HELP + "".join(texts.values())))
+        made, image = built(state, [*texts, "place", "tens"], directory / str(first), native_recursion)
+        assert not image.problems, image.problems
+        for name, text in texts.items():
+            if not waits(image, name):
+                loops += 1
+                continue
+            rng = random.Random(f"{seed} {name}")
+            cases = [(name, (n, rng.randint(-3, 5), rng.randint(-3, 5), numbers(rng, 7)))
+                     for n in (0, 1, 2, 3, 3, 4, 4, 5) for _ in range(3)]
+            try:
+                for outcome, count in contracts.compare(made, image, cases, None).items():
+                    tally[outcome] = tally.get(outcome, 0) + count
+            except BaseException:
+                print(f"problem in {name} of seed {seed}:\n{text}", flush=True)
+                raise
+    print(f"random functions: {programs}, {loops} of them loops, {tally}")
+    assert loops < programs // 2 and min(tally.get("ok", 0), tally.get("error", 0)) > programs, "too little was tested"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     parser.add_argument("--seed", type=int, default=random.randrange(2**32))
+    parser.add_argument("--programs", type=int, default=120)
     options = parser.parse_args()
     native.require_tools()
     print(f"seed {options.seed}", flush=True)
@@ -289,6 +400,7 @@ def main():
         refusals(Path(directory))
         depths(Path(directory) / "depths")
         compare(rng, 30, Path(directory) / "functions")
+        generated(options.seed, options.programs, Path(directory))
     print(f"native recursion passed in {time.monotonic() - start:.0f} s")
 
 
