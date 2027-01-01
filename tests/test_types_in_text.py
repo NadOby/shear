@@ -153,6 +153,41 @@ fn size(t):
                             "fn pair():\n    ()\nfn f(p):\n    let q = p\n    let e = q[0]\n    let r = pair()\n"
                             "    (e[0], r[1][2], pair()[0])\n")
 
+    def test_an_item_of_a_rest_field_has_its_type(self):
+        types = EDGE + TREE + ("record Edges(all: Edge...)\nrecord Rows(rows: Edges...)\n"
+                               "record Path(start: str, steps: Edge...)\ntype Way =\n    Go(by: str, steps: Edge...)\n")
+        for params, typed, plain in (
+                ("l: Edges, i", "l[i].to", "l[i][0]"),
+                ("l: Edges, i", "l[i + 1].score", "l[i + 1][2]"),
+                ("l: Edges", "l[0].tier", "l[0][1]"),
+                ("l: Edges, i", "l.all[i].tier", "l[0:][i][1]"),
+                ("r: Rows, i", "r[i][0].to", "r[i][0][0]"),
+                ("p: Path, i", "p.steps[i].to", "p[1:][i][0]"),
+                ("p: Path", "[p[1].to, p[7].score]", "[p[1][0], p[7][2]]"),
+                ("l: Edges, i", "closure() captures(l, i): l[i].to", "closure() captures(l, i): l[i][0]")):
+            names = ", ".join(part.split(":")[0] for part in params.split(", "))
+            with self.subTest(typed=typed):
+                self.assertSameCode(types + f"fn f({params}):\n    {typed}\n", f"fn f({names}):\n    {plain}\n")
+                printed = render(load(parse(types + f"fn f({params}):\n    {typed}\n")), EntityID("f"))
+                self.assertEqual(printed, f"fn f({params}):\n    {typed}\n")
+        self.assertSameCode(types + "fn f(w: Way, i):\n    match w:\n        Go:\n            [w.steps[i].to, w[2].to]\n",
+                            'fn f(w, i):\n    if w[0] == "go":\n        [w[2:][i][0], w[2][0]]\n'
+                            '    else:\n        raise("no_shape", w)\n')
+
+    def test_a_let_of_an_item_can_be_matched(self):
+        types = TREE + "record Trees(all: Tree...)\n"
+        typed = types + ("fn f(l: Trees, i):\n    let t = l[i]\n    match t:\n        Leaf:\n            t.value\n"
+                         "        else:\n            0\n")
+        self.assertSameCode(typed, 'fn f(l, i):\n    let t = l[i]\n    if t[0] == "leaf":\n        t[1]\n'
+                                   '    else:\n        0\n')
+        self.assertTrue(render(load(parse(typed)), EntityID("f")) in typed)
+
+    def test_a_long_chain_of_items(self):
+        chain = "r" + "[0]" * 150
+        text = f"record Nest(all: Nest...)\nfn f(r: Nest):\n    {chain}.all\n"
+        with self.assertRaisesRegex(SourceError, "a rest field needs a parameter or let name"):  # and soon
+            parse(text)
+
     def test_a_test_of_the_first_part_is_enough(self):
         self.assertSameCode(TREE + 'fn f(t: Tree):\n    let op = t[0]\n    if op == "leaf":\n        t.value\n'
                                    '    elif t[0] == "node":\n        t.left\n    else:\n        t\n',
@@ -233,6 +268,9 @@ fn size(t: Tree, n):
         text = TREE + ("fn f(t: Tree):\n    match t:\n        Leaf:\n            [t[0], t[2], t[true], t[1:], t[2:]]\n"
                        "        Many:\n            [t[0], t[2], t[3], t[1:], t.rest, t.first]\n        else:\n            0\n")
         self.assertTrue(render(load(parse(text)), EntityID("f")).endswith(text[len(TREE):]))
+        for lines in ("record L(all: int...)\n\nfn f(l: L):\n    [l[1:], l.all, l[0]]\n",
+                      "record O(a, b?)\n\nfn f(o: O):\n    [o[2], o.b, o[1:]]\n"):
+            self.assertPrints(lines)
 
     def test_a_case_twice_or_unknown_is_not_a_match(self):
         for tags in (("leaf", "leaf"), ("leaf", "other"), ("other", "leaf")):
@@ -315,6 +353,28 @@ class ErrorTests(Case):
                 ("    t.x if t[0] == \"a\" else 1\n", "any shape of 'T'", 5, 7)):
             self.assertError(head + lines, message, line, column)
 
+    def test_items_without_one_known_type(self):
+        head = ("type T =\n    A(x)\n    B(y, z)\nrecord Ts(all: T...)\nrecord Any(all...)\nrecord R(x, y)\n"
+                "record Mixed(all: int | R...)\nrecord Path(start: R, rest: R...)\ntype W =\n    Go(steps: R...)\n")
+        line = head.count("\n") + 2
+        for params, text, message, column in (
+                ("l: tuple, i", "l[i].x", "the type of this value is not known here", 10),
+                ("l: Any, i", "l[i].x", "the type of this value is not known here", 10),
+                ("l: Mixed, i", "l[i].x", "the type of this value is not known here", 10),
+                ("l: Ts, i", "l[i].x", "this value may have any shape of 'T' here", 10),
+                ("l: Path, i", "l[i].x", "the type of this value is not known here", 10),  # i may be 0
+                ("l: Path, i", "l[1:].x", "the type of this value is not known here", 11),
+                ("l: Path, i", "l[0:][i].x", "the type of this value is not known here", 14),
+                ("l: Path, i", "l.rest[i].z", "'R' has no field 'z'", 15)):
+            self.assertError(head + f"fn f({params}):\n    {text}\n", message, line, column)
+        for text in ("w[i].x", "w[0].x"):  # the word "go" is a part too
+            self.assertError(head + f"fn f(w: W, i):\n    match w:\n        Go:\n            {text}\n",
+                             "the type of this value is not known here", line + 2, 18)
+        self.assertSameCode(head + "fn f(w: W):\n    match w:\n        Go:\n            w[1].x\n        else:\n            0\n",
+                            'fn f(w):\n    if w[0] == "go":\n        w[1][0]\n    else:\n        0\n')
+        self.assertError(head + "fn f(l: Path, i):\n    let m = l.rest\n    m[i].x\n",
+                         "the type of this value is not known here", line + 1, 10)
+
     def test_reconcile_keeps_types_and_changes_them(self):
         text = EDGE + "fn f(e: Edge):\n    e.to\n"
         state = load(parse(text))
@@ -350,7 +410,7 @@ class Writer:
         for name in ("one", "two", "three")[:rng.randint(0, 3)]:
             made.append((name, rng.choice((None, "int", "Ta", "Tb", "Ra", "Rb", "int | Ta")), ""))
         if rng.random() < .4:
-            made.append(("last", rng.choice((None, "int", "Ta")), rng.choice(("?", "..."))))
+            made.append(("last", rng.choice((None, "int", "Ta", "Ra")), rng.choice(("?", "..."))))
         return made
 
     def declarations(self):
@@ -390,6 +450,12 @@ class Writer:
             for at, (field, inner, mark) in enumerate(fields or (), 0 if word is None else 1):
                 if mark == "...":
                     found.append((f"{name}.{field}", f"{name}[{at}:]", None))
+                    items = [(f"{name}[{at + 1}]", f"{name}[{at + 1}]"), (f"{name}.{field}[b]", f"{name}[{at}:][b]")]
+                    for typed, plain in items if "b" in env else items[:1]:
+                        found.append((typed, plain, inner))
+                        for place, (part, kind_of_part, its) in enumerate(self.types["Ra"][0][1] if inner == "Ra" else ()):
+                            if its != "...":
+                                found.append((f"{typed}.{part}", f"{plain}[{place}]", kind_of_part))
                 else:
                     found.append((f"{name}.{field}", f"{name}[{at}]", inner))
         return found

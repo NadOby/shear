@@ -222,7 +222,7 @@ $ python3 -m shear shapes.sr example
 
 `match` must have a case for every shape, or an `else:`. Inside a case the fields of that shape are
 known, such as `s.radius`. What you match must be a name with such a type: a parameter like `s: Shape`,
-or a `let` name for the result of a function that returns a `Shape`.
+or a `let` name for the result of a function that returns a `Shape` or for an item of a typed list.
 
 Shapes and records are ordinary lists. A record is the list of its fields. A shape has its name
 as the first item, with a small first letter: `Circle` is `"circle"` and `BigBox` is `"bigBox"`. A name
@@ -260,7 +260,27 @@ $ python3 -m shear typed_items.sr sum '["a"]'
 sum failed: items of sum needs Numbers and gets tuple (at sum/0.0)
 ```
 
-Now the wrong list is refused at the entrance, before any work is done.
+Now the wrong list is refused at the entrance, before any work is done. The items can also be
+records. Then each item has its fields, as in `runs.sr`:
+
+```shear runs.sr
+record Run(value: int, count: int in 1..)
+record Runs(runs: Run...)
+
+fn length_from(runs: Runs, i: int in 0.., total: int) -> int:
+    if i < len(runs):
+        length_from(runs, i + 1, total + runs[i].count)
+    else:
+        total
+
+fn length(runs: Runs) -> int:
+    length_from(runs, 0, 0)
+```
+
+```console
+$ python3 -m shear runs.sr length '[[7, 2], [5, 3]]'
+5
+```
 
 ## 4. Functions as values, errors and cells
 
