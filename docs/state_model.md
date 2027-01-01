@@ -230,7 +230,8 @@ The following remain open:
 - state-level dependency semantics;
 - state identity for future semantic constructs not yet represented;
 - interaction between states and runtime execution state beyond
-  [`activation_model.md`](activation_model.md), which defines activation.
+  [`activation_model.md`](activation_model.md), which defines activation for the
+  reference profile.
 
 ## 13. Design principle
 

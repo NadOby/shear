@@ -108,7 +108,8 @@ function references are `EntityID`s and do not follow renames when they are held
 in cells; integers are exact.
 
 **Provisional**, named where they are specified: a function's `definition`
-relation; the bytecode and VM shapes; the operations of constant folding.
+relation; the bytecode and VM shapes; the operations of constant folding; the
+output of the SHEAR lowering pass and the pure-code limits of the SHEAR VM.
 
 **Text editing now exists.** `parse` and `render` provide the text
 representation, and `reconcile(state, text)` turns edited text into a
@@ -297,8 +298,8 @@ acyclic.
 
 Ordinary references are independent and may form arbitrary cycles.
 
-Recursive destruction of an owned subtree is distinct from transformation
-disappearance.
+Disappearance and destruction are one operation: when an owner disappears,
+everything that it owns ends with it.
 
 See [`docs/ownership_model.md`](docs/ownership_model.md).
 
@@ -466,7 +467,9 @@ conditions hold.
 Contract evaluation must preserve the distinction between established,
 violated, and unknown conditions where those distinctions apply.
 
-The contract system does not introduce a separate predicate system.
+The contract system does not introduce a separate predicate system. For
+functions, types are constraints, and conditions in a `with` block are ordinary
+expressions of the language.
 
 For functions, `requires` and `guarantees` are implemented and proven before a
 program runs ([`docs/checked_types.md`](docs/checked_types.md)). Composition,
@@ -547,7 +550,7 @@ Entry points are ordinary semantic values with execution significance.
 A program may contain multiple entry points.
 
 `main` may be a convention rather than a unique semantic primitive. Today the
-[command](docs/syntax.md#9-running-a-program) can start every function.
+[command](docs/syntax.md#9-running-a-program) can start any function whose arguments can be written as data.
 
 Executable construction should eventually resolve selected entry points into
 explicit semantic references so that program state is coherent and
@@ -914,6 +917,7 @@ Important open areas include:
 - effect hiding;
 - contract composition;
 - contract refinement;
+- validation of contracts of anything but functions;
 - contract evidence and certificates;
 - metaprogram resource budgets;
 - exact provenance representation;
@@ -925,7 +929,8 @@ Important open areas include:
 - foreign export ABI model;
 - representation-level guarantees;
 - formal operational semantics;
-- activation in native code, and reclamation of superseded code versions there;
+- runtime activation: other ways to switch code in flight, activation in native
+  code, and reclamation of superseded code versions there;
 - footprint of the compiler embedded in every program;
 - self-modification on platforms that restrict runtime code generation.
 
