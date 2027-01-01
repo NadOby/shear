@@ -151,6 +151,54 @@ fn both(n: int) -> int:
         0 < m  proven
 """, shown(state, "main"))
 
+    def test_a_part_that_contradicts_the_others_is_not_assumed(self):
+        source = """\
+fn take(n: int, m: int) -> int:
+    with { requires: n < m and m < n and n == 5POLICY }
+    n
+
+fn main(x: int, y: int):
+    take(x, y)
+
+fn sure():
+    take(1, 2)
+
+fn both(n: int) -> int:
+    with { guarantees: result < n and n < result and result == 7 }
+    n
+"""
+        state = program(source.replace("POLICY", ""))
+        for name, first in (("main", REFUSED), ("sure", PROVEN), ("both", REFUSED)):
+            self.assertEqual([first, REFUSED, REFUSED], [one[2] for one in self.conditions(state, name)])
+        self.assertNotIn(NEVER, shown(state))
+        state = program(source.replace("POLICY", ", on_unknown: check"))
+        self.assertEqual(1 + 1, len([one for one in check_state(state) if one.where[0].value != "both"]))
+        self.assertEqual([CHECKED, REFUSED, CHECKED], [one[2] for one in self.conditions(state)])
+        state = program("""\
+fn take(n: int) -> int:
+    with { requires: 5 < n and n < 10 and n == 100 }
+    n
+
+fn main():
+    take(1)
+""")
+        self.assertEqual([REFUSED, PROVEN, REFUSED], [one[2] for one in self.conditions(state)])
+
+    def test_a_part_may_rely_on_the_cases_of_a_guarantee(self):
+        state = program("""\
+fn less(x: none | int) -> none | int:
+    with { guarantees: result == none if x == none else result <= x }
+    x
+
+fn take(x: none | int, y: none | int) -> bool:
+    with { requires: (y == none if x == none else y <= x) and x != none }
+    true
+
+fn main(x: none | int):
+    take(x, less(x))
+""")
+        self.assertEqual([PROVEN, REFUSED], [one[2] for one in self.conditions(state)])
+
     def test_an_unproven_condition_in_a_closure_is_checked(self):
         state = program("""\
 fn below(n: int, m: int) -> bool:
@@ -190,7 +238,7 @@ fn main(x: int):
             self.assertEqual([code], [one[1] for one in found.unseen])
             said = shown(state, name)
             self.assertIn(f"    call {code}  (at ", said)
-            self.assertIn("calls a function that is a value, so its arguments are checked when this happens", said)
+            self.assertIn("calls a function that is a value: if that has a contract, its arguments are checked when this happens", said)
         self.assertEqual((), self.function("strict", state).unseen)
         tried = program("""\
 fn one():
@@ -202,9 +250,10 @@ fn strict(n: int in 0..) -> int:
 fn main(x: int):
     trial(strict(x), one = fn(): 2)
 """)
-        self.assertIn("tries a call with other definitions, so its arguments are checked when this happens",
+        self.assertIn("tries a call with other definitions: if that has a contract, its arguments are "
+                      "checked when this happens",
                       shown(tried, "main"))
-        self.assertIn("    nothing to prove: ", shown(state, "plain"))
+        self.assertIn("    nothing to prove before it runs", shown(state, "plain"))
 
     def test_text_from_the_program_stays_on_its_line(self):
         said = shown(program("""\
@@ -214,6 +263,7 @@ fn `my fn`(`a name`: str) -> str:
         self.assertFalse([line for line in said.splitlines() if line.startswith("REFUSED")])
         self.assertIn("fn `my fn`(`a name`)\n", said)
         self.assertIn("        `a name`: str  gets ", said)
+        self.assertIn("        `a name`: str  written\n", said)
         self.assertIn("        `my fn`  returns str\n", said)
         self.assertEqual("a\\nb\\x1b", module._printable("a\nb\x1b"))
 
@@ -286,7 +336,7 @@ fn f(x)
         an unknown claim about a call       refuse                          default
         a violation                         a structured error              default
         an update that breaks running code  refused, the old version stays  default
-    nothing to prove: neither it nor a function that it calls by name has a contract
+    nothing to prove before it runs
 """, shown(plain))
 
     def test_a_list_says_what_is_in_it(self):
@@ -295,13 +345,16 @@ record Ints(items: int in 0.. ...)
 fn f(a: Ints, b: tuple) -> tuple:
     if len(a) == 2:
         f([], a)
+    elif len(a) == 1:
+        f([7], b)
     elif 0 < len(b):
         f([1, 7], b)
     else:
         f([1, ...a], a)
 """)
         gets = [claim.gets for claim in self.function("f", state).claims if claim.clause == "requires"]
-        self.assertEqual(["[]", "tuple of int in 0.. (2 items)", "tuple of 1 | 7 (2 items)",
+        self.assertEqual(["[]", "tuple of int in 0.. (2 items)", "tuple of 7 (1 item)",
+                          "tuple", "tuple of 1 | 7 (2 items)",
                           "tuple of anything (1 or more items)", "tuple of int in 0.. (1 or more items)", "Ints"], gets)
 
     def test_long_code_is_cut(self):

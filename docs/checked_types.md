@@ -256,7 +256,7 @@ python3 -m shear.explain programs/graph.sr reachable
 - `relies on` lists the promises of other functions and the types of cells that the proofs may use. A
   function without a result type `returns anything`.
 - Each part of a condition joined with `and` has its own answer. A part may rely on the parts before it,
-  as if they held, so the first refused part is the one to look at.
+  as if they held, except one that contradicts what is known. So look at the first refused part first.
 - It also works for a program that is refused, and says which claims are the reason. The verdict is
   always about the whole program.
 - Explaining never changes what is accepted. `shear/explain.py` follows the same walk as the checker and
@@ -279,7 +279,7 @@ an accepted program, 1 for a refused one and 2 if there is nothing to explain.
 - The wording and the layout.
 
 A call of a function that is a value (`apply`) or with other definitions (`trial`) is listed without
-claims, since the checker does not know what will run. Its arguments are checked when it happens. Code that the types rule out is
+claims, since the checker does not know what will run. If that has a contract, its arguments are checked when it happens. Code that the types rule out is
 not listed at all.
 
 It does not list what can go wrong inside a body, such as an `e[i]` that is out of range, since the

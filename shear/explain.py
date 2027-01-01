@@ -37,7 +37,7 @@ POLICIES = (  # of each contract, which nothing can change yet
 class Claim:
     """One claim at one place: the type of an argument or result, or one part of a condition.
 
-    A part may rely on those before it, as if they held.
+    A part may rely on those before it, as if they held, except one that contradicts the others.
     """
 
     clause: str  # "requires" or "guarantees"
@@ -61,7 +61,7 @@ class Explained:
     params: tuple[tuple[str, Constraint | None], ...]
     result: Constraint | None
     clauses: conditions.Clauses
-    concerned: bool  # False: neither it nor a function that it calls has a contract
+    concerned: bool  # False: no claim is made in its code
     claims: tuple[Claim, ...] = ()
     uses: tuple[EntityID, ...] = ()  # the functions whose contracts its proofs may rely on
     cells: tuple[EntityID, ...] = ()  # the cells that it uses
@@ -124,19 +124,23 @@ class _Observed(contracts._Walk):
         failure = super().claim(clause, program, contract, node, condition, scope, store, must_fix)
         later = clause == "requires" and self.callee(contract).clauses.on_unknown == CHECK
         known = self.recalled(store)
+        never = known is None or self.impossible(known)
         asked, self.asked = self.asked, {}
 
         try:
             for part in contracts._joined(self.code(condition)):
                 answer, why = PROVEN, ""
 
-                if known is None or self.impossible(known):
+                if never:
                     why = NEVER
                 elif failure is not None and not self.holds(part, scope, known):
                     answer = CHECKED if (later or self.closed) and not self.fails(part, scope, known) else REFUSED
 
                 self.record(clause, contract, node, scope, answer, why, condition=part.source)
-                known = self.learn(part, True, scope, known)
+                learned = self.learn(part, True, scope, known)
+
+                if learned is not None and not self.impossible(learned):
+                    known = learned
         finally:
             self.asked = asked
 
@@ -266,7 +270,7 @@ def _returns(state: State, program: contracts.Program, entity: EntityID) -> str:
 
 
 def _function_text(state: State, program: contracts.Program, one: Explained) -> list[str]:
-    from .syntax.printer import _name
+    from .syntax.printer import _name, condition_text
 
     def clause(title: str, rows: list[tuple[str, str]], nothing: str) -> list[str]:
         return [f"    {title}", *_table(rows or [(nothing, DEFAULT)], " " * 8)]
@@ -287,7 +291,7 @@ def _function_text(state: State, program: contracts.Program, one: Explained) -> 
     ]
 
     if not one.concerned:
-        lines.append("    nothing to prove: neither it nor a function that it calls by name has a contract")
+        lines.append("    nothing to prove before it runs")
 
     relied = [(_name(entity.value), _returns(state, program, entity)) for entity in one.uses]
     relied += [(_name(entity.value), f"a cell that holds {_fact_text(program.cell(entity)[0])}") for entity in one.cells]
@@ -310,7 +314,7 @@ def _function_text(state: State, program: contracts.Program, one: Explained) -> 
                 name = "result" if claim.parameter is None else _name(claim.parameter)
                 typed.append((f"{name}: {contracts._type_text(claim.constraint)}", f"gets {claim.gets}", answer))
             else:
-                others += [(part, answer) for part in _conditions(state, claim.contract, claim.condition)]
+                others.append((condition_text(state, claim.contract, claim.condition), answer))
 
         what = "call" if kind == "requires" else "result"
         lines.append(f"    {what} {_short(claims[0].code)}  (at {place.value})")
@@ -319,7 +323,7 @@ def _function_text(state: State, program: contracts.Program, one: Explained) -> 
     for node, code, trial in one.unseen:
         what = "tries a call with other definitions" if trial else "calls a function that is a value"
         lines += [f"    call {_short(code)}  (at {node.value})",
-                  f"        {what}, so its arguments are {CHECKED.replace('it', 'this')}"]
+                  f"        {what}: if that has a contract, its arguments are {CHECKED.replace('it', 'this')}"]
 
     return lines + [f"    REFUSED: {failure}" for failure in one.failures]
 
