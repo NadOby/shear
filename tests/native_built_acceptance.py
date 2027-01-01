@@ -289,6 +289,33 @@ fn f(tree: T, i: int in 0..) -> T:
 fn f(tree: T, i: int in 0..) -> T:
     [f(tree[i + 1], 0), f(tree, i + 1)] if i + 1 < len(tree) else []
 """, "different parts"),
+    ("the rest, and an item before it", """
+fn f(tree: T, i: int in 0..) -> T:
+    [f(tree, i + 1), f(tree[i + 1], 0), f(tree[i], 0)] if i + 1 < len(tree) else []
+""", "different parts"),
+    ("the item before the place", """
+fn f(tree: T, i: int in 0..) -> T:
+    [f(tree[i - 1], 1), f(tree[i], 1), f(tree, i + 1)] if 0 < i and i < len(tree) else []
+""", "different parts"),
+    ("the same part in a condition and after it", """
+fn f(tree: T) -> T:
+    if 0 < len(tree):
+        [f(tree[0])] if len(f(tree[0])) < 5 else []
+    else:
+        []
+""", "different parts"),
+    ("a helper that adds items without a limit", """
+fn copy(tree: T, i: int in 0.., done: tuple) -> tuple:
+    copy(tree, i + 1, [...done, i]) if i < len(tree) else done
+fn f(n: int in 0.., tree: T) -> tuple:
+    [] if n == 0 else [copy(tree, 0, []), f(n - 1, tree)]
+""", "no contract limits"),
+    ("a helper that joins what was built", """
+fn join(a: tuple, b: tuple) -> tuple:
+    [...a, ...b]
+fn f(n: int in 0.., tree: T) -> tuple:
+    [] if n == 0 else join([n], f(n - 1, tree))
+""", "not known before"),
     ("the rest from two places", """
 fn f(tree: T, i: int in 0..) -> T:
     [f(tree, i + 1), f(tree, i + 2)] if i < len(tree) else []
@@ -352,6 +379,100 @@ fn twice(tree: Pairs) -> Pairs:
     f(f(tree))
 """, "not known before"),
 ]
+
+
+# Functions whose room is easy to get wrong, each with arguments that would show it.
+ROOMS = TREES + """
+record T(items: T...)
+record Ints(items: int...)
+fn row(m: int in 0.., v: int) -> Ints:
+    with { guarantees: len(result) == m }
+    [] if m == 0 else [v, ...row(m - 1, v)]
+
+# A number that starts again at a literal: in a circle, and in one function.
+fn starts_a(t: T, n: int in 0..) -> tuple:
+    [starts_b(t[0], 50)] if 0 < len(t) else row(n, 1)
+fn starts_b(t: T, k: int in 0..) -> tuple:
+    [row(k, 2), starts_a(t[0], 50)] if 0 < len(t) else row(k, 1)
+fn starts_c(t: T, m: int in 0..) -> tuple:
+    [starts_c(t[0], 30), row(m, 1)] if 0 < len(t) else row(m, 2)
+
+# A list that was an item before.
+fn item_a(t: T, u: T) -> tuple:
+    [item_b(t[1:], t[0]), row(len(u), 1)] if 0 < len(t) else row(len(u), 1)
+fn item_b(t: T, u: T) -> tuple:
+    [item_a(t[1:], t[0]), row(len(u), 1)] if 0 < len(t) else row(len(u), 1)
+fn lengths(t: T) -> tuple:
+    [row(len(t[0]), 1), lengths(t[1:])] if 0 < len(t) else []
+
+# The number of lists in a list that was joined.
+fn first_two(t: T) -> tuple:
+    [first_two(t[0]), first_two(t[1])] if 1 < len(t) else [[], []]
+fn joined(a: T, b: T) -> tuple:
+    first_two([...a, ...b])
+
+# A limit for the length says nothing about the parts.
+fn same(t: T) -> T:
+    with { guarantees: len(result) == len(t) }
+    [same(t[0]), ...same(t[1:])] if 0 < len(t) else []
+fn three(t: T) -> T:
+    [same(t), same(t), same(t)]
+
+# Helpers whose result has no limit in a contract, but one that follows from the arguments.
+fn tail(t: T, k: int) -> tuple:
+    t[k:]
+fn with_place(t: T, k: int) -> tuple:
+    [tail(t, k), k]
+fn join(a: tuple, b: tuple) -> tuple:
+    [...a, ...b]
+fn tails(n: int in 0.., t: T) -> tuple:
+    [] if n == 0 else [tail(t, 0), with_place(t, 0), join(t, t), tails(n - 1, t)]
+fn above(n: int in 0.., t: T) -> tuple:
+    [tail(t, 0), tails(n, t)]
+fn counted(n: int in 0.., t: T) -> int:
+    0 if n == 0 else len(tail(t, 0)) + counted(n - 1, t)
+fn filled_up(t: T, n: int in 0.., done: Ints) -> Ints:
+    with { requires: len(done) <= 5, guarantees: len(result) <= 5 }
+    filled_up(t, n - 1, [...done, len(tail(t, 0)) + len(done)]) if len(done) < 5 and 0 < n else done
+"""
+
+# One function of a circle needs more than the other: in what it keeps, and in what it uses for a short time.
+# Several pairs, because the translator has its own order, and the large one must come first and last.
+PAIRS = range(4)
+ROOMS += "".join(f"""
+fn keeps_a{at}(n: int in 0..) -> tuple:
+    [[n, 1, 2, 3, 4, 5, 6, 7, 8, 9], [n, n, n, n, n], keeps_b{at}(n - 1)] if 0 < n else []
+fn keeps_b{at}(n: int in 0..) -> tuple:
+    [keeps_a{at}(n - 1)] if 0 < n else []
+fn uses_a{at}(n: int in 0..) -> tuple:
+    [len(row(90, 1)), uses_b{at}(n - 1)] if 0 < n else []
+fn uses_b{at}(n: int in 0..) -> tuple:
+    [uses_a{at}(n - 1)] if 0 < n else []
+""" for at in PAIRS)
+
+
+def full(depth, width):
+    return tuple(full(depth - 1, width) for _ in range(width)) if depth else ()
+
+
+def line(depth):
+    return (line(depth - 1),) if depth else ()
+
+
+def rooms(directory):
+    wide, lists = full(1, 40), [full(depth, width) for depth in range(4) for width in range(4)]
+    cases = [(name, (line(depth), n)) for name in ("starts_a", "starts_b", "starts_c") for depth in range(5) for n in (0, 1)]
+    cases += [(name, (t, u)) for name in ("item_a", "item_b") for t in ((), (wide,), ((), wide, wide), (wide,) * 3)
+              for u in ((), ((),))]
+    cases += [("lengths", (t,)) for t in ((), (wide,), (wide,) * 3, ((), full(1, 9)))]
+    cases += [("joined", (a, b)) for a in ((), ((),), (full(3, 2),)) for b in ((), (full(3, 2),), (full(3, 2),) * 2)]
+    cases += [(f"{name}{at}", (n,)) for name in ("keeps_a", "keeps_b", "uses_a", "uses_b") for at in PAIRS
+              for n in range(4)]
+    cases += [(name, (t,)) for name in ("same", "three") for t in lists]
+    cases += [(name, (n, t)) for name in ("tails", "above", "counted") for n in (0, 1, 3) for t in lists[::3]]
+    cases += [("filled_up", (t, n, done)) for t in lists[::5] for n in (0, 2, 9) for done in ((), (1, 2, 3))]
+    _, made, image = made_of(ROOMS, directory)
+    print(f"rooms: {compare_calls(made, image, cases, None)}", flush=True)
 
 
 def refusals(directory):
@@ -604,6 +725,7 @@ def main():
     with TemporaryDirectory() as directory:
         formulas(rng, 20000)
         refusals(Path(directory))
+        rooms(Path(directory) / "rooms")
         compare(rng, 30, Path(directory) / "built")
         compare_programs(rng, 30, Path(directory))
         deep(Path(directory) / "deep")

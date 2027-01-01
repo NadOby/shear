@@ -316,7 +316,9 @@ class Part(Loop):
 
     def entry(self, one, most=True, through=()):
         if len(self.circle.names) == 1:
-            return super().entry(one, most, through)
+            found = super().entry(one, most, through)
+            if found is not None or not most:  # else it can still start again at a literal number
+                return found
 
         def leaf(part, most):
             kind, index = part

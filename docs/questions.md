@@ -109,5 +109,6 @@ Areas asked about so far: none. The first is chosen after step 4.
 | A chain of helpers where each calls the next one twice: the time to translate doubled with each | 2027-01, by a review | corrected with #359 |
 | Names that each stand for the one before in two ways, and circles of ten and more functions: the first doubled the time, the second were refused with a false reason | 2027-01, by a review | corrected with #359 |
 | A tree that one function builds and another one walks | 2027-01, with [#359](https://github.com/NadOby/shear/issues/359) | Python machine: works. Native code: refused unless a number limits the walk. [Open](roadmap_active.md#order-of-work) |
+| A helper without a limit in its contract, called by a recursion that builds a list: the translator crashed | 2027-01, by a review | corrected with #359 |
 | Two functions whose contracts are proven from each other | 2027-01, with the first version of this page | works: a claim is about calls that end, which [is now documented](checked_types.md#1-meaning) and tested |
 | Data of thousands of levels | 2027-01 | corrected on the Python machine ([#295](https://github.com/NadOby/shear/issues/295)) |
