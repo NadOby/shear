@@ -14,14 +14,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import conditions, contracts, facts
-from .conditions import CHECK, REFUSE
-from .constraints import Constraint
-from .contracts import Failure
-from .facts import SATISFIED, VIOLATED
-from .identity import EntityID
-from .lang import _collapse, _definition_of, load
-from .state import State
+from .. import conditions, contracts, facts
+from ..conditions import CHECK, REFUSE
+from ..constraints import Constraint
+from ..contracts import Failure
+from ..facts import SATISFIED, VIOLATED
+from ..identity import EntityID
+from ..lang import _collapse, _definition_of, load
+from ..state import State
 
 WRITTEN, DEFAULT = "written", "default"
 PROVEN, CHECKED, REFUSED = "proven", "checked when it happens", "refused"
@@ -186,8 +186,8 @@ def _fact_text(fact: facts.Fact) -> str:
 def _code_text(state: State, function: EntityID, node: EntityID, names: Iterable[str]) -> str:
     """The code of one node as program text."""
 
-    from .syntax.printer import _global_names, _Renderer  # text is only for people
-    from .syntax.types import Known, read
+    from ..syntax.printer import _global_names, _Renderer  # text is only for people
+    from ..syntax.types import Known, read
 
     links = {
         link: target.value for link, target in _definition_of(state.values[function]).links.items()
@@ -252,7 +252,7 @@ def _table(rows: list[tuple[str, ...]], pad: str) -> list[str]:
 def _conditions(state: State, entity: EntityID, condition: Any) -> list[str]:
     """One line for each part that ``and`` joins."""
 
-    from .syntax.printer import condition_text
+    from ..syntax.printer import condition_text
 
     return [] if condition is None else [
         condition_text(state, entity, part) for part in conditions.parts_of(condition)]
@@ -272,7 +272,7 @@ def _returns(state: State, program: contracts.Program, entity: EntityID) -> str:
 
 
 def _function_text(state: State, program: contracts.Program, one: Explained) -> list[str]:
-    from .syntax.printer import _name, condition_text
+    from ..syntax.printer import _name, condition_text
 
     def clause(title: str, rows: list[tuple[str, str]], nothing: str) -> list[str]:
         return [f"    {title}", *_table(rows or [(nothing, DEFAULT)], " " * 8)]
@@ -355,7 +355,7 @@ def text(explanation: Explanation) -> str:
 def main(arguments: list[str]) -> int:
     """0 if the program is accepted, 1 if it is refused, 2 if there is nothing to explain."""
 
-    from .syntax import parse
+    from ..syntax import parse
 
     if not arguments or arguments[0].startswith("-"):
         print(__doc__, file=sys.stderr)
@@ -375,7 +375,3 @@ def main(arguments: list[str]) -> int:
 
     print(text(explanation), end="")
     return 1 if explanation.failures else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

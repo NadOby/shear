@@ -259,7 +259,7 @@ python3 -m shear.explain programs/graph.sr reachable
   as if they held, except one that contradicts what is known. So look at the first refused part first.
 - It also works for a program that is refused, and says which claims are the reason. The verdict is
   always about the whole program.
-- Explaining never changes what is accepted. `shear/explain.py` follows the same walk as the checker and
+- Explaining never changes what is accepted. `shear/explain/` follows the same walk as the checker and
   writes down its claims.
 
 | Answer | Meaning |
