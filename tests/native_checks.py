@@ -7,16 +7,14 @@ tests/native_functions_harness.py names. CI runs this command.
 """
 import argparse
 import random
-import shlex
-import subprocess
 import sys
-import time
 from concurrent.futures import ThreadPoolExecutor
 
 from experiments import native_functions as translator
 from shear.hosted_bootstrap.seed import compiler_source_state
 from tests import native_functions_harness as native
 from tests.native_compiler_acceptance import NAMES
+from tests.processes import run
 
 COMPILER, FUNCTIONS = "tests.native_compiler_acceptance", "tests.native_functions_acceptance"
 PROGRAMS, OPEN = "tests.native_programs_acceptance", "experiments.native_programs"
@@ -30,18 +28,6 @@ def sizing():
     program = native.Program(compiler_source_state(), NAMES)
     forms = translator.translate(program.opaque).sizing
     return {program.names[name].value: form for name, form in forms.items()}
-
-
-def run(arguments):
-    begun = time.monotonic()
-    done = subprocess.run([sys.executable, "-B", "-m", *arguments], text=True,
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    seconds = time.monotonic() - begun
-    print(f"{'ok  ' if done.returncode == 0 else 'FAIL'} {seconds:5.0f}s  python3 -B -m {shlex.join(arguments)}",
-          flush=True)
-    if done.returncode:
-        print(done.stdout, flush=True)
-    return done.returncode
 
 
 def main():

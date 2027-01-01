@@ -60,7 +60,19 @@ holds one spec per concept; `CHANGES.md` is the architectural log.
 
 ## Testing
 
-See [AGENTS.md](../AGENTS.md) for ordinary local checks. The golden
+CI is the place for the full suite. It has three jobs: `tests`, `generated` and `native`. Before a
+push run what the change affects:
+
+| Changed | Run locally |
+| --- | --- |
+| a module in `shear/` | its tests, `tests.test_corpus` and the golden comparison |
+| the parser, the printer or types in text | the two `types_text` commands below |
+| how contracts are checked | `tests.checked_types_fuzz` and `tests.conditions_fuzz` |
+| the native translator or `programs/` | `tests.native_checks`, `tests.test_programs` |
+| a document | `tests.test_docs` |
+| a test or `tests/lanes.py` | the test, `tests.test_lanes` |
+
+[AGENTS.md](../AGENTS.md) lists the commands for everything. The golden
 comparison creates a temporary Git worktree. For GH-123 acceptance run
 each shard from 0 through 7 and retain each result separately.
 
@@ -84,6 +96,10 @@ semantic and security gates.
   for any changed path, so it can be a required check. It also runs the
   `tools/loop` tests. Mutation campaigns and diagnostics start by hand from
   `.github/workflows/semantic-model.yml`.
+
+- The `generated` job runs `python3 -B -m tests.generated_checks`: the acceptances of types in text and
+  of contracts, and random typed programs with a new seed. On a failure it prints the command that
+  repeats it.
 
 - The `native` job runs `python3 -B -m tests.native_checks` with the pinned LLVM
   release and a new seed. On a failure it prints the command that repeats it.

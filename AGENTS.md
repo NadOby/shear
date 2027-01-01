@@ -15,12 +15,17 @@ SHEAR’s immutable graph defines the program. Keep state production separate fr
 
 ## Integration
 
-Run the [task-specific checks](docs/contributor_reference.md#testing) and these commands from the repository root.
+CI runs the full suite for every update of a pull request. Before a push run only the checks that
+the change affects, see [testing](docs/contributor_reference.md#testing). Merge only if every CI job
+passed on the last commit, also those that GitHub does not require. Without access to CI, run
+everything from the repository root:
 
 ```sh
 python3 -m tests.lanes --all
 python3 -m unittest discover -s tests -t . -p 'constraint_function_*_probe.py' -v
 python3 -m tests.golden --against origin/main
+python3 -B -m tests.generated_checks
+python3 -B -m tests.native_checks
 ```
 
 ## Delivery
