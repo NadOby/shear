@@ -2,8 +2,11 @@
 
 This document defines the current semantic model for constraints in SHEAR.
 
-The constraint system is not yet fully implemented. This document records the
-current semantic design rather than claiming a completed implementation.
+Most of it is implemented. Section 20 says what the Python reference model
+provides and what is future work. The types in program text are constraints
+([syntax.md](syntax.md)). The types of function calls are proven before a
+program runs ([checked_types.md](checked_types.md)). The types of cells are
+checked when the program is loaded or activated and when a cell is written.
 
 ## 1. Constraints as semantic values
 
@@ -53,7 +56,9 @@ Evaluation is separate from the constraint itself.
 
 Evaluating a constraint does not mutate the constraint or the subject.
 
-The exact representation of evaluation context remains unspecified.
+In the reference model the context holds registered evaluators and an optional
+budget. The state is a separate argument (section 20). Further evaluation
+conditions are not specified.
 
 ## 3. Three-valued evaluation
 
@@ -123,9 +128,8 @@ Possible budget dimensions include:
 - transformation count;
 - optional wall-clock time.
 
-The exact budget mechanism is not yet specified. The current reference model
-implements only a computation-step budget: each evaluated constraint node
-consumes one step.
+The reference model implements a computation-step budget: each evaluated
+constraint node consumes one step. The other dimensions are not specified.
 
 The budget counts constraint nodes only. An External constraint consumes one
 step, but the evaluator it calls is not bounded by the budget: an evaluator
@@ -223,7 +227,7 @@ Constraints may be composed into larger constraints.
 
 The composition itself is a new immutable semantic value.
 
-At minimum, the model is expected to support logical composition such as:
+The model supports logical composition:
 
     AND
     OR
@@ -285,7 +289,9 @@ They must not be confused with evaluation history.
 A dependency may be evaluated independently and its result may be used as
 evidence for another constraint.
 
-The exact dependency and evaluation model remains unresolved.
+In the reference model a constraint depends on another by containing it or by
+naming it with `Named` (section 20). Using the result of one constraint as
+evidence for another is not implemented.
 
 ## 11. Constraints and types
 
@@ -304,11 +310,13 @@ Conceptually:
       v
     Satisfied / Violated / Unknown
 
-The final type and constraint language remains under development.
+In program text a type is a constraint: `int in 0..` is `IntRange`, and records
+and variants are built from `AllOf`, `AnyOf`, `Length`, `Part` and `Rest`. A
+declared type is a constraint in the state, and `Named` refers to it.
 
 This does not imply that every type-system operation must be implemented as an
-ordinary runtime constraint evaluation. The eventual language may provide
-specialized mechanisms where they are semantically or operationally justified.
+ordinary runtime constraint evaluation. The types of function calls are proven
+before the program runs, without evaluating the constraint for each value.
 
 ## 12. Constraints and contracts
 
@@ -329,7 +337,10 @@ A constraint may exist independently of any contract.
 
 Contracts therefore build on the constraint model rather than replacing it.
 
-The complete contract model is specified separately.
+For functions, the types are constraints. The conditions in a `with` block are
+pure expressions instead, because they relate several values.
+
+See the [contract model](contract_model.md).
 
 ## 13. Constraints and transformations
 
@@ -469,8 +480,8 @@ and:
     constraint evaluation Unknown
         != ordinary execution failure
 
-The semantics of ordinary computation errors belong to the relevant future
-error and effect models.
+The semantics of ordinary computation errors belong to
+[error_handling.md](error_handling.md). An effect model does not exist yet.
 
 In the current reference model, an exception raised by an evaluator therefore
 propagates out of constraint evaluation. It is an ordinary computation
@@ -598,21 +609,23 @@ semantic concept.
 
 ## 21. Unresolved areas
 
-Open questions include:
+Decided since the first version of this document:
 
-- exact constraint representation;
-- constraint identity;
-- predicate representation;
+| Question | Answer |
+| --- | --- |
+| representation and identity | a tagged canonical value (sections 7 and 20) |
+| composition and its three-valued rules | strong Kleene logic (section 9) |
+| interaction with contracts of functions | types are constraints, conditions in a `with` block are pure expressions ([checked_types.md](checked_types.md)) |
+| caching | the answers of `Named` are remembered within one evaluation, and arguments that fit their type normally also between calls ([checked_types.md](checked_types.md#3-values-from-outside)). A result is never part of the identity |
+
+**Open:**
+
 - evidence representation;
-- evaluation context;
-- constraint composition;
-- three-valued composition rules;
-- implication and dependency;
+- evaluation conditions and budgets beyond those of section 20;
+- implication between constraints as a semantic operation. The checker proves
+  that what is known about a value implies a type, but a program cannot ask it;
 - incremental constraint evaluation;
-- constraint caching;
-- resource-budget semantics;
 - interaction with equality;
-- interaction with contracts;
 - interaction with effects and capabilities;
 - interaction with transformation preservation;
 - formal soundness rules.
