@@ -175,10 +175,14 @@ def _wrong_item(fact: Fact, constraint: Constraint, types: Types, deeper: int = 
     for at in places:
         item = whole.part(at)
 
-        if item and facts.judge(item, failed.part, types) is not SATISFIED:
+        result = facts.judge(item, failed.part, types) if item else SATISFIED
+
+        if result is not SATISFIED:
             inner = _wrong_item(item, failed.part, types, deeper - 1)
             which = f"item [{at}]" if at < len(whole.items) else "an item"
-            return f"; {which} is {_fact_text(item)}, not {_type_text(failed.part)}{inner}"
+            wanted, given = _type_text(failed.part), _fact_text(item)
+            says = f"is {given}, not {wanted}" if result is VIOLATED else f"needs {wanted} and gets {given}"
+            return f"; {which} {says}{inner}"
 
     return ""
 

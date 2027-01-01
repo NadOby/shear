@@ -192,6 +192,12 @@ compares native code with the hosted machine, and fails if a function has no exp
 [expressions.sr](../programs/expressions.sr). `tests/native_built_acceptance.py` does it for functions that build
 lists and trees, such as [sorted_tree.sr](../programs/sorted_tree.sr) and [derivative.sr](../programs/derivative.sr).
 
+[summary.sr](../programs/summary.sr), [ledger.sr](../programs/ledger.sr) and [rle.sr](../programs/rle.sr) were written by
+agents that knew SHEAR only from its guide (GH-370). They show what others try first, and our own programs cannot show
+that. Each says who wrote it and what was corrected, and is otherwise as it was written. Later programs by agents
+enter the same way: after a review, with correct results, and only if they cover something new. Tasks of a usability trial are
+never taken from the corpus, because an agent could find the answer there.
+
 The programs of `shear/examples/` are text files too. Their expected results stay in the Python
 modules beside them. Since GH-334, 22 of them have types and contracts. The other four replace
 their own functions while they run. Three are still built in Python, because frozen results depend on them: the

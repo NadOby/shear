@@ -3,19 +3,49 @@
 import contextlib
 import io
 import json
+import sys
+import time
 import unittest
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
-from shear import EntityID
+from shear import ContractRejected, EntityID, Runtime
 from shear.command import main
 from shear.lang import load
-from shear.problems import of_program
+from shear.problems import Problem, certain_failures, of_error, of_program
 from shear.relations import relation_of
-from shear.syntax import SourceError, hints, parse
-from shear.syntax.parser import parse_source
+from shear.syntax import SourceError, hints, parse, parser
+from shear.syntax.parser import _Parser, parse_source
 
 EVENT = "type Event =\n    Add(n: int)\n    Stop\n\n"
+
+MOST = {"(": 6, "[": 6, "f(": 7, "a[": 5}  # frames of the host for each level
+DOTTED = """\
+record Pair(left: int, rest: int...)
+fn g(x):
+    x
+fn `a.b.c`(p: Pair, n):
+    let a = p.left + g(n) * p[1] - 2
+    if a == n and not (
+            g(a) != 3):
+        p.rest[
+            g(4)]
+    elif n < 1:
+        g(5) if a else g(
+            6 + n)
+    else:
+        label(here, [a, ...n,
+                     closure(x) captures(n): x < n])
+"""
+PLACES = (
+    "let 5:5, sub 5:13, add 5:13, item 5:13, arg 5:13, lit 5:13, mul 5:22, call 5:22, arg 5:24, item 5:29, "
+    "arg 5:29, lit 5:31, lit 5:36, if 6:5, if 6:8, eq 6:8, arg 6:8, arg 6:13, if 6:8, if 7:13, eq 7:13, call "
+    "7:13, arg 7:15, lit 7:21, lit 7:13, lit 7:13, lit 6:8, lit 6:8, lit 6:8, item 8:9, slice 8:9, arg 8:9, "
+    "lit 8:9, len 8:9, arg 8:9, call 9:13, lit 9:15, if 6:5, lt 10:10, arg 10:10, lit 10:14, if 11:9, arg "
+    "11:17, call 11:9, lit 11:11, call 11:24, add 12:13, lit 12:13, arg 12:17, concat 14:21, concat 14:21, "
+    "tuple 14:21, arg 14:22, arg 14:28, tuple 14:21, closure 15:22, lt 15:46, arg 15:46, arg 15:50")
 
 
 def refused(text):
@@ -39,7 +69,7 @@ class Hints(unittest.TestCase):
         for word, rest, hint in (
             ("return", " a", "The last line of a block is its result"),
             ("for", " x in a:\n        x", "no loops"), ("while", " a:\n        1", "no loops"),
-            ("print", "(a)", "SHEAR has no print"), ("match", " [a]:\n        1", "match takes one name"),
+            ("print", "(a)", "SHEAR has no print"), ("match", " [a]:\n        1", "It takes one name"),
             ("None", "", "write 'none'"), ("str", "(a)", "into a text"),
         ):
             self.assertSays(f"fn f(a):\n    {word}{rest}\n", 2, 5, f"unknown name {word!r}", hint)
@@ -47,6 +77,32 @@ class Hints(unittest.TestCase):
                         "expected a 'type', 'record', 'cell' or 'fn' declaration, found 'def'", "fn NAME(PARAMETERS):")
         self.assertSays("import numbers\n", 1, 1,
                         "expected a 'type', 'record', 'cell' or 'fn' declaration, found 'import'", "command line")
+
+    def test_outside_functions(self):
+        for word in ("let", "const"):
+            self.assertSays(f"{word} limit = 10\n", 1, 1,
+                            f"expected a 'type', 'record', 'cell' or 'fn' declaration, found {word!r}", "'fn NAME(): VALUE'")
+
+    def test_signs_and_statements_of_other_languages(self):
+        for text, line, column, message, hint in (
+            ("fn f(a) {\n    a\n}\n", 1, 9, "expected ':'", "without '{' and '}'"),
+            ("fn f(a, b=2):\n    a\n", 1, 10, "expected ')'", "no default value"),
+            ("fn f(a):\n    a || a\n", 2, 7, "unexpected '|'", "'or'"),
+            ("fn f(a):\n    a[0] = 2\n", 2, 10, "unexpected '='", "A list with another item is a new one"),
+            ("fn f(a):\n    let b: int = a\n    b\n", 2, 10, "expected '='", "a let has no type"),
+            ("fn f(a):\n    if a = 1:\n        1\n    else:\n        2\n", 2, 10, "expected ':'", "'=='"),
+            ("fn f(a):\n    if a:\n        1\n    else if a:\n        2\n", 4, 10, "expected ':'", "'elif'"),
+            ("fn f(a):\n    1 if a\n", 2, 11, "expected 'else'", "A if CONDITION else B"),
+            ("fn f(a):\n    let b = match a:\n        1\n", 2, 13, "unknown name 'match'", "not after '='"),
+            ("fn f(a):\n    a.append(1)\n", 2, 7, "the type of 'a' is not known here", "[...LIST, ITEM]"),
+            ("fn f(a):\n    a.length\n", 2, 7, "the type of 'a' is not known here", "len(VALUE)"),
+            ("fn f(a):\n    a.sorted()\n", 2, 7, "the type of 'a' is not known here", "no methods"),
+            ("record R(x)\nfn f(a: R):\n    a.len()\n", 3, 7, "'R' has no field 'len'", "len(VALUE)"),
+            ("record R(x)\nfn f(a: R):\n    a.y\n", 3, 7, "'R' has no field 'y'", ""),
+        ):
+            self.assertSays(text, line, column, message, hint)
+        self.assertIsNone(refused("record R(x)\nfn f(a: R):\n    a.y\n")[0][3])
+        self.assertIsNone(refused("fn f(a):\n    a b\n")[0][3])
 
     def test_every_word_has_its_hint(self):
         for word in set(hints.NAMES) - {"function"}:  # which is a word of SHEAR, with another error
@@ -60,13 +116,13 @@ class Hints(unittest.TestCase):
         self.assertEqual([], refused("fn f(print):\n    print\n"))
 
     def test_characters_of_other_languages(self):
-        for text, column, hint in (("a / 2", 7, "no division"), ("a % 2", 7, "no division"), ("a && a", 7, "'and'"),
+        for text, column, hint in (("a / 2", 7, "no division"), ("a % 2", 7, "The remainder is what is left"), ("a && a", 7, "'and'"),
                                    ("!a", 5, "'not'"), ("'x'", 5, "double quotes"), ("a; a", 6, "own line")):
             self.assertSays(f"fn f(a):\n    {text}\n", 2, column, f"unexpected character {text[column - 5]!r}", hint)
 
     def test_types_of_other_languages(self):
         for name, hint in (("list", "the type of a list is 'tuple'"), ("string", "'str'"), ("float", "whole numbers"),
-                           ("any", "leave the type out"), ("Event", "a program declares its own types"),
+                           ("u32", "'int in 0..255'"), ("Option", "TYPE | none"), ("dict", "list of pairs"), ("any", "leave the type out"), ("Event", "a program declares its own types"),
                            ("`list`", "a program declares its own types")):
             self.assertSays(f"fn f(a: {name}):\n    a\n", 1, 9, f"unknown type {name.strip('`')!r}", hint)
         for name in ("list[int]", "tuple[int]"):
@@ -77,12 +133,16 @@ class Hints(unittest.TestCase):
         self.assertSays(case, 7, 12, "expected ':'", "'Add:'. Use the fields of e, such as e.n")
         self.assertSays(case.replace("Add(n):", "Add:").replace("   n\n", "   1\n").replace("Stop:", "Stop():"), 9, 13, "expected ':'",
                         "a case is only the name, 'Stop:'. Use the fields of e")
+        for word, hint in (("case", "a case is only the name"), ("_", "'else:'")):
+            self.assertSays(case.replace("Add(n)", word), 7, 9, f"'Event' has no shape {word!r}", hint)
         self.assertSays(case.replace("e: Event", "e"), 6, 11, "match needs a variant", "'e: TYPE'")
 
     def test_names(self):
         self.assertSays("fn f(a):\n    let b = 3\n    closure(x) captures(): x + b\n", 3, 32, "unknown name 'b'",
                         "Add b to its captures")
         self.assertSays("fn f(a):\n    closure(x) captures(a): closure(y) captures(): a\n", 2, 52, "unknown name 'a'",
+                        "Add a to its captures")
+        self.assertSays("fn f(a):\n    closure(x) captures(): closure(y) captures(): a\n", 2, 51, "unknown name 'a'",
                         "Add a to its captures")
         self.assertSays("fn f(a):\n    let g = closure(x) captures(): x\n    c\n", 3, 5, "unknown name 'c'", "")
         self.assertSays("fn f(a):\n    closure(x): x + a\n", 2, 15, "expected 'captures' after closure parameters",
@@ -107,6 +167,39 @@ class AllAtOnce(unittest.TestCase):
             with self.subTest(first=first):
                 found = refused(f"fn f(a):\n{first}\nfn g(a):\n    f(a)\n\nfn h(x):\n    a\n")
                 self.assertEqual([2, 7 + first.count("\n")], [one[0] for one in found])
+
+    def test_a_wrong_result_type_hides_no_other_error(self):
+        text = "fn f(a):\n    return a\n\nfn g(a) -> list:\n    return a\n\nfn h(a):\n    g(a) + b\n"
+        self.assertEqual([(2, 5), (4, 12), (8, 12)], [one[:2] for one in refused(text)])
+
+    def test_many_errors_take_no_longer_than_many_functions(self):
+        # The place to go on was searched from the start of the text each time: 8 seconds for 10,000.
+        begun = time.process_time()
+        self.assertEqual(4000, len(refused("fn f(a):\n    return a\n" * 4000)))
+        self.assertLess(time.process_time() - begun, 20)
+
+    def test_the_places_cost_no_depth(self):
+        # Each level of nesting needs several frames of the host. One more frame refused programs that were accepted.
+        frames = []
+
+        class Deep(Exception):
+            pass
+
+        def depth(parser):
+            frame, count = sys._getframe(), 0
+            while frame is not None:
+                frame, count = frame.f_back, count + 1
+            frames.append(count)
+            raise Deep
+
+        for opened in ("(", "[", "f(", "a["):
+            with self.subTest(opened=opened):
+                frames.clear()
+                for levels in (1, 11):
+                    with mock.patch.object(_Parser, "builtin", lambda parser, token: depth(parser)):
+                        with self.assertRaises(Deep):
+                            parse(f"fn f(a):\n    {opened * levels}none{(']' if opened[-1] == '[' else ')') * levels}\n")
+                self.assertEqual(MOST[opened], (frames[1] - frames[0]) // 10)
 
     def test_what_is_nested_too_deeply_hides_no_earlier_error(self):
         text = f"fn f(a):\n    b\n\nfn g(a):\n    {'(' * 6000}1{')' * 6000}\n"
@@ -141,12 +234,46 @@ class Places(unittest.TestCase):
         self.assertLessEqual(5, seen.count("call"))
         self.assertEqual(set(starts), set(seen))
 
+    def test_the_place_of_each_node(self):
+        """The kind, line and column of every node, in order. Read by hand against the text."""
+        source = parse_source([("one.sr", DOTTED)])
+        state, lines, f = load(source.state), DOTTED.splitlines(), EntityID("a.b.c")
+        found = []
+        for node in sorted(state.owned_children(f), key=lambda one: int(one.value.rpartition(".")[2])):
+            token = source.token(f, node)
+            found.append(f"{relation_of(state.values[node]).kind} {token.line}:{token.column}")
+        self.assertEqual(PLACES.split(", "), found)
+
+    def test_many_problems_in_one_function(self):
+        # The places of a function are found once, and not for each problem: 19 seconds for 800.
+        text = "fn g(x):\n    x\n\nfn f(a):\n" + "    g()\n" * 800
+        source = parse_source([("a.sr", text)])
+        state, begun = load(source.state), time.process_time()
+        with mock.patch.object(parser, "_Walk", wraps=parser._Walk) as walks:
+            found = certain_failures(["a.sr"], source, state)
+        self.assertEqual([*range(5, 805)], [one.line for one in found])
+        self.assertEqual(1, walks.call_count)
+
     def test_equal_parts_have_their_own_places(self):
         source = parse_source([("one.sr", "fn g(x):\n    x\n\nfn f(a):\n    [g(a), g(a),\n     [], g([])]\n")])
         state, f = load(source.state), EntityID("f")
         tokens = [source.token(f, node) for node in state.owned_children(f)]
         self.assertEqual([(5, 5), (5, 6), (5, 8), (5, 12), (5, 14), (6, 6), (6, 10), (6, 12)],
                          [(one.line, one.column) for one in tokens])
+
+    def test_a_refusal_without_a_place(self):
+        source = parse_source([("one.sr", "fn f() -> str:\n    1\n")])
+        with self.assertRaises(ContractRejected) as caught:
+            Runtime(load(source.state))
+        says = "f promises str and returns 1"
+        for other, text in ((source, f"one.sr: line 2, column 5: {says}"), (None, f"a.sr + b.sr: {says} (at f/0.0)"),
+                            (parse_source([("one.sr", "")]), f"a.sr + b.sr: {says}")):
+            self.assertEqual([text], [*map(str, of_error(["a.sr", "b.sr"], caught.exception, other))])
+
+    def test_what_is_known_about_a_text_does_not_change(self):
+        for one, name in ((parse_source([("one.sr", "")]), "state"), (Problem("odd"), "message")):
+            with self.assertRaises(FrozenInstanceError):
+                setattr(one, name, None)
 
     def test_what_has_no_place(self):
         source = parse_source([("one.sr", "fn f(a):\n    a\n")])
@@ -200,13 +327,19 @@ class Check(unittest.TestCase):
         self.assertIn("    hint: this is not proven", promised)
         self.assertNotIn("hint", self.run_("--check", a="fn g() -> int in 0..:\n    0 - 1\n")[2])
 
+    def test_an_if_inside_an_argument(self):
+        text = ("fn g(n: int in 0..) -> int:\n    n\n\nfn f(a: int in 0.., b: int in 0..) -> int:\n"
+                "    g(a - b if b <= a else 0)\n")
+        self.assertIn("Put the 'if' around the whole call", self.run_("--check", a=text)[2])
+        self.assertIn("Put the 'if' around the whole call", self.run_("f", "1", "2", a=text)[2])
+
     def test_which_item_breaks_the_type(self):
         head = "record Run(value: str, count: int in 1..)\nrecord Runs(items: Run...)\n\nfn f(a: int) -> Runs:\n    "
         place = "a.sr: line 5, column 5: f promises Runs and returns tuple; "
         for body, says in (
             ('[["a", 1], ["b", 0]]', 'item [1] is ("b", ...), not Run; item [1] is 0, not int in 1..'),
             ('[["a", 1], 3, 4]', "item [1] is 3, not Run"),
-            ('[["a", a]]', 'item [0] is ("a", ...), not Run; item [1] is int, not int in 1..'),
+            ('[["a", a]]', 'item [0] needs Run and gets ("a", ...); item [1] needs int in 1.. and gets int'),
         ):
             self.assertSays(head + body + "\n", place + says)
         # The entrance knows the value, so it says the same.
@@ -218,9 +351,9 @@ class Check(unittest.TestCase):
         text = "fn scan(items, i, total):\n    total\n\nfn none_of():\n    1\n\nfn f(a):\n    scan(a, [], scan(a, 1)) + none_of(2)\n"
         wrong = (
             "a.sr: line 8, column 17: scan takes 3 argument(s) and gets 2 in f\n"
-            "    hint: its parameters are items, i, total\n"
+            "    hint: its parameters are items, i, total. This fails if it runs, unless the program replaces scan before\n"
             "a.sr: line 8, column 31: none_of takes 0 argument(s) and gets 1 in f\n"
-            "    hint: it has no parameters\n")
+            "    hint: it has no parameters. This fails if it runs, unless the program replaces none_of before\n")
         self.assertEqual((1, "", wrong), self.run_("--check", a=text))
         # The program is not refused: it may never get there.
         self.assertEqual((0, "1\n", wrong), self.run_("none_of", a=text))
