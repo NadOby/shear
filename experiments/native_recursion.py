@@ -8,14 +8,15 @@ or a measure of nested data, which ``entrance`` counts for the arguments of a ca
 A waiting call keeps what it still needs in a frame in the storage of the caller, never on the
 stack of the machine. So the run routine is one loop, also for a circle of functions. It enters a
 call, or it returns to the last frame. The room is the limit of the depth times the room of one
-call. See docs/experimental/GH-359.md.
+call. If the result is built from lists, nothing is used again before the end, and the room is the
+number of calls times the room of one. See docs/experimental/GH-359.md.
 """
 from dataclasses import dataclass, replace
 
 from experiments import native_contracts as contracts_
 from experiments import native_functions as strict
 from experiments.native_contracts import (
-    Limited, Room, Translation, add, atom, bare, greater, limits, mul, number, refused, scaled, sub, swap)
+    MEASURES, Limited, Limits, Room, Translation, add, atom, bare, greater, limits, mul, number, refused, scaled, sub, swap)
 from experiments.native_functions import BOOL, DEEPEST, INT, TUPLE, Body, Refused, V
 from shear.lang import _decode
 
@@ -23,7 +24,8 @@ __all__ = ["Refused", "entrance", "limits", "refused", "translate"]
 
 HEAD = 24  # bytes of a frame before its cells: where to go on, the frame before, the start of the level
 PLACES = 200  # places in the code of one function where a call can wait
-MEASURES = ("height", "path")
+DEPTHS = ("height", "path")  # the measures that limit how deep a walk can get
+LARGEST = 2**62  # what the entrance passes on for a count that is larger
 TRIES = 1000  # choices of an argument that limits a circle. They take seconds, and real programs need few
 SAME, LESS, INSIDE = 0, 1, 2  # not larger, smaller, and a part of an item
 
@@ -45,10 +47,12 @@ def waiting(unit, names):
 # -- measures of nested data -----------------------------------------------------
 
 def measures(value):
-    """The height of ``value`` and its longest path. Both are 0 if it is no tuple.
+    """The height of ``value``, its longest path, and how many tuples and cells it has. All are 0 if
+    it is no tuple.
 
     The height is 1 more than that of the highest item. The path adds the length of each tuple
-    on the way down, and 1 for the tuple.
+    on the way down, and 1 for the tuple. A tuple has 1 cell, and 1 more for each item. A part that
+    is used twice counts twice, because a walk visits it twice.
     """
     found, left = {}, [value]
     while left:
@@ -58,10 +62,12 @@ def measures(value):
             left += new
             continue
         left.pop()
-        if type(one) is tuple:
-            below = [found[id(item)] for item in one if type(item) is tuple] or [(0, 0)]
-            found[id(one)] = 1 + max(a for a, _ in below), 1 + len(one) + max(b for _, b in below)
-    return found.get(id(value), (0, 0))
+        if type(one) is tuple and id(one) not in found:
+            below = [found[id(item)] for item in one if type(item) is tuple] or [(0,) * len(MEASURES)]
+            heights, paths, nodes, cells = zip(*below)
+            found[id(one)] = (1 + max(heights), 1 + len(one) + max(paths),
+                              min(1 + sum(nodes), LARGEST), min(1 + len(one) + sum(cells), LARGEST))
+    return found.get(id(value), (0,) * len(MEASURES))
 
 
 def entrance(args):
@@ -151,7 +157,7 @@ class Loop(Room):
         if node.op == "sub" and (step is None or step < 0):
             return None
         # A part cannot end after the list. It is shorter if it starts later, but it can be as high.
-        return max(whole, LESS) if step and kind != "height" else whole
+        return max(whole, LESS) if step and kind not in ("height", "nodes") else whole
 
     def apart(self, node, env):
         """``node`` as another node and the integer that is added to it."""
@@ -172,6 +178,8 @@ class Loop(Room):
         found = super().length_of(node, env, most)
         if found is None and most and node.op == "item":  # a list is shorter than the path through it
             found = self.measured("path", node, env, True)
+        if found is None and most and self.floors and self.param(node) is not None:
+            found = self.entry(atom("path", self.param(node)))
         return found
 
     def measured(self, kind, node, env, most):
@@ -208,8 +216,8 @@ class Loop(Room):
                 return greater(*kids) if kind == "height" else add(*kids)
             found = number(0)
             for kid in kids:
-                found = greater(found, kid)
-            return add(found, number(1 if kind == "height" else 1 + len(kids)))
+                found = greater(found, kid) if kind in DEPTHS else add(found, kid)
+            return add(found, number(1 if kind in ("height", "nodes") else 1 + len(kids)))
         if node.op == "call":
             proven = self.unit.units[node.data].proven if hasattr(self.unit.units.get(node.data), "proven") else None
             return number(0) if proven is not None and proven.atom else None
@@ -252,7 +260,7 @@ def below(room):
         if callee is None or node.data in (unit.circle or (unit.name,)):
             return
         levels = room.meet(callee.levels, node, env) if hasattr(callee, "levels") else number(0)
-        if levels is None or callee.prefix or not hasattr(callee, "levels") and reaches(callee):
+        if levels is None or not hasattr(callee, "levels") and (callee.prefix or reaches(callee)):
             raise Refused(unit.name, node.at, "the depth below this call is not known before the start")
         found = greater(found, levels)
 
@@ -277,34 +285,48 @@ class Part(Loop):
 
     def __init__(self, unit, known, circle):
         self.unit, self.known, self.circle, self.steps, self.seen_before = unit, known, circle, [], {}
-        self.kept, self.most, self.edges = None, None, []
+        self.kept, self.most, self.edges, self.both, self.floors = None, None, [], [], circle.whole
         self.find(unit.tree, {}, [], True)
         self.steps = [(edge.node.kids, edge.env, edge.node) for edge in self.edges]
         self.fixed = {i for i in range(len(unit.params))
                       if all(self.same(kids[i], env, i) for kids, env, _ in self.steps if len(kids) > i)}
 
     def find(self, node, env, tests, tail):
-        """Collect the calls inside the circle."""
+        """Collect the calls inside the circle, and which of them one step can both make."""
+        groups = []
         if node.op == "let":
-            self.find(node.kids[0], env, tests, False)
-            self.find(node.kids[1], {**env, node.data: (node.kids[0], env)}, tests, tail)
-            return
-        if node.op == "if":
-            self.find(node.kids[0], env, tests, False)
-            for kid, truth in zip(node.kids[1:], (True, False)):
-                self.find(kid, env, [*tests, *((*one, env) for one in holds(node.kids[0], truth))], tail)
-            return
-        if node.op == "call" and node.data in self.circle.names:
-            if len(node.kids) != len(self.circle.units[node.data].params):
-                raise Refused(self.unit.name, node.at, "call with the wrong number of arguments")
-            self.edges.append(Edge(self, node.data, node, env, tests, not tail))
-        for kid in node.kids:
-            self.find(kid, env, tests, False)
+            groups = [self.find(node.kids[0], env, tests, False),
+                      self.find(node.kids[1], {**env, node.data: (node.kids[0], env)}, tests, tail)]
+        elif node.op == "if":
+            groups = [self.find(node.kids[0], env, tests, False), [
+                edge for kid, truth in zip(node.kids[1:], (True, False)) for edge in self.find(
+                    kid, env, [*tests, *((*one, env) for one in holds(node.kids[0], truth))], tail)]]
+        else:
+            if node.op == "call" and node.data in self.circle.names:
+                if len(node.kids) != len(self.circle.units[node.data].params):
+                    raise Refused(self.unit.name, node.at, "call with the wrong number of arguments")
+                groups = [[Edge(self, node.data, node, env, tests, not tail)]]
+                self.edges += groups[0]
+            groups += [self.find(kid, env, tests, False) for kid in node.kids]
+        found = []
+        for group in groups:
+            self.both += [(a, b) for a in found for b in group]
+            found += group
+        return found
 
     def entry(self, one, most=True, through=()):
         if len(self.circle.names) == 1:
             return super().entry(one, most, through)
-        return swap(one, lambda part, most: self.circle.origin(self.unit.name, part, most), most)
+
+        def leaf(part, most):
+            kind, index = part
+            found = self.circle.origin(self.unit.name, part, most)
+            if found is None and most and self.circle.whole and part not in through:
+                limits = {"param": self.known.numbers, "len": self.known.lists}.get(kind, {}).get(index, ())
+                found = self.first_of(limits, lambda limit: self.entry(limit, True, (*through, part)))
+            return found
+
+        return swap(one, leaf, most, self.floor(self.known))
 
     def walk(self, node, env, joined):
         return super().walk(node, env, False)  # a value that waits is always written
@@ -342,6 +364,50 @@ class Part(Loop):
                 return True
         return False
 
+    def position(self, node, env):
+        """A place in a list as ``(parameter or None, integer)``, or something equal to nothing else."""
+        node, _, more = self.apart(node, env)
+        if node.op == "lit":
+            return None, more + (literal(node) or 0)
+        index = self.param(node)
+        return (object(), 0) if index is None else (index, more)
+
+    def piece(self, edge, mine, other):
+        """Which part of our argument a call works on, as the steps to it, or None if it is no part
+        of what this call itself has to visit. The last step can be the rest of a list."""
+        (index, place), (to, at), steps = mine, other, []
+        node, env = self.seen(edge.node.kids[to], edge.env)
+        while not self.same(node, env, index):
+            if node.op == "slice" and not steps:
+                where = self.position(node.kids[1], env)
+                if where != (None, 0):
+                    steps = [("rest", *where)]
+            elif node.op == "item":
+                steps.insert(0, ("item", *self.position(node.kids[1], env)))
+            else:
+                return None
+            node, env = self.seen(node.kids[0], env)
+        if not steps and at is not None:
+            where = self.position(edge.node.kids[at], edge.env)
+            if where[0] is None and where[1] > 0 or place is not None and where[0] == place:
+                steps = [("rest", *where)]
+            elif place is not None:
+                return None
+        if place is not None and not (steps and steps[0][1] == place and steps[0][2] >= 0):
+            return None  # what comes before the place belongs to another call
+        return steps
+
+    @staticmethod
+    def disjoint(a, b):
+        """Whether two pieces have no part in common."""
+        for (how, where, more), (how_b, where_b, more_b) in zip(a, b):
+            if (how, where, more) == (how_b, where_b, more_b):
+                continue
+            if where != where_b or how == how_b == "rest":
+                return False
+            return how == how_b or (more < more_b if how == "item" else more_b < more)
+        return False
+
 
 class Circle:
     """A function that waits for its own result, or some that call each other: the limit of the
@@ -349,11 +415,14 @@ class Circle:
 
     kept, many = None, False
 
-    def __init__(self, unit, units, known):
+    def __init__(self, unit, units, known, whole=False):
+        """With ``whole`` nothing that a call wrote is used again."""
         self.unit, self.units, self.known, self.names = unit, units, known, tuple(units)
+        self.whole = whole
         self.parts = {name: Part(one, known[name], self) for name, one in units.items()}
         self.edges = [edge for part in self.parts.values() for edge in part.edges]
         self.depth = self.limit()
+        self.calls = self.number_of_calls() if whole else None
         self.stays = self.high = self.under = number(0)
         for part in self.parts.values():
             stays, high = part.walk(part.unit.tree, {}, False)
@@ -361,25 +430,60 @@ class Circle:
             self.under = greater(self.under, below(part))
         self.levels = add(self.depth, self.under)
 
-    def limit(self):
-        """How many calls of the circle can wait at once."""
-        waiting = next((edge for edge in self.edges if edge.waits), None)
-        if waiting is None:
+    def limit(self, every=False):
+        """How many calls of the circle can wait at once, or with ``every`` follow each other."""
+        counted = next((edge for edge in self.edges if edge.waits or every), None)
+        if counted is None:
             return number(0)
-        for kind in ("len", "param", *MEASURES):
-            chosen = self.choose(kind)
+        for kind in ("len", "param", *DEPTHS):
+            chosen = self.choose(kind, every)
             if chosen is not None:
-                repeats = self.repeats(kind, chosen)
+                repeats = self.repeats(kind, chosen, every)
                 return add(scaled(atom(kind, chosen[self.unit.name][0]), repeats + 1), number(repeats))
-        raise Refused(waiting.source.unit.name, waiting.node.at, (
-            "there are too many ways to choose the arguments that limit the depth of this recursion"
+        self.unlimited(counted, "the number of calls" if every else "the depth")
+
+    def unlimited(self, edge, what):
+        raise Refused(edge.source.unit.name, edge.node.at, (
+            f"there are too many ways to choose the arguments that limit {what} of this recursion"
             if self.many else
-            "the depth of this recursion has no proven limit: pass on an int in 0.. that gets smaller, a part of "
+            f"{what} of this recursion has no proven limit: pass on an int in 0.. that gets smaller, a part of "
             "an argument, or the same list with the next place after a test such as i < len(items)"))
 
-    def choose(self, kind):
+    def number_of_calls(self):
+        """How many calls there can be in all, with the first."""
+        several = [pair for part in self.parts.values() for pair in part.both]
+        if not several:
+            return add(self.limit(True), number(1))
+
+        def apart(chosen):
+            """Whether the calls of one step always work on different parts."""
+            pieces = {id(edge): edge.source.piece(edge, chosen[edge.source.unit.name], chosen[edge.target])
+                      for edge in self.edges}
+            return None not in pieces.values() and all(
+                Part.disjoint(pieces[id(a)], pieces[id(b)]) for a, b in several)
+
+        chosen = self.choose("path", True, apart)
+        if chosen is None:
+            edge = several[0][1]
+            if self.many:
+                self.unlimited(edge, "the number of calls")
+            raise Refused(edge.source.unit.name, edge.node.at,
+                          "a step makes several calls, and the result can be a list. Then they must work on "
+                          "different parts of one argument, such as e.left and e.right")
+        # Each part is visited once, and ``repeats`` more times by calls that pass it on as it is.
+        # A list with places is visited once for each place and at its end: that is its cells.
+        slices = any(edge.source.seen(edge.node.kids[chosen[edge.target][0]], edge.env)[0].op == "slice"
+                     for edge in self.edges)
+        places = slices or any(place is not None for _, place in chosen.values())
+        others = any(index not in self.known[name].always for name, (index, _) in chosen.items())
+        visits = atom("cells" if places or others else "nodes", chosen[self.unit.name][0])
+        return scaled(greater(scaled(visits, 1 + (places and others)), number(1)),
+                      self.repeats("path", chosen, True) + 1)
+
+    def choose(self, kind, every=False, fits=lambda chosen: True):
         """An argument of each function so that no call makes the measure larger, and each way
-        around that waits makes it smaller. None if there is none, or after too many tries."""
+        around that waits makes it smaller. None if there is none, or after too many tries.
+        With ``every`` each way around counts as one that waits."""
         options = {}
         for name, unit in self.units.items():
             counts = sorted(self.known[name].counts)
@@ -389,11 +493,11 @@ class Circle:
         self.pairs = []
         for edge in self.edges:
             source, kids, found = edge.source, edge.node.kids, {}
-            fits = {(i, to) for i in range(len(source.unit.params)) for to in range(len(kids))
+            related = {(i, to) for i in range(len(source.unit.params)) for to in range(len(kids))
                     if source.relation(kind, kids[to], edge.env, i) is not None}
             for mine in options[source.unit.name]:
                 for other in options[edge.target]:
-                    if (mine[0], other[0]) in fits and (source.unit.name != edge.target or mine == other):
+                    if (mine[0], other[0]) in related and (source.unit.name != edge.target or mine == other):
                         how = source.compare(kind, edge, mine, other)
                         if how is not None:
                             found[mine, other] = how
@@ -402,11 +506,12 @@ class Circle:
         def search(options):
             options = self.narrow(options)
             if options is None or self.repeats(
-                    kind, {name: one for name, (one, *more) in options.items() if not more}) is None:
+                    kind, {name: one for name, (one, *more) in options.items() if not more}, every) is None:
                 return None
             name = next((name for name, left in options.items() if len(left) > 1), None)
             if name is None:
-                return {name: one for name, (one,) in options.items()}
+                chosen = {name: one for name, (one,) in options.items()}
+                return chosen if fits(chosen) else None
             for one in options[name]:
                 self.tries += 1
                 if self.tries > TRIES:
@@ -439,14 +544,14 @@ class Circle:
                     options[name] = left
         return options
 
-    def repeats(self, kind, chosen):
+    def repeats(self, kind, chosen, every=False):
         """How many calls can wait before the measure gets smaller, or None if there is no limit.
         Calls of a function that is not chosen yet are left out."""
         level, same = dict.fromkeys(self.names, 0), []
         for edge, pairs in self.pairs:
             source, target = edge.source.unit.name, edge.target
             if source in chosen and target in chosen and pairs[chosen[source], chosen[target]] == SAME:
-                same.append((source, target, edge.waits))
+                same.append((source, target, edge.waits or every))
         for _ in range(len(self.names) + 1):
             changed = False
             for source, target, waits in same:
@@ -492,9 +597,9 @@ class Circle:
 
     def finish(self, frame):
         """The room, with frames of at most ``frame`` bytes."""
-        depth = greater(self.depth, number(0))  # also if the contract is broken
+        count = greater(self.calls if self.whole else self.depth, number(0))  # also if the contract is broken
         self.total = self.parts[self.unit.name].small(
-            add(mul(add(number(frame), self.stays), depth), self.high), self.unit.tree)
+            add(mul(add(number(frame), self.stays), count), self.high), self.unit.tree)
 
 
 class Watched(Limited):
@@ -582,9 +687,10 @@ class Deep(Watched):
             if v is not None:
                 self.feed(node, v, after)
         elif after is None:
-            if any(map(contracts_.loose, done)):
+            if not self.plan.whole and any(map(contracts_.loose, done)):
                 self.refuse(node, "a step passes on a value it built, and no contract limits its length")
-            self.store(self.load("%level", "ptr"), "%cursor", "ptr")
+            if not self.plan.whole:
+                self.store(self.load("%level", "ptr"), "%cursor", "ptr")
             self.enter(node, [self.cell(node, v) for v in done])
         else:
             self.wait(node, done, after)
@@ -651,9 +757,18 @@ class Deep(Watched):
         self.enter(node, args)
 
     def done(self):
-        self.store(0, "%taken")
-        self.store_cell(V(*self.load_cell("%result")), "%root")
-        self.ret(0)
+        proven = self.known[self.first.name]
+        if not self.plan.whole:
+            self.store(0, "%taken")
+            self.store_cell(V(*self.load_cell("%result")), "%root")
+            self.ret(0)
+        elif proven.atom or proven.result:  # a list without lists in it can move to the start
+            self.finish(self.first.tree, V(*self.load_cell("%result"), fresh=not proven.atom, flat=True))
+        else:
+            cursor = self.op(f"ptrtoint ptr {self.load('%cursor', 'ptr')} to i64")
+            self.store(self.op(f"sub i64 {cursor}, {self.op('ptrtoint ptr %store to i64')}"), "%taken")
+            self.store_cell(V(*self.load_cell("%result")), "%root")
+            self.ret(0)
 
     def others(self):
         """The code of the other functions and after each call that waited. Both can add more."""
@@ -702,41 +817,80 @@ class Deep(Watched):
         self.open("resume")
         self.store(self.load(self.at("%frame", 8), "ptr"), "%waiting", "ptr")
         self.store(self.load(self.at("%frame", 16), "ptr"), "%level", "ptr")
-        self.store("%frame", "%cursor", "ptr")
+        if not self.plan.whole:
+            self.store("%frame", "%cursor", "ptr")
         targets = " ".join(f"i64 {at}, label %place{at}" for at in range(1, len(self.places)))
         self.emit(f"switch i64 {self.load('%frame')}, label %place0 [ {targets} ]")
 
 
 class Recursion(Translation):
-    """The functions that native_contracts takes, recursion with a limit, and functions that call
-    each other."""
+    """The functions that native_contracts takes, recursion with a limit, functions that call
+    each other, and functions whose result is built from lists."""
 
     room, limited = Loop, Watched
 
+    def __init__(self, functions, known):
+        super().__init__(functions, {name: known.get(name) or Limits(False, (), {}, {}) for name in functions})
+        self.made = []  # code of other versions, also if the function that needed them was refused
+
     def routines(self, module, unit, error):
+        """First the way that uses storage again, then the one that keeps everything."""
+        before = {name: set(held) if type(held) is set else held for name, held in vars(unit).items()}
+        try:
+            code = self.again(module, unit, error)
+        except Refused as first:
+            vars(unit).clear()
+            vars(unit).update(before)
+            try:
+                code = self.deep(module, unit, True)
+            except Refused as second:
+                atoms = all(self.known[name].atom for name in unit.circle or (unit.name,))
+                raise (first if atoms else second) from None
+        code = [*self.made, *code]
+        self.made.clear()  # the same list, because ``twin`` adds to it after this
+        return code
+
+    def twin(self, module, unit, code):
+        return super().twin(module, unit, self.made)
+
+    def again(self, module, unit, error):
         names = unit.circle or (unit.name,)
         calls = waiting(unit, names)
         if not unit.circle and not calls:
             return super().routines(module, unit, error)
         for name in names:
-            if not self.usable(name) or not self.known[name].atom:
-                if unit.circle:
-                    raise Refused(name, unit.units[name].tree.at,
-                                  "one of some functions that call each other, and its result can be a list")
-                raise Refused(name, calls[0].at, "recursion that is not a tail call, and its result can be a list")
+            if not self.known[name].atom:
+                raise Refused(name, unit.tree.at, "its result can be a list")
+        return self.deep(module, unit, False)
+
+    def deep(self, module, unit, whole):
+        names = unit.circle or (unit.name,)
         units = {name: unit if name == unit.name else unit.units[name] for name in names}
         unit.loop = True
-        code = [line for one in units.values() for line in self.prepare(module, one)]
+        for one in units.values():  # a second version of a function calls itself and not the first
+            one.units = {**one.units, **units}
+        for call in [call for one in units.values() for call in one.calls] if whole else ():
+            callee = unit.units.get(call.data)
+            if callee is not None and call.data not in names and callee.dynamic and not callee.limited:
+                for one in units.values():
+                    one.units = {**one.units, call.data: self.twin(module, callee, None)}
+        for one in units.values():
+            self.prepare(module, one)
+        known = self.known
+        if whole:  # also lists of lists have a length
+            known = {name: replace(one, lists={**one.lists, **one.nested}) for name, one in known.items()}
         try:
-            room = Circle(unit, units, self.known)
+            room = Circle(unit, units, known, whole)
             unit.levels = room.levels
             body = Deep(module, unit, room, self.known)
             run = body.build()
         except RecursionError:  # some Python calls for each step that waits for a value
-            raise Refused(unit.name, (calls or [unit.tree])[0].at, "too much is left to do after a waiting call") from None
+            at = (waiting(unit, names) or [unit.tree])[0].at
+            raise Refused(unit.name, at, "too much is left to do after a waiting call") from None
         room.finish(body.frames)
         unit.need = room.total
-        return [*code, *self.size(module, unit, room, body), run]
+        unit.whole = whole and not self.known[unit.name].atom and not self.known[unit.name].result
+        return [*self.size(module, unit, room, body), run]
 
 
 def translate(functions, known):

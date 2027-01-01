@@ -500,15 +500,6 @@ fn f(t: Ints) -> int:
     else:
         1 + f(t[0:len(t)])
 """, "no proven limit"),
-    ("a result that can be a list", RECORDS + """
-fn f(n: int in 0..) -> Ints:
-    if n == 0:
-        []
-    else:
-        [n, ...f(n - 1)]
-""", "its result can be a list"),
-    ("no result type", "fn f(n: int in 0..):\n    if n == 0:\n        0\n    else:\n        1 + f(n - 1)\n",
-     "its result can be a list"),
     ("a depth above it that changes", """
 fn g(n: int in 0..) -> int:
     if n == 0:
@@ -579,7 +570,7 @@ fn f(n: int in 0..) -> int:
         0
     else:
         1 + g(n - 1)[0]
-""", "its result can be a list"),
+""", "different parts"),
     ("a place that may be past the end", TREES + """
 fn f(trees: Trees, i: int in 0..) -> int:
     if i == 7:

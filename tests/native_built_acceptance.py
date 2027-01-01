@@ -1,0 +1,439 @@
+"""GH-359: recursion in native code whose result is built from lists.
+
+Each result is compared with the hosted machine. The room is predicted from the arguments: the
+number of calls times the room of one. Replay from the repository root with the pinned LLVM tools:
+
+    python3 -B -m tests.native_built_acceptance --seed 1
+"""
+import argparse
+import functools
+import random
+import sys
+import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from experiments import native_recursion
+from shear import EntityID
+from shear.contracts import check_state
+from shear.lang import load
+from shear.syntax import parse
+from tests import native_contracts_acceptance as contracts
+from tests import native_functions_harness as native
+from tests.native_recursion_acceptance import (
+    PROGRAMS, TREES, few, frame, height, links, nest, pairs, tree, trees, unsupported)
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "shear" / "examples"
+SORT = (EXAMPLES / "insertion_sort.sr").read_text(encoding="utf-8")
+BUILT = TREES + """
+record T(items: T...)
+record Ints(items: int...)
+fn up_to(n: int in 0..) -> Links:
+    End() if n == 0 else Link(n, up_to(n - 1))
+
+fn bigger(list: Links) -> Links:
+    match list:
+        End:
+            list
+        Link:
+            Link(list.value + 1, bigger(list.rest))
+
+# A loop: nothing waits, but each step keeps what it built.
+fn reversed(list: Links, done: Links) -> Links:
+    match list:
+        End:
+            done
+        Link:
+            reversed(list.rest, Link(list.value, done))
+
+# Ordinary functions that give back what a recursion built.
+fn backwards(list: Links) -> Links:
+    reversed(list, End())
+record T2(a: Links, b: Links)
+fn both(list: Links, n: int in 0..) -> T2:
+    T2(bigger(list), up_to(n))
+
+fn first_of(list: Links) -> int:
+    len(both(list, 3)[0]) + len(both(list, 4).b)
+
+fn mirror(tree: Pairs) -> Pairs:
+    match tree:
+        Num:
+            Num(tree.value * 2)
+        Both:
+            Both(mirror(tree.right), mirror(tree.left))
+
+# A circle: one function for a node and a loop for its children.
+fn raised(tree: Tree, by: int) -> Tree:
+    match tree:
+        Leaf:
+            Leaf(tree.value + by)
+        Pair:
+            let left = raised(tree.left, by)
+            Pair(left, raised(tree.right, by + 1))
+        Node:
+            Node(raised_from(tree.children, 0, by, []))
+fn raised_from(trees: Trees, i: int in 0.., by: int, done: Trees) -> Trees:
+    with { requires: len(done) <= i and i <= len(trees) }
+    if i < len(trees):
+        raised_from(trees, i + 1, by, [...done, raised(trees[i], by)])
+    else:
+        done
+
+# The same with calls that wait, and with a shorter list instead of a place.
+fn copied(tree: T) -> T:
+    copied_from(tree, 0)
+fn copied_from(tree: T, i: int in 0..) -> T:
+    with {
+        requires: i <= len(tree),
+        guarantees: len(result) == len(tree) - i,
+    }
+    [copied(tree[i]), ...copied_from(tree, i + 1)] if i < len(tree) else []
+fn sliced(tree: T) -> T:
+    with { guarantees: len(result) == len(tree) }
+    [sliced(tree[0]), ...sliced(tree[1:])] if 0 < len(tree) else []
+
+# An argument that can also be something else than a list.
+type Maybe = none | More
+record More(left: Maybe, right: Maybe)
+fn filled(tree: Maybe) -> T:
+    [] if tree == none else filled_more(tree[0], tree[1])
+fn filled_more(left: Maybe, right: Maybe) -> T:
+    [filled_one(left), [], filled_one(right)]
+fn filled_one(tree: Maybe) -> T:
+    [] if tree == none else [[]]
+fn paths(tree: Maybe) -> T:
+    if tree == none:
+        []
+    else:
+        [paths(tree[0]), paths(tree[1])]
+
+# The items are no lists, so the result moves to the start and the rest is used again.
+fn down(n: int in 0..) -> Ints:
+    with { guarantees: len(result) == n }
+    [] if n == 0 else [n, ...down(n - 1)]
+fn downs(n: int in 0..) -> int:
+    len(down(n)) + down(n + 1)[n]
+
+# An error deep inside, after much was built.
+fn checked(list: Links) -> Links:
+    match list:
+        End:
+            list
+        Link:
+            Link([5, 7, 9][list.value], checked(list.rest))
+"""
+
+
+def area(count):
+    return 8 + 16 * count
+
+
+def nodes(value):
+    return 1 + sum(map(nodes, value)) if type(value) is tuple else 0
+
+
+def cells(value):
+    return 1 + len(value) + sum(map(cells, value)) if type(value) is tuple else 0
+
+
+def calls(count, values, room):
+    """The room of ``count`` calls that keep so many values and write so many bytes."""
+    return count * (frame(values) + room) + room
+
+
+ROOM = {
+    "up_to": lambda n: calls(n + 1, 1, area(3)),
+    "bigger": lambda list_: calls(height(list_) + 1, 1, area(3)),
+    "reversed": lambda list_, done: (height(list_) + 2) * area(3),
+    "mirror": lambda tree: calls(nodes(tree), 1, area(3)),
+    "checked": lambda list_: calls(height(list_) + 1, 1, 2 * area(3)),  # the list of numbers too
+}
+DRAWS = {
+    "up_to": lambda rng: (few(rng, 60),),
+    "bigger": lambda rng: (links(few(rng, 60)),),
+    "reversed": lambda rng: (links(few(rng, 60)), links(few(rng, 4))),
+    "backwards": lambda rng: (links(few(rng, 60)),),
+    "both": lambda rng: (links(few(rng, 9)), few(rng, 9)),
+    "first_of": lambda rng: (links(few(rng, 9)),),
+    "mirror": lambda rng: (pairs(rng, 6),),
+    "raised": lambda rng: (tree(rng, 5), rng.randint(-3, 3)),
+    "raised_from": lambda rng: (lambda one: (one, len(one), 1, trees(rng, 1)[:len(one)]))(trees(rng, 4)),
+    "copied": lambda rng: (nest(rng, 4),),
+    "copied_from": lambda rng: (lambda one: (one, rng.randint(0, len(one))))(nest(rng, 4)),
+    "sliced": lambda rng: (nest(rng, 4),),
+    "paths": lambda rng: (maybe(rng, 5),),
+    "filled": lambda rng: (maybe(rng, 3),),
+    "down": lambda rng: (few(rng, 30),),
+    "downs": lambda rng: (few(rng, 30),),
+    "checked": lambda rng: (linked(rng.randrange(3 if rng.random() < .6 else 4) for _ in range(few(rng, 9))),),
+}
+
+
+def maybe(rng, most):
+    return (maybe(rng, most - 1), maybe(rng, most - 1)) if most and rng.random() < .7 else None
+
+
+def linked(values):
+    found = ("end",)
+    for value in values:
+        found = "link", value, found
+    return found
+
+
+compare_calls = functools.partial(contracts.compare, entrance=native_recursion.entrance)
+
+
+def names_of(text):
+    return [line[3:].partition("(")[0] for line in text.splitlines() if line.startswith("fn ")]
+
+
+def made_of(text, directory):
+    state = load(parse(text))
+    assert not check_state(state), check_state(state)[0]
+    made, image = contracts.built(state, names_of(text), directory, native_recursion)
+    assert not image.problems, image.problems
+    return state, made, image
+
+
+def compare(rng, count, directory):
+    _, made, image = made_of(BUILT, directory)
+    for name, draw in DRAWS.items():
+        rooms = ROOM if name in ROOM else None
+        print(f"{name}: {compare_calls(made, image, [(name, draw(rng)) for _ in range(count)], rooms)}", flush=True)
+
+
+# (why, text, part of the reason)
+REFUSED = [
+    ("the same part twice", """
+fn f(tree: Pairs) -> Pairs:
+    match tree:
+        Num:
+            tree
+        Both:
+            Both(f(tree.left), f(tree.left))
+""", "different parts"),
+    ("a part, and what is in it", """
+fn f(tree: Pairs) -> Pairs:
+    match tree:
+        Num:
+            tree
+        Both:
+            let left = tree.left
+            match left:
+                Num:
+                    tree
+                Both:
+                    Both(f(left), f(left.right))
+""", "different parts"),
+    ("two calls on a number", """
+fn f(n: int in 0..) -> Links:
+    End() if n < 2 else Link(len(f(n - 1)), f(n - 2))
+""", "different parts"),
+    ("the rest, and an item in it", """
+fn f(trees: Trees, i: int in 0..) -> Tree:
+    Pair(g(trees[i], i), f(trees, i + 1)) if i < len(trees) else Leaf(0)
+fn g(tree: Tree, i: int in 0..) -> Tree:
+    match tree:
+        Node:
+            Pair(f(tree.children, 0), f(tree.children, 1))
+        else:
+            tree
+""", "different parts"),
+    ("an item before the place", """
+fn f(tree: T, i: int in 0..) -> T:
+    [f(tree[0], 0), f(tree, i + 1)] if i < len(tree) else []
+""", "different parts"),
+    ("two places that can be the same", """
+fn f(tree: T, i: int in 0.., j: int in 0..) -> T:
+    [f(tree[i], 0, 0), f(tree[j], 0, 0)] if i < len(tree) and j < len(tree) else []
+""", "different parts"),
+    ("the whole twice through another function", """
+fn f(tree: T) -> T:
+    [g(tree), g(tree)]
+fn g(tree: T) -> T:
+    f(tree[0]) if 0 < len(tree) else []
+""", "different parts"),
+    ("nothing gets smaller in a loop", """
+fn f(n: int in 0.., done: Links) -> Links:
+    done if n == 0 else f(n, Link(n, done))
+""", "limit"),
+    ("a list without a limit is copied", """
+fn f(n: int in 0..) -> T:
+    [] if n == 0 else [[], ...f(n - 1)]
+""", "no contract limits the length"),
+    ("a walk over a built result", """
+fn f(tree: Pairs) -> Pairs:
+    match tree:
+        Num:
+            tree
+        Both:
+            Both(f(tree.right), f(tree.left))
+fn twice(tree: Pairs) -> Pairs:
+    f(f(tree))
+""", "not known before"),
+]
+
+
+def refusals(directory):
+    for why, text, reason in REFUSED:
+        try:
+            made_of(TREES + "record T(items: T...)\n" + text, directory)
+        except native.Refused as error:
+            assert reason in str(error), f"{why}: {error}"
+        else:
+            raise AssertionError(f"{why}: accepted")
+    print(f"refused: {len(REFUSED)}", flush=True)
+
+
+def deep(directory):
+    """Long lists and many steps, and arguments that the hosted machine would refuse too."""
+    _, made, image = made_of(BUILT, directory)
+    compare_calls(made, image, [("bigger", (links(3000),)), ("reversed", (links(3000), ("end",))),
+                                ("up_to", (3000,)), ("down", (300,))], {
+        "bigger": lambda _: calls(3002, 1, area(3)), "reversed": lambda *_: 3003 * area(3),
+        "up_to": lambda n: calls(n + 1, 1, area(3)), "down": lambda n: None})
+    wide = nest(random.Random(1), 2)
+    for _ in range(12):  # the same part many times: few tuples in memory, and many for a walk
+        wide = (wide, wide)
+    compare_calls(made, image, [("copied", (wide,)), ("sliced", (wide,))], None)
+    for _ in range(80):
+        wide = (wide, wide)
+    status = native.run(image, made, [lambda at: unsupported(at, "copied", native_recursion.entrance((wide,)))])
+    assert not status[0], status[0]
+    most = native_recursion.DEEPEST
+    for name, args in (("up_to", (most + 1,)), ("up_to", (2**62,)), ("down", (2**62,))):
+        status = native.run(image, made, [lambda at, a=(name, native_recursion.entrance(args)): unsupported(at, *a)])
+        assert not status[0], f"{name}: {status[0]}"
+    print("deep results passed", flush=True)
+
+
+def broken(rng, directory):
+    """Arguments that break a contract: the entrance refuses them, and native code that is called
+    anyway stays inside its storage."""
+    state, made, image = made_of(BUILT, directory)
+    cases = [("up_to", (-rng.randint(1, 5),)) for _ in range(5)]
+    cases += [("raised_from", (trees(rng, 3), rng.randint(5, 9), 0, ())) for _ in range(5)]
+    cases += [("raised_from", (trees(rng, 2), 0, 0, (("leaf", 1),) * rng.randint(1, 9))) for _ in range(9)]
+    cases += [("copied_from", (nest(rng, 3), rng.randint(4, 9))) for _ in range(5)]
+    cases += [("mirror", (5,)), ("bigger", ((1, 2, 3),)), ("bigger", (("link", 1),)), ("copied", ((1, 2),)),
+              ("raised", (("node", 5), 1)), ("paths", ((1, 2),)), ("sliced", ((3, (4,)),))]
+    for name, args in cases:
+        refusal = native_recursion.refused(state, EntityID(name), args)
+        assert native.exact(refusal) == made.hosted(name, args)[0][1], f"{name}{args}"
+    print(f"broken contracts: {compare_calls(made, image, cases, outside=True)}", flush=True)
+
+
+# -- random functions ----------------------------------------------------------
+
+def random_builders(rng, at):
+    """Up to four functions that build a tree from a tree. Each step works on different parts."""
+    kinds = ["node", *rng.choices(("node", "loop", "wait"), k=rng.randint(0, 2)), rng.choice(("loop", "wait"))]
+    names = [f"b{at}_{i}" for i in range(len(kinds))]
+    nodes = [name for name, kind in zip(names, kinds) if kind == "node"]
+    lists = [(name, kind) for name, kind in zip(names, kinds) if kind != "node"]
+
+    def number():
+        return "[4, 5, 6][a]" if rng.random() < .05 else rng.choice(("a", "a + 1", "1 - a", "0"))
+
+    def joined(parts):
+        """A tree from these parts, in random shapes."""
+        if len(parts) == 1:
+            one, = parts
+            return rng.choice((one, f"Pair({one}, Leaf({number()}))", f"Node([{one}, tree])"))
+        a, b = parts if rng.random() < .5 else parts[::-1]
+        return rng.choice((f"Pair({a}, {b})", f"Node([{a}, {b}, Leaf({number()})])", f"Node([Pair({b}, {a})])"))
+
+    def chosen(make):
+        """Two branches may use the same part, because only one of them runs."""
+        return make() if rng.random() < .6 else f"({make()} if {number()} < {number()} else {make()})"
+
+    def call_list(trees, place):
+        name, kind = rng.choice(lists)
+        return f"{name}({trees}, {place}, {number()}{', []' if kind == 'loop' else ''})"
+
+    def sides():
+        parts = [f"{rng.choice(nodes)}(tree.{side}, {number()})" for side in ("left", "right")]
+        kind = rng.randrange(6)
+        return joined(parts[kind % 2:][:1] if kind < 2 else parts)
+
+    text = ""
+    for name, kind in zip(names, kinds):
+        later = [one for one in nodes if names.index(one) > names.index(name)]
+        if kind == "node":
+            whole = chosen(sides)
+            if later and rng.random() < .5:
+                whole = f"({rng.choice(later)}(tree, a) if {number()} < {number()} else {whole})"
+            leaf = rng.choice(("tree", "Leaf(tree.value + a)", "Pair(tree, tree)"))
+            children = chosen(lambda: f"Node({call_list('tree.children', 0)})")
+            text += f"""fn {name}(tree: Tree, a: int) -> Tree:
+    match tree:
+        Leaf:
+            {leaf}
+        Pair:
+            {whole}
+        Node:
+            {children}
+"""
+        elif kind == "loop":
+            text += f"""fn {name}(trees: Trees, i: int in 0.., a: int, done: Trees) -> Trees:
+    with {{ requires: len(done) <= i and i <= len(trees) }}
+    if i < len(trees):
+        {name}(trees, i + 1, {number()}, [...done, {rng.choice(nodes)}(trees[i], {number()})])
+    else:
+        done
+"""
+        else:
+            text += f"""fn {name}(trees: Trees, i: int in 0.., a: int) -> Trees:
+    with {{
+        requires: i <= len(trees),
+        guarantees: len(result) == len(trees) - i,
+    }}
+    [{rng.choice(nodes)}(trees[i], {number()}), ...{name}(trees, i + 1, {number()})] if i < len(trees) else []
+"""
+    return text, dict(zip(names, kinds))
+
+
+def generated(seed, programs, directory):
+    tally, found, texts = {}, {}, {}
+    while len(found) < programs:
+        at = len(texts)
+        texts[at], kinds = random_builders(random.Random(f"{seed} builder {at}"), at)
+        found.update(kinds)
+    _, made, image = made_of(TREES + "".join(texts.values()), directory)
+    for name, kind in found.items():
+        rng, cases = random.Random(f"{seed} {name}"), []
+        for most in (0, 1, 2, 3, 3, 4):
+            one = tree(rng, most) if kind == "node" else trees(rng, most)
+            a = rng.randint(-2, 3)
+            cases.append((name, (one, a) if kind == "node" else (one, 0, a, ()) if kind == "loop" else
+                          (one, rng.randint(0, len(one)), a)))
+        try:
+            for outcome, count in compare_calls(made, image, cases, None).items():
+                tally[outcome] = tally.get(outcome, 0) + count
+        except BaseException:
+            print(f"problem in {name} of seed {seed}:\n{texts[int(name[1:].partition('_')[0])]}", flush=True)
+            raise
+    print(f"random builders: {len(texts)} with {len(found)} functions, {tally}", flush=True)
+    assert tally["ok"] > 3 * programs and tally.get("error"), "too little was tested"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
+    parser.add_argument("--seed", type=int, default=random.randrange(2**32))
+    parser.add_argument("--programs", type=int, default=60)
+    options = parser.parse_args()
+    native.require_tools()
+    print(f"seed {options.seed}", flush=True)
+    rng, start = random.Random(options.seed), time.monotonic()
+    with TemporaryDirectory() as directory:
+        refusals(Path(directory))
+        compare(rng, 30, Path(directory) / "built")
+        deep(Path(directory) / "deep")
+        broken(rng, Path(directory) / "broken")
+        generated(options.seed, options.programs, Path(directory) / "random")
+    print(f"native results passed in {time.monotonic() - start:.0f} s")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -17,7 +17,7 @@ returned is moved to the start, so that the caller can use the rest again.
 The room is a formula over the arguments. Each write is still checked against the end of
 the storage, and status 6 reports a limit that does not hold.
 """
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from experiments import native_functions as strict
 from experiments.native_functions import INT, TUPLE, Body, Refused, V
@@ -31,11 +31,12 @@ __all__ = ["Limits", "Refused", "limits", "refused", "translate"]
 
 # -- formulas ------------------------------------------------------------------
 # A formula is a sum, (constant, ((atom, factor), ...)), so equal parts always meet. An atom is
-# ("param", i), an integer argument, ("len", i), the length of a list argument, ("height", i) or
-# ("path", i), measures of nested data that native_recursion explains, or
+# ("param", i), an integer argument, ("len", i), the length of a list argument, ("height", i),
+# ("path", i), ("nodes", i) or ("cells", i), measures of nested data that native_recursion explains, or
 # ("mul", a, b) or ("max", a, b) of two formulas.
 
 LARGEST = 4000  # parts of one formula
+MEASURES = ("height", "path", "nodes", "cells")  # of nested data, as the entrance counts them
 
 
 def number(value):
@@ -69,8 +70,11 @@ def mul(a, b):
 
 def positive(one):
     """Whether a formula is certainly 0 or more."""
-    return one[0] >= 0 and all(factor > 0 and (
-        part[0] in ("len", "height", "path") or part[0] == "max" and any(map(positive, part[1:]))) for part, factor in one[1])
+    def sure(part):
+        return part[0] in ("len", *MEASURES) or part[0] in ("mul", "max") and (
+            all if part[0] == "mul" else any)(map(positive, part[1:]))
+
+    return one[0] >= 0 and all(factor > 0 and sure(part) for part, factor in one[1])
 
 
 def greater(a, b):
@@ -96,16 +100,21 @@ def parts(one):
     return count, most
 
 
-def swap(one, leaf, most):
+def swap(one, leaf, most, floor=lambda part: False):
     """``one`` with ``leaf(atom, most)`` for each argument, or None. With ``most`` the result may be
-    too large, but never too small. What is subtracted must then be exact."""
+    too large, but never too small. What is subtracted must then be exact, or it is left out if
+    ``floor`` says that it is never below 0."""
     found = number(one[0])
     for part, factor in one[1]:
         above = most and factor > 0
         if part[0] not in ("mul", "max"):
             new = leaf(part, above)
+            if new is None and most and factor < 0 and floor(part):
+                new = number(0)
         else:
-            a, b = (swap(inner, leaf, above and part[0] == "max") for inner in part[1:])
+            a, b = (swap(inner, leaf, above and part[0] == "max", floor) for inner in part[1:])
+            if above and part[0] == "mul" and None in (a, b) and all(map(positive, part[1:])):
+                a, b = (swap(inner, leaf, True, floor) for inner in part[1:])  # neither can be below 0
             new = None if a is None or b is None else (mul if part[0] == "mul" else greater)(a, b)
         if new is None:
             return None
@@ -124,6 +133,9 @@ class Limits:
     lists: dict  # index of a parameter -> lengths that this list cannot exceed
     numbers: dict  # index of a parameter -> values that this integer cannot exceed
     counts: frozenset = frozenset()  # indices of the parameters that are integers of 0 or more
+    always: frozenset = frozenset()  # indices of the parameters that are always tuples
+    nested: dict = field(default_factory=dict)  # like ``lists``, for lists that can hold tuples
+    longest: tuple = ()  # like ``result``, for such a list
 
 
 def formula(code, params, lists):
@@ -207,20 +219,22 @@ def limits(state, names):
                  for need in needs]
         # A contract may also speak about the length of a string, which native code does not read.
         sized = {name for name, held in zip(params, kinds) if not held & (facts.INDEXABLE - {"tuple"})}
-        never, result = "tuple" not in facts.kinds(callee.result), ()
-        if not never and clauses.guarantees is not None and plain(callee.result):
-            result = greatest(clauses.guarantees, contracts.RESULT, params, sized)
-        lists, numbers = {}, {}
+        never, result, longest = "tuple" not in facts.kinds(callee.result), (), ()
+        if not never and clauses.guarantees is not None:
+            longest = greatest(clauses.guarantees, contracts.RESULT, params, sized)
+            result = longest if plain(callee.result) else ()
+        lists, numbers, nested = {}, {}, {}
         for index, need in enumerate(needs if clauses.requires is not None else ()):
             integer = kinds[index] == {"int"}
-            if integer or need is not None and "tuple" in kinds[index] and plain(program.types.fact(need)):
+            if integer or need is not None and "tuple" in kinds[index]:
                 most = greatest(clauses.requires, params[index], params, sized, integer)
                 if most:
-                    (numbers if integer else lists)[index] = most
+                    (numbers if integer else lists if plain(program.types.fact(need)) else nested)[index] = most
         counts = frozenset(
             index for index, need in enumerate(needs) if kinds[index] == {"int"}
             and (low := facts.bounds(program.types.fact(need)).low) is not None and low >= 0)
-        found[name] = Limits(never, result, lists, numbers, counts)
+        found[name] = Limits(never, result, lists, numbers, counts, frozenset(
+            index for index, one in enumerate(kinds) if one == {"tuple"}), nested, longest)
     return found
 
 
@@ -299,7 +313,13 @@ class Room:
                 return None
             return self.first_of(limits, lambda limit: self.entry(limit, True, (*through, part)))
 
-        return swap(one, leaf, most)
+        return swap(one, leaf, most, self.floor(self.known))
+
+    floors = False  # whether to take larger limits, where nothing else is known
+
+    def floor(self, known):
+        """Says whether an argument of the function with these limits is never below 0."""
+        return lambda part: self.floors and (part[0] != "param" or part[1] in known.counts)
 
     def find(self, node, env):
         """Collect the self calls with the names that they can use."""
@@ -395,14 +415,15 @@ class Room:
 
     def meet(self, one, call, env):
         """A formula about the parameters of ``call`` as one about ours that is not smaller, or None."""
-        return swap(one, lambda part, most: self.measured(part[0], call.kids[part[1]], env, most), True)
+        return swap(one, lambda part, most: self.measured(part[0], call.kids[part[1]], env, most), True,
+                    self.floor(self.unit.units[call.data].proven))
 
     def measured(self, kind, node, env, most):
         return {"param": self.value, "len": self.length}[kind](node, env, most)
 
     def keeps(self, callee, call, env):
         """The greatest length of the list that ``call`` returns, or None."""
-        return self.first_of(callee.proven.result, lambda one: self.meet(one, call, env))
+        return self.first_of(callee.proven.result or callee.proven.longest, lambda one: self.meet(one, call, env))
 
     def walk(self, node, env, joined):
         """The bytes that stay after ``node`` and the most that are in use until then.
@@ -436,7 +457,9 @@ class Room:
                 then((number(callee.peak), number(callee.peak)))
                 return stay, high
             need, keeps = self.meet(callee.need, node, env), number(0)
-            if not callee.proven.atom:
+            if callee.whole:
+                keeps = need
+            elif not callee.proven.atom:
                 keeps = self.keeps(callee, node, env)
                 keeps = keeps and area(keeps)
             if keeps is None or need is None:
@@ -491,8 +514,9 @@ class Limited(Body):
                 found = self.op(f"select i1 {self.op(f'icmp eq i64 {v.t}, {INT}')}, i64 {v.p}, i64 0")
             elif kind == "len":
                 found = self.length(self.parameters[operands[0]])
-            elif kind in ("height", "path"):  # the entrance puts them behind the arguments
-                found = self.load(self.at("%args", 16 * (len(self.parameters) + 2 * operands[0] + (kind == "path")) + 8))
+            elif kind in MEASURES:  # the entrance puts them behind the arguments
+                place = len(self.parameters) + len(MEASURES) * operands[0] + MEASURES.index(kind)
+                found = self.load(self.at("%args", 16 * place + 8))
             else:
                 a, b = map(self.amount, operands)
                 found = self.checked("mul", a, b, "s") if kind == "mul" else self.op(
@@ -551,6 +575,8 @@ class Limited(Body):
         proven = self.known.get(node.data)
         if proven is not None and (proven.atom or proven.result):
             v = replace(v, opaque=False, flat=True, fresh=v.fresh and not proven.atom)
+        elif callee is not None and callee.whole:
+            v = replace(v, opaque=False)
         return v
 
     # -- steps
