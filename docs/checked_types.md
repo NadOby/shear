@@ -68,7 +68,9 @@ A call of a function without a result type can return anything.
 Comparisons of integers also leave a *relation* between sums, such as
 `i - len(t) + 1 <= 0`. The sums are made of names, lengths, parts, results of calls and
 products of two unknown numbers. The length of a tuple that is built, joined or sliced is a
-sum too. A claim about integers holds if its opposite contradicts the relations, the ranges
+sum too. Its first 32 items are known as well, as far as their places are certain: `[x, ...s]`
+starts with `x`, followed by the items of `s`, and `s[1:]` starts with `s[1]`. What follows a part of
+unknown length is not known. A number times itself is not negative. A claim about integers holds if its opposite contradicts the relations, the ranges
 and the promises of the calls that are involved. So after `a < b`, the value `b - a` is an
 `int in 1..`. Products of sums are multiplied out, up to 16 parts.
 
