@@ -5,6 +5,7 @@ semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
 - GH-339. Correct outdated statuses: finished plans are marked as history, and the [active roadmap](docs/roadmap_active.md) keeps only what still matters of the early native experiments.
+- GH-192. Add a [guide for newcomers](docs/guide.md), from a first function to contracts, shapes, errors and cells. A test runs every program and command in it.
 - GH-344. [Run a program from the command line](docs/syntax.md#9-running-a-program): `python3 -m shear FILE.sr FUNCTION ARGUMENT ...` proves its contracts, runs the function and prints the result. Without a function it lists what the file has.
 - GH-339. Bring the [constraint model](docs/constraint_model.md) and the [contract model](docs/contract_model.md) up to date: what is implemented, which questions are decided and which are still open.
 - GH-347. CI runs the full suite, now with the acceptances and random programs outside the lanes. Locally only the affected checks run before a push.

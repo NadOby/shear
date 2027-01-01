@@ -1,5 +1,7 @@
 # SHEAR
 
+**New to SHEAR?** [Write a program](docs/guide.md) in a few minutes.
+
 **Continuing development?** Start with the [session handoff](handoff.md).
 Portable [development skills](docs/development_skills.md) also work from a terminal.
 
