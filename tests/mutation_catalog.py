@@ -48,6 +48,7 @@ TARGETS = (
     "shear/contracts.py",
     "shear/equality.py",
     "shear/errors.py",
+    "shear/explain.py",
     "shear/facts.py",
     "shear/fold.py",
     "shear/identity.py",

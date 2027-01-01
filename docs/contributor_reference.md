@@ -198,6 +198,8 @@ semantic and security gates.
   that checks a condition at run time; `contracts` follows each function and proves its calls and results, also for
   code that is still running. `runtime` imports it when it checks, because it reads graph
   form.
+- `explain.py`: prints the contracts of a program and how each claim is established, by observing
+  the walk of `contracts`. `python3 -m shear.explain FILE.sr`.
 - `cells.py`, `runtime.py`: `CellDeclaration(constraint, initial)`;
   `Runtime` holds cell content outside `StateID`, checks constraints
   (anything but Satisfied rejects), activates transformation results

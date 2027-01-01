@@ -1,0 +1,307 @@
+"""GH-331: the explanation of a program says what the checker did with each claim."""
+import contextlib
+import io
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from shear import EntityID
+from shear import explain as module
+from shear.contracts import check_state
+from shear.explain import (
+    BY_RELATIONS, BY_TYPE, CHECKED, NEVER, PROVEN, REFUSED, explain, main, text,
+)
+from shear.lang import load
+from shear.syntax import parse
+
+ROOT = Path(__file__).resolve().parents[1]
+
+MIXED = """\
+cell total: int in 0.. = 0
+
+fn take(n: int in 0.., m: int) -> int:
+    with { requires: n < m, on_unknown: check }
+    m - n
+
+fn strict(n: int in 0..) -> int in 1..:
+    with { guarantees: result == n + 1 }
+    n + 1
+
+fn helper(x):
+    x
+
+fn main(x: int, y: int) -> any_result:
+    let a = take(x, y)
+    let b = strict(helper(x))
+    let c = strict(5)
+    let d = strict(total)
+    let g = closure(z) captures(): strict(z)
+    if x < y and 0 < x:
+        strict(y - x)
+    elif y < x and x < y:
+        strict(y - x)
+    else:
+        strict(c - 7)
+""".replace(" -> any_result", "")
+
+
+def program(source):
+    return load(parse(source))
+
+
+def shown(state, *names):
+    return text(explain(state, [EntityID(name) for name in names] or None))
+
+
+def answers(one):
+    """What was claimed at each place, without the node numbers."""
+    return [(claim.code, claim.parameter, claim.gets, claim.answer, claim.why) for claim in one.claims]
+
+
+class Explaining(unittest.TestCase):
+    def setUp(self):
+        self.state = program(MIXED)
+
+    def function(self, name, state=None):
+        return explain(state or self.state, [EntityID(name)]).functions[0]
+
+    def test_every_answer_has_its_reason(self):
+        self.assertEqual([
+            ("take(x, y)", "n", "int", CHECKED, ""),
+            ("take(x, y)", "m", "int", PROVEN, BY_TYPE),
+            ("take(x, y)", None, "", CHECKED, ""),
+            ("strict(helper(x))", "n", "anything", REFUSED, ""),
+            ("strict(5)", "n", "5", PROVEN, BY_TYPE),
+            ("strict(total)", "n", "int in 0..", PROVEN, BY_TYPE),
+            ("strict(z)", "n", "anything", CHECKED, ""),
+            ("strict(y - x)", "n", "int", PROVEN, BY_RELATIONS),
+            ("strict(y - x)", "n", "int", PROVEN, NEVER),
+            ("strict(c - 7)", "n", "-1", REFUSED, ""),
+        ], answers(self.function("main")))
+
+    def test_a_proven_condition_in_a_closure_is_checked_too(self):
+        state = program("""\
+fn below(n: int, m: int) -> bool:
+    with { requires: n < m }
+    true
+
+fn main():
+    closure() captures(): below(1, 2)
+""")
+        self.assertEqual([("below(1, 2)", "n", "1", CHECKED, ""), ("below(1, 2)", "m", "2", CHECKED, ""),
+                          ("below(1, 2)", None, "", CHECKED, "")], answers(self.function("main", state)))
+        self.assertEqual((), check_state(state))
+
+    def test_a_certain_violation_is_refused_also_with_on_unknown(self):
+        state = program("""\
+fn take(n: int in 0.., m: int) -> int:
+    with { requires: n < m, on_unknown: check }
+    m - n
+
+fn main():
+    take(3, 2)
+""")
+        found = self.function("main", state)
+        self.assertEqual([PROVEN, PROVEN, REFUSED], [claim.answer for claim in found.claims])
+        self.assertEqual(found.failures, check_state(state))
+
+    def test_a_guarantee_that_is_not_proven_is_refused(self):
+        state = program("fn f(n: int) -> int:\n    with { guarantees: result == n }\n    n + n\n")
+        found = self.function("f", state)
+        self.assertEqual([("n + n", None, "int", PROVEN, BY_TYPE), ("n + n", None, "", REFUSED, "")], answers(found))
+        self.assertEqual(["guarantees"] * 2, [claim.clause for claim in found.claims])
+        self.assertIn("    REFUSED: f promises result == n, but", shown(state))
+
+    def test_a_condition_in_a_place_that_is_never_reached(self):
+        state = program("""\
+fn below(n: int, m: int) -> bool:
+    with { requires: n < m }
+    true
+
+fn main(n: int, m: int):
+    below(n, m) if n < m and m < n else below(1, 2)
+""")
+        self.assertEqual([NEVER, ""], [
+            claim.why for claim in self.function("main", state).claims if claim.condition is not None])
+
+    def test_places_name_the_argument_and_the_call(self):
+        claim = self.function("main").claims[3]
+        self.assertEqual(("requires", "strict"), (claim.clause, claim.contract.value))
+        failure = check_state(self.state)[0]
+        self.assertEqual(failure.where, (EntityID("main"), claim.node))
+        self.assertNotEqual(claim.node, claim.place)
+
+    def test_what_it_relies_on(self):
+        found = self.function("main")
+        self.assertEqual(["take", "helper", "strict"], [one.value for one in found.uses])
+        self.assertEqual([EntityID("total")], list(found.cells))
+        said = shown(self.state, "main")
+        self.assertIn("""\
+    relies on
+        take    returns int
+        helper  returns anything
+        strict  returns int in 1..; result == n + 1
+        total   a cell that holds int in 0..
+""", said)
+
+    def test_the_text_of_a_function(self):
+        self.assertEqual("""\
+1 function(s) shown. Their claims: 1 proven, 0 checked when it happens, 0 refused.
+The program is REFUSED for 2 reason(s).
+Arguments from outside are checked when a function is called.
+REFUSED: n of strict needs int in 0.. and gets anything (at main/0.6)
+REFUSED: n of strict needs int in 0.. and gets -1 (at main/0.45)
+
+fn take(n, m)
+    requires
+        n: int in 0..  written
+        m: int         written
+        n < m          written
+    guarantees
+        result: int  written
+    policies
+        an unknown claim about a call       check                           written
+        a violation                         a structured error              default
+        an update that breaks running code  refused, the old version stays  default
+    result m - n  (at take/0.0)
+        result: int  gets int  proven by its type
+""", shown(self.state, "take"))
+
+    def test_the_text_of_a_call(self):
+        said = shown(self.state, "main")
+        self.assertIn("""\
+    call take(x, y)  (at main/0.1)
+        n: int in 0..  gets int  checked when it happens
+        m: int         gets int  proven by its type
+        n < m  checked when it happens
+""", said)
+        self.assertEqual(1, said.count("REFUSED: n of strict needs int in 0.. and gets anything"))
+
+    def test_defaults_are_named(self):
+        plain = program("fn f(x):\n    x\n")
+        self.assertFalse(self.function("f", plain).concerned)
+        self.assertIn("""\
+The program is accepted.
+Arguments from outside are checked when a function is called.
+
+fn f(x)
+    requires
+        nothing, any argument  default
+    guarantees
+        nothing, any result  default
+    policies
+        an unknown claim about a call       refuse                          default
+        a violation                         a structured error              default
+        an update that breaks running code  refused, the old version stays  default
+    not checked: no function here has a contract to keep
+""", shown(plain))
+
+    def test_a_list_says_what_is_in_it(self):
+        state = program("""\
+record Ints(items: int in 0.. ...)
+fn f(a: Ints, b: tuple) -> tuple:
+    if len(a) == 2:
+        f([], a)
+    elif 0 < len(b):
+        f([1, 7], b)
+    else:
+        f([1, ...a], a)
+""")
+        gets = [claim.gets for claim in self.function("f", state).claims if claim.clause == "requires"]
+        self.assertEqual(["[]", "tuple of int in 0.. (2 items)", "tuple of 1 | 7 (2 items)",
+                          "tuple of anything (1 or more items)", "tuple of int in 0.. (1 or more items)", "Ints"], gets)
+
+    def test_long_code_is_cut(self):
+        state = program("fn f(n: int) -> int:\n    f(" + " + ".join(["n"] * 40) + ")\n")
+        line, = [line for line in shown(state).splitlines() if line.startswith("    call")]
+        self.assertIn(" ...  (at ", line)
+        self.assertEqual(module.WIDE, len(line.partition("call ")[2].partition("  (at")[0]))
+
+    def test_a_contract_that_cannot_be_read(self):
+        from shear import Relation, State, Value
+
+        state = program("fn f(n: int) -> int:\n    n\n")
+        broken = EntityID("other")
+        values = {**state.values, broken: Value.create(broken, Relation("signature", {"function": broken}, 5))}
+        state = State(values, state.ownership)
+        self.assertEqual(1, len(check_state(state)))
+        self.assertIn("REFUSED: other has a contract that cannot be read", shown(state, "f"))
+
+    def test_code_that_is_nested_too_deeply_is_refused_alike(self):
+        state = program("fn f(n: int) -> int:\n    f(n)\n")
+        original = module._Observed.run
+
+        def run(_walk):
+            raise RecursionError
+
+        module._Observed.run = run
+        try:
+            found = self.function("f", state)
+        finally:
+            module._Observed.run = original
+        self.assertEqual((), found.claims)
+        self.assertEqual((), found.failures)  # the checker itself was not disturbed
+
+    def test_only_functions_can_be_explained(self):
+        for name in ("total", "nobody"):
+            with self.assertRaisesRegex(ValueError, f"{name} is not a function"):
+                explain(self.state, [EntityID(name)])
+
+
+class EveryProgram(unittest.TestCase):
+    def test_programs_on_disk(self):
+        paths = [path for place in ("programs", "shear/examples", "experiments") for path in (ROOT / place).glob("*.sr")]
+        self.assertGreater(len(paths), 25)
+        for path in sorted(paths):
+            with self.subTest(path=path.name):
+                state = program(path.read_text(encoding="utf-8"))
+                found = explain(state)
+                expected = check_state(state)
+                self.assertEqual(expected, found.failures)
+                self.assertEqual(expected, tuple(one for each in found.functions for one in each.failures))
+                self.assertEqual(0, found.count(REFUSED))
+                self.assertIn("The program is accepted.", text(found))
+
+    def test_graph_is_proven_throughout(self):
+        found = explain(program((ROOT / "programs/graph.sr").read_text(encoding="utf-8")))
+        self.assertEqual({PROVEN}, {claim.answer for each in found.functions for claim in each.claims})
+        self.assertEqual(4, len(found.functions))
+
+
+class Command(unittest.TestCase):
+    def run_(self, *arguments):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = main([*arguments])
+        return status, out.getvalue(), err.getvalue()
+
+    def test_status(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "mixed.sr"
+            path.write_text(MIXED, encoding="utf-8")
+            status, out, err = self.run_(str(path))
+            self.assertEqual((1, ""), (status, err))
+            self.assertEqual(shown(program(MIXED)), out)
+            self.assertEqual(1, self.run_(str(path), "take")[0])  # the program is refused all the same
+            self.assertEqual((2, ""), self.run_(str(path), "nobody")[:2])
+            path.write_text("fn f(:", encoding="utf-8")
+            status, out, err = self.run_(str(path))
+            self.assertEqual((2, ""), (status, out))
+            self.assertIn("mixed.sr: line 1", err)
+            status, out, err = self.run_(str(Path(directory) / "missing.sr"))
+            self.assertEqual((2, ""), (status, out))
+        graph = str(ROOT / "programs/graph.sr")
+        status, out, _ = self.run_(graph, "contains", "reachable")
+        self.assertEqual(0, status)
+        self.assertEqual(["contains", "reachable"], [
+            line[3:].partition("(")[0] for line in out.splitlines() if line.startswith("fn ")])
+
+    def test_without_a_file_it_prints_its_use(self):
+        for arguments in ((), ("--help",)):
+            status, out, err = self.run_(*arguments)
+            self.assertEqual((2, ""), (status, out))
+            self.assertIn("python3 -m shear.explain FILE.sr", err)
+
+
+if __name__ == "__main__":
+    unittest.main()
