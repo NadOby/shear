@@ -162,7 +162,7 @@ program that was refused.
 | `result` | `violated` or `unknown` |
 | `must_fix` | `caller` or `function` |
 | `running` | true if old running code is the reason |
-| `gave_up` | true if a question about integers took too much work, so the claim may still hold |
+| `gave_up` | true if a question about integers in this claim took too much work, so the claim may still hold |
 | `failures` | how many claims failed |
 
 A fact that does not apply is left out. The text of the exception says the same for people:

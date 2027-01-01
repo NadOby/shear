@@ -4,7 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
-- GH-322. Prove claims about integers with the [simplex method](docs/experimental/GH-322.md) in exact integers. It forgets nothing that is known, so more knowledge no longer costs a proof, and programs with many products are checked about six times as fast. An error says if the checker gave up.
+- GH-322. Prove claims about integers with the [simplex method](docs/experimental/GH-322.md) in exact integers. It forgets nothing that is known, so more knowledge no longer costs a proof, and programs with many products are checked about four times as fast. An error says if the checker gave up.
 - GH-317. Divide integers with [functions written in SHEAR](docs/experimental/GH-317.md) whose result is proven, on the hosted machine and as native code. The language gets no new operation. The checker now multiplies out products of sums.
 - GH-316. Load 26 of the 29 [example programs](docs/corpus.md#5-programs-on-disk) from text files instead of building them in Python. Their text and results stay the same.
 - GH-316. Write the [first everyday programs](docs/experimental/GH-316.md) as text files in `programs/`, from hello world to FizzBuzz, and compile all but two of them to native code. The translator can now also take loops that nothing proven ends. A guarantee of several conditions inside a case is now proven.

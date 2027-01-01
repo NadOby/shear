@@ -9,8 +9,9 @@ claim holds. False means that they can be true, None that the search was given u
 The method looks for numbers that satisfy everything: the simplex method, in exact integers.
 If there are none, the relations are contradictory. Equalities are solved first, in integers.
 Then it looks for fractions. If it finds some where an integer is needed, or a form that is 0
-and must not be, it splits the question in two. No relation is forgotten, so one more relation
-never hides a contradiction, unless the work reaches its limit.
+and must not be, it splits the question in two. A split with an impossible half goes first,
+since the search does not grow with it. No relation is forgotten, so one more relation never
+hides a contradiction, unless the work reaches its limit.
 """
 
 from __future__ import annotations
@@ -20,8 +21,8 @@ from fractions import Fraction
 from math import floor, gcd
 from typing import Any, Iterable
 
-WORK = 1_000_000  # factors made for one answer; a large one counts as several
-SPLITS = 12  # one inside the other, where both halves stay open
+WORK = 200_000  # factors made for one answer; a large one counts as several
+LOOK = 500  # of these for each time the simplex method starts
 BITS = 512  # of a number in a row
 
 
@@ -141,6 +142,8 @@ def _solved(forms: Iterable[Form], apart: list[Form], work: _Work) -> tuple[dict
         if held is None:
             return None
 
+        work.spend(4 * sum(map(len, held)), 0)  # all are read and sorted
+
         for terms, constant in held.items():
             if held.get(tuple((name, -factor) for name, factor in terms)) == -constant:
                 break
@@ -221,17 +224,10 @@ def _point(held: dict[tuple, int], work: _Work) -> dict[int, Fraction] | None:
             rows[name] = {one: value // common for one, value in found.items() if value}, other // common, by // common
 
 
-Open = tuple[list[list[Form]], list[Form]]
+def _look(forms: list[Form], apart: list[Form], work: _Work) -> tuple[list[Form], list[Form], dict[int, Fraction]] | None:
+    """Both without equalities and a point that makes ``forms`` at most 0, or None if there is none."""
 
-
-def _look(forms: list[Form], apart: list[Form], work: _Work) -> Open | None:
-    """None if no integers make each of ``forms`` at most 0 and none of ``apart`` 0.
-
-    Otherwise the two halves of the question as new ``forms``, or nothing if integers were
-    found, and ``apart`` for both.
-    """
-
-    work.spend(sum(len(form.terms) for form in forms), 0)  # also if nothing has to be exchanged
+    work.spend(LOOK, 0)
     solved = _solved(forms, apart, work)
 
     if solved is None:
@@ -243,40 +239,40 @@ def _look(forms: list[Form], apart: list[Form], work: _Work) -> Open | None:
     if point is None:
         return None
 
-    forms = [Form(frozenset(terms), constant) for terms, constant in held.items()]
-
-    for form in apart:
-        if form.constant + sum(factor * point.get(atom, 0) for atom, factor in form.terms) == 0:
-            return [[*forms, form + 1], [*forms, NOTHING - form + 1]], apart
-
-    for name, value in point.items():
-        if value.denominator > 1:
-            return [[*forms, atom(name) - floor(value)], [*forms, number(floor(value) + 1) - atom(name)]], apart
-
-    return [], apart
+    # An atom that is in no row can have any value. So it can avoid the few that make a form 0.
+    apart = [form for form in apart if point.keys() >= set(form.atoms())]
+    return [Form(frozenset(terms), constant) for terms, constant in held.items()], apart, point
 
 
-def _impossible(found: Open | None, work: _Work, splits: int) -> bool:
-    """Whether all that is open in ``found`` is impossible too."""
+def _impossible(forms: list[Form], apart: list[Form], work: _Work) -> bool:
+    """Whether no integers make each of ``forms`` at most 0 and none of ``apart`` 0."""
 
-    while found is not None:
-        halves, apart = found
+    todo = [_look(forms, apart, work)]
 
-        if not halves:
+    while todo:
+        found = todo.pop()
+
+        if found is None:
+            continue
+
+        forms, apart, point = found
+        splits = [(at, form + 1, NOTHING - form + 1) for at, form in enumerate(apart)
+                  if form.constant + sum(factor * point[atom] for atom, factor in form.terms) == 0]
+        splits += [(0, atom(name) - floor(value), number(floor(value) + 1) - atom(name))
+                   for name, value in point.items() if value.denominator > 1]
+
+        if not splits:
             return False
 
-        left = [one for half in halves if (one := _look(half, apart, work)) is not None]
+        # If one half is impossible the search does not grow. Most forms that must not be 0 have
+        # nothing to do with the question, so both their halves are open, and those go last.
+        for at, *sides in splits:
+            halves = [_look([*forms, side], apart, work) for side in sides]
 
-        if len(left) == 2:  # only this makes the search grow
-            if not splits:
-                raise _Spent
+            if None in halves:
+                break
 
-            splits -= 1
-
-            if not _impossible(left.pop(), work, splits):
-                return False
-
-        found = left[0] if left else None
+        todo += [half and (half[0], half[1][at:] + half[1][:at], half[2]) for half in halves]
 
     return True
 
@@ -302,9 +298,8 @@ def contradictory(relations: Iterable[Relation], work: int = WORK) -> bool | Non
         number.bit_length() for number in (form.constant, *(factor for _, factor in form.terms))) <= BITS]
 
     try:
-        spent = _Work(work)
-        found = _look([form for kind, form in small if kind == "le"],
-                      [form for kind, form in small if kind == "ne"], spent)
-        return _impossible(found, spent, SPLITS) or (False if len(small) == len(relations) else None)
+        return _impossible([form for kind, form in small if kind == "le"],
+                           [form for kind, form in small if kind == "ne"], _Work(work)) or (
+            False if len(small) == len(relations) else None)
     except _Spent:
         return None

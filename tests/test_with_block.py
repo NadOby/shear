@@ -316,6 +316,17 @@ class KnowledgeTests(Case):
             return error.failures[0].result.value
         return "satisfied"
 
+    def test_many_guards_do_not_hide_a_plain_claim(self):
+        """``m == 0`` is excluded for many numbers that the claim does not speak of."""
+        names = [f"m{at:02}" for at in range(20)]
+        params = ", ".join(f"{name}: int" for name in (*names[:8], "x", "y", *names[8:]))
+        text, inside = f"fn main({params}):\n", "    "
+        for guard in (*(f"{name} == 0" for name in names), "x < y", "y < x"):
+            text += f"{inside}if {guard}:\n{inside}    0\n{inside}else:\n"
+            inside += "    "
+        self.accept(block("need(x, y)", "requires: x == y") + text + f"{inside}need(x, y)\n")
+        self.refuse(block("need(x, y)", "requires: x < y") + text + f"{inside}need(x, y)\n", gave_up=None)
+
     def test_an_error_says_if_the_search_gave_up(self):
         need, typed = block("need(x, y)", "requires: x < y"), "fn need(x: int in 1.., y):\n    x\n"
         # The checker remembers its answers, so each program has names of its own.
@@ -1166,8 +1177,8 @@ class LinearTests(unittest.TestCase):
         a, b, c = map(linear.atom, "abc")
         relations = (*linear.less(a, b), *linear.less(b, c), *linear.less(c, a))
         self.assertIs(linear.contradictory(relations), True)
-        # Three rows with two factors are looked at, which is not enough.
-        for work, known in ((5, None), (6, None), (100, True)):
+        # Each look has a price, however short the rows are.
+        for work, known in ((linear.LOOK, None), (2 * linear.LOOK, True)):
             self.assertIs(linear.contradictory(relations, work), known)
         for bits, known in ((512, True), (513, None)):
             huge = 2 ** (bits - 1)
@@ -1187,17 +1198,36 @@ class LinearTests(unittest.TestCase):
                 for left in (0, most // 2, most - 1):
                     self.assertIs(linear.contradictory((*limits, *apart[:left], *apart[left + 1:])), False, (most, left))
 
-    def test_splits_have_a_limit(self):
+    def test_other_numbers_that_are_not_zero_cost_little(self):
+        """Nothing else speaks of them, or only the one fact that they differ from ``x``."""
+        x, y, z = map(linear.atom, "xyz")
+        for count in (1, 60):
+            for letter in ("a", "zz"):  # their names come before or after the others
+                others = [linear.atom(f"{letter}{at:02}") for at in range(count)]
+                pairs = [relation for one in others for relation in (
+                    *linear.different(one, linear.NOTHING), *linear.different(one, x))]
+                for known, relations in (
+                    (True, (*linear.equal(x, y), *linear.different(x, y))),
+                    (True, (*linear.at_most(x, y), *linear.at_most(y, z), *linear.at_most(z, x), *linear.different(x, z))),
+                    (True, (*linear.less(linear.NOTHING, x), *linear.less(x, linear.number(3)),
+                            *linear.different(x, linear.number(1)), *linear.different(x, linear.number(2)))),
+                    (False, linear.less(x, y)),
+                    (False, (*linear.at_most(x, y), *linear.different(x, y))),
+                ):
+                    self.assertIs(linear.contradictory((*relations, *pairs), 20_000), known, (count, letter, relations))
+
+    def test_a_question_can_need_both_halves(self):
         """Each number is -1 or 1, and only all of them together are impossible."""
-        for count, known in ((3, True), (linear.SPLITS + 1, True), (linear.SPLITS + 2, None)):
+        for count, known in ((2, True), (3, True), (16, None)):
             relations, total = [], linear.NOTHING
             for at in range(count):
                 one = linear.atom(at)
                 relations += [*linear.at_most(linear.number(-1), one), *linear.at_most(one, linear.number(1)), ("ne", one)]
                 total += one
-            # Each is odd, so the sum is odd exactly if there is an odd number of them. This says the opposite.
-            relations += linear.equal(total, linear.atom("half").times(2) + (count + 1) % 2)
-            self.assertIs(linear.contradictory(relations), known, count)
+            # The sum is odd exactly if there is an odd number of them. This says the opposite.
+            odd = linear.equal(total, linear.atom("half").times(2) + (count + 1) % 2)
+            self.assertIs(linear.contradictory((*relations, *odd)), known, count)
+            self.assertIs(linear.contradictory((*relations, *linear.equal(total, linear.number(count)))), False)
 
     def test_hard_questions_end(self):
         """Many long rows with large numbers, which a hidden point satisfies."""
@@ -1212,10 +1242,18 @@ class LinearTests(unittest.TestCase):
                         form += linear.atom(at).times(rng.randint(-2 ** bits, 2 ** bits))
                 form -= sum(factor * point[at] for at, factor in form.terms) + rng.randrange(2)
                 relations.append(("le", form))
-            start = time.process_time()
-            self.assertIsNot(linear.contradictory(relations), True)
-            self.assertLess(time.process_time() - start, 10)
+            self.ends(relations, (False, None))
+        # Here the rows are short. Each look finds that one half is impossible, again and again.
+        a, b = map(linear.atom, "ab")
+        self.ends((*linear.less(a.times(10 ** 9 + 7), b.times(10 ** 9)), *linear.less(linear.NOTHING, a),
+                   *linear.at_most(b.times(10 ** 9), a.times(10 ** 9 + 7) + 2)), (None,))
+        self.ends([relation for at in range(1000) for relation in linear.equal(
+            linear.atom(at).times(2) + 1, linear.atom(at + 1).times(3))], (None,))
 
+    def ends(self, relations, answers):
+        start = time.process_time()
+        self.assertIn(linear.contradictory(relations), answers)
+        self.assertLess(time.process_time() - start, 3)
 
 
 if __name__ == "__main__":
