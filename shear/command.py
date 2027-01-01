@@ -27,7 +27,7 @@ from .canonical import CanonicalNode
 from .cells import cell_declaration
 from .identity import EntityID
 from .lang import _decode, function_at, load, run
-from .problems import Problem, certain_failures, of_error, of_program
+from .problems import Problem, certain_failures, of_error, of_program, of_refusal
 from .runtime import Runtime
 from .state import State
 from .syntax import SourceError, parse
@@ -197,9 +197,8 @@ def _main(arguments: list[str]) -> int:
     if not known:
         return say(UNUSABLE, f"{path} has no functions")
 
-    tell(DONE, certain_failures(paths, source, state))
-
     if not rest:
+        tell(DONE, certain_failures(paths, source, state))
         print("\n".join(known.values()))
         return DONE
 
@@ -219,7 +218,9 @@ def _main(arguments: list[str]) -> int:
     try:
         runtime = Runtime(state)
     except ValueError as error:
-        return tell(REFUSED, of_error(paths, error, source, state))
+        return tell(REFUSED, of_refusal(paths, error, source, state))
+
+    tell(DONE, certain_failures(paths, source, state))
 
     try:
         result = plain(run(runtime, EntityID(name), *values))

@@ -53,7 +53,8 @@ def of_error(paths: Sequence[str], error: Exception, source: Source | None = Non
 
     if isinstance(error, ContractRejected) and source is not None:
         found = [
-            _at(source.token(*one.where), paths, one.text(), _advice(one, state or source.state)) for one in error.failures
+            _at(source.token(*one.where), paths, one.text(), _advice(one, state or source.state))
+            for one in error.failures if one.clause != "arity"  # which is among the certain failures
         ]
         return sorted(dict.fromkeys(found), key=_order)
 
@@ -69,23 +70,25 @@ def of_error(paths: Sequence[str], error: Exception, source: Source | None = Non
     return [Problem(text, " + ".join(paths))]
 
 
-def _order(one: Problem) -> tuple[str, int, int]:
-    return one.file or "", one.line or 0, one.column or 0
+def _order(one: Problem) -> list[Any]:
+    return [part for part in (one.file, one.line, one.column) if part is not None]
 
 
 def of_program(paths: Sequence[str], source: Source, state: State) -> list[Problem]:
     """Everything that is known to be wrong, in the order of the text. Nothing runs."""
 
-    found = certain_failures(paths, source, state)
-
     try:
         Runtime(state)
     except ValueError as error:
-        # A call with a wrong number of arguments can be in both lists.
-        known = {(one.file, one.line, one.column) for one in found}
-        found += [one for one in of_error(paths, error, source, state) if (one.file, one.line, one.column) not in known]
+        return of_refusal(paths, error, source, state)
 
-    return sorted(found, key=_order)
+    return certain_failures(paths, source, state)
+
+
+def of_refusal(paths: Sequence[str], error: ValueError, source: Source, state: State) -> list[Problem]:
+    """The problems of a loaded program that ``Runtime`` refuses, with those that alone would not refuse it."""
+
+    return sorted(certain_failures(paths, source, state) + of_error(paths, error, source, state), key=_order)
 
 
 def _parameters(code: Function) -> str:
@@ -128,14 +131,11 @@ def _truth(state: State, node: EntityID) -> bool:
     """Whether a node is ``true`` or ``false``, as in the ``if`` that ``and``, ``not`` and ``!=`` stand for."""
 
     relation = relation_of(state.values[node])
-    return relation is not None and relation.kind == "lit" and isinstance(relation.payload, bool)
+    return relation.kind == "lit" and isinstance(relation.payload, bool)
 
 
 def _advice(failure: Failure, state: State) -> str | None:
     """Where to look for what is missing, for a claim that is not proven."""
-
-    if failure.clause == "arity":
-        return _parameters(function_at(state, failure.contract))
 
     if failure.note == "anything":
         return ("nothing says what this value is. Give it a type where it comes from: a parameter on its function line, "

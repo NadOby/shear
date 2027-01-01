@@ -11,8 +11,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from shear import ContractRejected, EntityID, Runtime
+from shear import ContractRejected, EntityID, Runtime, contracts, facts
 from shear.command import main
+from shear.constraints import Named
 from shear.lang import load
 from shear.problems import Problem, certain_failures, of_error, of_program
 from shear.relations import relation_of
@@ -167,6 +168,9 @@ class Hints(unittest.TestCase):
                         "Add a to its captures")
         self.assertSays("fn f(a):\n    closure(x) captures(): closure(y) captures(): a\n", 2, 51, "unknown name 'a'",
                         "Add a to its captures")
+        # A name that is gone when the closure ends was never one to capture.
+        self.assertEqual([(7, 5, "unknown name 'd'", None)], refused(
+            "fn f(a):\n    if a:\n        let d = 1\n        closure(x) captures(): x\n    else:\n        0\n    d\n"))
         self.assertSays("fn f(a):\n    let g = closure(x) captures(): x\n    c\n", 3, 5, "unknown name 'c'", "")
         self.assertSays("fn f(a):\n    closure(x): x + a\n", 2, 15, "expected 'captures' after closure parameters",
                         "captures(a)")
@@ -281,6 +285,11 @@ class Places(unittest.TestCase):
         text = "fn z(n: int) -> str:\n    n\n\nfn a(n: int) -> str:\n    n\n"
         source = parse_source([("a.sr", text + "\nfn y(n):\n    z()\n\nfn b(n):\n    a()\n")])
         self.assertEqual([2, 5, 8, 11], [one.line for one in of_program(["a.sr"], source, load(source.state))])
+        files = [("b.sr", "fn b(n):\n    a()\n"), ("a.sr", "fn z(n):\n    n\nfn a(n):\n    z()\n")]
+        source = parse_source(files)
+        self.assertEqual([("a.sr", 4), ("b.sr", 2)], [
+            (one.file, one.line) for one in of_program(["b.sr", "a.sr"], source, load(source.state))])
+        source = parse_source([("a.sr", text + "\nfn y(n):\n    z()\n\nfn b(n):\n    a()\n")])
         self.assertEqual([8, 11], [one.line for one in certain_failures(["a.sr"], source, load(source.state))])
 
     def test_many_problems_in_one_function(self):
@@ -313,6 +322,17 @@ class Places(unittest.TestCase):
         for one, name in ((parse_source([("one.sr", "")]), "state"), (Problem("odd"), "message")):
             with self.assertRaises(FrozenInstanceError):
                 setattr(one, name, None)
+
+    def test_too_deep_for_a_place(self):
+        source = parse_source([("one.sr", "fn f():\n    1\n")])
+        with mock.patch.object(parser._Walk, "expr", side_effect=RecursionError):
+            self.assertEqual(1, source.token(EntityID("f"), EntityID("f/0.0")).line)
+
+    def test_an_item_that_the_search_gives_up_on(self):
+        state = parse("record Numbers(items: int...)\n")
+        with mock.patch.object(facts, "judge", return_value=facts.SATISFIED):
+            self.assertEqual("", contracts._wrong_item(
+                facts.value(("a",)), Named(EntityID("Numbers")), facts.Types(state)))
 
     def test_what_has_no_place(self):
         source = parse_source([("one.sr", "fn f(a):\n    a\n")])
@@ -359,6 +379,11 @@ class Check(unittest.TestCase):
         self.assertEqual(1, status)
         self.assertTrue(err.startswith("b.sr: line 2, column 7: n of f needs int and gets anything\n    hint: nothing says"), err)
 
+    def test_a_refusal_before_a_run_is_in_the_order_of_the_text(self):
+        text = "fn z(n: int) -> str:\n    n\n\nfn a(n: int) -> str:\n    n\n"
+        self.assertEqual((1, "", "a.sr: line 2, column 5: z promises str and returns int\n"
+                          "a.sr: line 5, column 5: a promises str and returns int\n"), self.run_("a", "1", a=text))
+
     def test_what_is_wrong_and_what_is_not_proven(self):
         unsure = self.run_("--check", a="fn f(n: int in 0..) -> int:\n    n\n\nfn g(a: int) -> int:\n    f(a)\n")[2]
         self.assertIn("    hint: this is not proven, but it may still be true.", unsure)
@@ -371,9 +396,11 @@ class Check(unittest.TestCase):
                 "    g(a - b if b <= a else 0)\n")
         self.assertIn("it can help to put it around the whole call", self.run_("--check", a=text)[2])
         self.assertIn("it can help to put it around the whole call", self.run_("f", "1", "2", a=text)[2])
+        text = text.replace("n: int in 0..", "n: true").replace("-> int:\n    n", "-> bool:\n    n").replace("-> int:", "-> bool:")
         for other in ("a != b", "a >= b", "not a < b", "a < b and b < 3", "a < b or b < 3"):  # are an if in the graph
             _, _, err = self.run_("--check", a=text.replace("a - b if b <= a else 0", other))
-            self.assertIn("gets", err)
+            self.assertIn("n of g needs true and gets ", err)
+            self.assertIn("this is not proven, but", err)
             self.assertNotIn("around the whole call", err)
 
     def test_which_item_breaks_the_type(self):
@@ -382,9 +409,17 @@ class Check(unittest.TestCase):
         for body, says in (
             ('[["a", 1], ["b", 0]]', 'item [1] is ("b", ...), not Run; item [1] is 0, not int in 1..'),
             ('[["a", 1], 3, 4]', "item [1] is 3, not Run"),
+            ('[["a", 1], ["b"]]', 'item [1] is ("b",), not Run; item [1] is missing'),
             ('[["a", a]]', 'item [0] needs Run and gets ("a", ...); item [1] needs int in 1.. and gets int'),
         ):
             self.assertSays(head + body + "\n", place + says)
+        self.assertSays("record Numbers(items: int...)\n\nfn f(a: Numbers) -> Numbers:\n    [...a, \"x\"]\n",
+                        'a.sr: line 4, column 5: f promises Numbers and returns tuple; an item needs int and gets "x" | int')
+        two = "record Words(words: str...)\n" + head.partition("fn f")[0] + "fn g(r: Runs) -> int:\n    1\n\n"
+        for other in ("int | Runs", "Runs | int"):  # the checker cannot say which of them it is
+            _, _, err = self.run_("--check", a=two + f"fn f(a: {other}) -> int:\n    g(a)\n")
+            self.assertIn("r of g needs Runs and gets", err)
+            self.assertNotIn("item [", err)
         # The entrance knows the value, so it says the same.
         status, _, err = self.run_("g", '[["a", 1], ["b", 0]]', a=head.replace("f(a: int) -> Runs", "g(a: Runs)") + "a\n")
         self.assertEqual(3, status)
@@ -407,6 +442,8 @@ class Check(unittest.TestCase):
         _, _, err = self.run_("--check", a=text)
         self.assertEqual(1, err.count("argument(s)"), err)
         self.assertIn("hint: its parameters are n", err)
+        status, _, said = self.run_("g", a=text)
+        self.assertEqual((1, err), (status, said))
 
     def test_a_let_name_that_is_taken(self):
         again = "let name 'a' is already in scope"

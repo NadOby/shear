@@ -175,6 +175,9 @@ def _wrong_item(fact: Fact, constraint: Constraint, types: Types, deeper: int = 
     for at in places:
         item = whole.part(at)
 
+        if not item and isinstance(failed, Part):
+            return f"; item [{at}] is missing"
+
         result = facts.judge(item, failed.part, types) if item else SATISFIED
 
         if result is not SATISFIED:
