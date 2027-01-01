@@ -189,7 +189,8 @@ What several programs use is in `programs/shared/`, and a program says in a comm
 compares native code with the hosted machine, and fails if a function has no expectation there.
 `tests/native_contracts_acceptance.py` does the same for functions that need their contract, and
 `tests/native_recursion_acceptance.py` for functions that wait for their own result or call each other, such as
-[expressions.sr](../programs/expressions.sr).
+[expressions.sr](../programs/expressions.sr). `tests/native_built_acceptance.py` does it for functions that build
+lists and trees, such as [sorted_tree.sr](../programs/sorted_tree.sr) and [derivative.sr](../programs/derivative.sr).
 
 The programs of `shear/examples/` are text files too. Their expected results stay in the Python
 modules beside them. Since GH-334, 22 of them have types and contracts. The other four replace

@@ -522,20 +522,36 @@ class Native:
             return ctypes.string_at(at, count)
 
         def value(tag, payload):
+            """A value, or None and the cells of a tuple."""
             if tag == NONE and payload == 0:
-                return None
+                return None, None
             if tag == BOOL and payload < 2:
-                return bool(payload)
+                return bool(payload), None
             if tag == INT:
-                return payload - (payload >> 63 << 64)
+                return payload - (payload >> 63 << 64), None
             assert tag in (STR, TUPLE, *IDENTITIES), f"invalid cell {tag:#x} {payload:#x}"
             count, = struct.unpack("<Q", read(payload, 8))
             if tag == TUPLE:
-                return tuple(value(*c) for c in struct.iter_unpack("<QQ", read(payload + 8, 16 * count)))
+                return None, struct.iter_unpack("<QQ", read(payload + 8, 16 * count))
             text = read(payload + 8, count).decode("utf-8", "surrogatepass")
-            return text if tag == STR else IDENTITIES[tag](text)
+            return text if tag == STR else IDENTITIES[tag](text), None
 
-        return value(*struct.unpack("<QQ", cell))
+        # A loop, because a result can have thousands of levels.
+        open_ = [(iter([struct.unpack("<QQ", cell)]), found := [])]
+        while True:
+            cells, items = open_[-1]
+            one = next(cells, None)
+            if one is None:
+                open_.pop()
+                if not open_:
+                    return found[0]
+                open_[-1][1].append(tuple(items))
+                continue
+            plain, inner = value(*one)
+            if inner is None:
+                items.append(plain)
+            else:
+                open_.append((inner, []))
 
     def error(self, out, regions):
         cells = [out[i:i + 16] for i in range(0, 64, 16)]

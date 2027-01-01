@@ -1144,6 +1144,7 @@ class Body:
 class Unit:
     def __init__(self, units, number, name, params, body, chunks, endless=False):
         self.endless = endless  # also accept loops that nothing proven ends
+        self.reaches = None  # the call with which one prefix recursion can reach another
         self.circle = ()  # the names of the functions that call each other, if it is one of them
         self.units, self.number, self.name, self.params = units, number, name, tuple(params)
         self.root, self.tree = body, parse(name, chunks, body)
@@ -1153,6 +1154,7 @@ class Unit:
         self.loop, self.dynamic, self.peak, self.bounds = bool(selves), bool(selves), 0, None
         self.prefix = any(resumes(n, name) for n in nodes)
         self.limited = False  # only an upper limit of its storage is known
+        self.whole = False  # its result can point to all that it wrote: see native_recursion
         self.variable = False  # a step calls a function of unfixed size
         # For uniformity: parameters that checks depend on, and what a loop changes.
         self.hard, self.ints, self.adds, self.pairs = set(), set(), set(), set()
@@ -1195,7 +1197,7 @@ def ordered(units):
                 visit(callee)
                 unit.dynamic = unit.dynamic or callee.dynamic
                 if unit.prefix and callee.waits:
-                    raise Refused(unit.name, call.at, "one prefix recursion can reach another")
+                    unit.reaches = unit.reaches or call
                 unit.waits = unit.waits or callee.waits
             unit.depth = max(unit.depth, 1 + (0 if callee is None else callee.depth))
             if unit.depth > CHAIN:
@@ -1396,6 +1398,8 @@ def image(functions, endless=False, second=None, circle=False):
         try:
             if unit.circle:
                 raise Refused(unit.name, unit.tree.at, "mutual recursion")
+            if unit.reaches:
+                raise Refused(unit.name, unit.reaches.at, "one prefix recursion can reach another")
             code += routines(module, unit)
         except Refused as error:
             if second is None:

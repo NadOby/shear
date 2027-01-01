@@ -1,0 +1,65 @@
+# The derivative of a formula with one unknown. Parts that do not change are shared, not copied.
+
+type Formula =
+    Number(value: int)
+    Unknown
+    Plus(left: Formula, right: Formula)
+    Times(left: Formula, right: Formula)
+    Power(base: Formula, exponent: int in 1..)
+
+fn derivative(f: Formula) -> Formula:
+    match f:
+        Number:
+            Number(0)
+        Unknown:
+            Number(1)
+        Plus:
+            plus(derivative(f.left), derivative(f.right))
+        Times:
+            plus(times(derivative(f.left), f.right), times(f.left, derivative(f.right)))
+        Power:
+            times(times(Number(f.exponent), power(f.base, f.exponent - 1)), derivative(f.base))
+
+# These leave out what changes nothing, so the result stays small.
+fn plus(a: Formula, b: Formula) -> Formula:
+    if a == Number(0):
+        b
+    elif b == Number(0):
+        a
+    else:
+        Plus(a, b)
+
+fn times(a: Formula, b: Formula) -> Formula:
+    if a == Number(0) or b == Number(0):
+        Number(0)
+    elif a == Number(1):
+        b
+    elif b == Number(1):
+        a
+    else:
+        Times(a, b)
+
+fn power(base: Formula, exponent: int in 0..) -> Formula:
+    if exponent == 0:
+        Number(1)
+    elif exponent == 1:
+        base
+    else:
+        Power(base, exponent)
+
+# The value of a formula if the unknown is x.
+fn value_at(f: Formula, x: int) -> int:
+    match f:
+        Number:
+            f.value
+        Unknown:
+            x
+        Plus:
+            value_at(f.left, x) + value_at(f.right, x)
+        Times:
+            value_at(f.left, x) * value_at(f.right, x)
+        Power:
+            raised(value_at(f.base, x), f.exponent, 1)
+
+fn raised(base: int, exponent: int in 0.., done: int) -> int:
+    done if exponent == 0 else raised(base, exponent - 1, done * base)

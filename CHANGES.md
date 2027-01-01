@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
+- GH-359. Build [lists and trees with recursion](docs/experimental/GH-359.md) as native code, such as `insertion_sort`, a [sorted tree](programs/sorted_tree.sr) and the [derivative](programs/derivative.sr) of a formula. The storage is known before the call.
 - GH-367. Let an item of a typed list keep its type: with `record Runs(runs: Run...)`, [`runs[i].value`](docs/syntax.md#3-expressions) works, and so does `match` after `let run = runs[i]`. This needed a helper function before.
 - GH-359. Run [walks over trees and functions that call each other](docs/experimental/GH-359.md) as native code if an argument limits the depth, such as the small evaluator [expressions.sr](programs/expressions.sr).
 - GH-363. Ask [questions](docs/questions.md) about the design, the process and corner cases after each step of the order of work, and update the documents in the same ticket as the change.
