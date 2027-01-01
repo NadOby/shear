@@ -23,7 +23,7 @@ check = TestCase()
 def compare(name, source, directory, example=None):
     original = load(source)
     text = render_program(original)
-    (directory / f"{name}.shear").write_text(text)
+    (directory / f"{name}.sr").write_text(text)
     functions = _graph_functions(original)
     states = {"original": original}
     for mode, base in (("fresh", None), ("base", source)):

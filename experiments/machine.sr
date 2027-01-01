@@ -5,7 +5,7 @@
 # The stack may hold anything. So vm_apply checks the function and the arguments that it takes
 # from there when it is called. vm does the same for a chunk that is too large to be proven.
 
-# All instructions of the compiler, as in lower_op.shear, and the code inside them is code. The
+# All instructions of the compiler, as in lower_op.sr, and the code inside them is code. The
 # machine does not run all of them. It fails when it reaches one that it does not know.
 type Instruction =
     EVAL(code: Code)
