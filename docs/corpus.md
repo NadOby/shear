@@ -213,7 +213,7 @@ any pre-existing program (`tests/golden.py`).
 - Keep each program small and readable; one module per tag is fine.
 - When done: add a `CHANGES.md` entry and mark this document's status.
 
-## 7. Design canaries
+## 8. Design canaries
 
 **Provisional:**
 
@@ -279,14 +279,12 @@ then:
 | 31. Application stressing relations more than code | blocked | entity creation |
 | 32. Application barely using relations | passes | the recursion and control examples |
 
-**Post-D3 clarification (2026-10-10):** D3 is now Decided (roadmap
-task 29, PR #91): authenticated host execution of SHEAR-compiler-produced
-per-node artifacts is the primary route, with the SHEAR VM retained as an
-alternative and correctness reference. The dated table above remains
-historical. Canaries 11 and 12 remain partial: the architecture is selected,
-but Task 29 did not demonstrate a complete replaceable runtime or
-source-preserving compiler rebuild on the admitted route. Those require
-Task 30 and, for live evolution, Task 31.
+**Since then (2027-01-01):** the table above is kept as it was written. Tasks 30
+and 31 are done: the SHEAR compiler rebuilds itself and a running program
+changes itself on the hosted route (canaries 11, 12, 16, 18 and 20). Task 24
+and GH-123 tried constraints as functions (canary 23), and the evaluator in
+Python stayed. Programs have [records and types](syntax.md), which canary 7
+needed among other things. No canary was run again, so none has a new status.
 
 
 ### Recursive relational query

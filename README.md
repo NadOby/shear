@@ -850,7 +850,7 @@ rather than compiler construction:
 - unusual applications built as libraries: a new application domain should
   normally need library code, not new primitives.
 
-Unusual programs of these kinds are design tests (docs/corpus.md section 7).
+Unusual programs of these kinds are design tests (docs/corpus.md section 8).
 A failure identifies a design pressure to investigate: it may justify a
 language change, a library or opaque boundary, or no action yet.
 

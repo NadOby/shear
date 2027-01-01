@@ -1,6 +1,7 @@
 # GH-123 Performance and Mechanism Benchmark
 
-Status: Plan-owned experimental protocol.
+Status: history. [GH-123](https://github.com/NadOby/shear/issues/123) was closed on 2026-12-25.
+This is its measurement protocol. For the results see the [scoped measurements](experimental/GH-123-QUALIFICATION.md).
 Applies to the complete ordinary-SHEAR constraint experiment.
 Compare candidate and unchanged incumbent on identical inputs.
 

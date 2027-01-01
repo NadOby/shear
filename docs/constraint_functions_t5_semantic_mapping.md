@@ -1,6 +1,7 @@
 # GH-123 – T5 Semantic Inspection Acceptance Mapping
 
-Status: Owner-approved contract correction – acceptance Review pending.
+Status: history. [GH-123](https://github.com/NadOby/shear/issues/123) was closed on 2026-12-25.
+This is an approved correction of its acceptance plan.
 Issue: GH-123.
 Branch: `task/123-complete-constraints`.
 Decision baseline: `23bdaeb5f58ce2890c03b9ebf33ff677c0bbc885`.

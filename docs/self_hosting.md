@@ -71,10 +71,12 @@ the same expression and compares it with `lower`'s output.
 `tests/test_closure_self_hosting.py` performs the same independent comparison
 for closure lowering, including expansion of the closure body.
 
-Covered: every operation of the language except `quote`, `unquote`,
-`function`, `activate`, `trial`, `catch` and `raise`; `label` costs nothing,
+Covered by `lower(e)`: every operation of the language except `quote`, `unquote`,
+`function`, `activate` and `trial`; `label` costs nothing,
 as in graph form.
-`closure` is covered since roadmap task 17.
+`closure` is covered since roadmap task 17, `catch` and `raise` since task 30.
+`compile_node(d)`, which compiles one node for the hosted route, covers every
+operation ([hosted_bootstrap.md](hosted_bootstrap.md) section 2).
 
 Anything else lowers to `RAISE "unknown operation"`. The compiler assumes a
 well-formed expression: it does not check arities, link names, closure capture
@@ -155,17 +157,15 @@ constructs and applies its own tagged closure representation.
 permits the host machine to execute SHEAR-compiler-produced per-node chunks
 only through host-internal, fail-closed admission bound to semantic node
 and version, with observed compiler provenance and structural verification.
-This is not a program-visible chunk installation facility. Task 29
-demonstrated the rule only for a bounded subset; Task 30 must integrate
-the complete admitted-execution pipeline.
+This is not a program-visible chunk installation facility. Tasks 30 and 31
+built it ([hosted_bootstrap.md](hosted_bootstrap.md)).
 
 Retain the SHEAR-written VM as an alternative execution path, correctness
 reference and possible bootstrap component. Share underlying semantic
 contracts, operation metadata, compiler pipeline, compatible executable
 IR and runtime services where practical, without forcing the two executors
 to use the same runtime representation or compromising independent
-behavioral checks. The exact shared implementation boundaries remain
-provisional for Task 30.
+behavioral checks.
 
 Their observable behaviour over the supported subset must agree.
 
@@ -177,8 +177,7 @@ Their observable behaviour over the supported subset must agree.
   so a program can read a function it only holds as a value.
 - Whether reading code should expose semantic node identities directly,
   rather than only collapsed input form.
-- Covering `quote`, `function`, `activate`, `trial`, `catch` and `raise` in
-  the compiler.
+- Covering `quote`, `function`, `activate` and `trial` in `lower(e)`.
 - Whether malformed closure expressions should receive more validation in
   the self-hosted compiler itself rather than relying on the ordinary graph
   construction path.
@@ -186,5 +185,4 @@ Their observable behaviour over the supported subset must agree.
   should hand back plain tuples is open.
 
 Host execution of authenticated compiler-produced artifacts is decided by
-D3, not an open choice. Exact admission, source-preserving compilation,
-artifact lifecycle and integration are Task 30 work (roadmap.md).
+D3, not an open choice, and implemented ([hosted_bootstrap.md](hosted_bootstrap.md)).

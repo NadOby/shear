@@ -49,6 +49,9 @@ needs a plan that the owner accepts first.
 - Cells, functions as values and functions that replace themselves in native code. The compiler
   may not need them, but programs that change while they run are a goal of SHEAR. Decide after
   step 6 whether they come before step 10.
+- Tools for agents and editors. Agents probably gain most from one command that shows all problems
+  with file and line, the same as data, and answers about callers and contracts. A language server
+  could be a thin layer over the same functions. Decide with the results of step 5.
 - Which compiler machinery a native program carries so that it can change itself, and whether the
   machine written in SHEAR is part of it. The compiler alone may be enough. An interpreter could
   also help an editor or incremental compilation. Investigate it after step 6, before the point
@@ -57,70 +60,23 @@ needs a plan that the owner accepts first.
 ## Native execution
 
 - The [hosted bootstrap](hosted_bootstrap.md) rebuilds the SHEAR compiler
-  with Python services. The SHEAR VM is a separate, partial alternative.
-  [GH-203](experimental/GH-203.md) identifies missing native operations
-  and trusted host services. Rebuilding the same output can reproduce
-  the same bug. Retain independent reference observations.
-- [GH-184](experimental/GH-184-RESULTS.md) matched the frozen C11 control.
-  [GH-188](experimental/GH-188-RESULTS.md) covered three control programs.
-  [GH-189](experimental/GH-189-RESULTS.md) exercised seeded faults.
-  [GH-205](experimental/GH-205.md) ran the actual upper helper through
-  LLVM with borrowed strings. [GH-208](experimental/GH-208-results.md)
-  observed linked calls and shared results on the hosted route only.
-  [GH-218](experimental/GH-218.md) exercised the fixed G1 arithmetic call
-  in LLVM and admitted its escaped result after operand release. Its
-  stale-binding refusal and exact retry cover that bounded milestone 1
-  case. Assess the clean-checkout rebuild prerequisites next.
-- [GH-187](experimental/GH-187-SOURCE.md) found that readable compiler
-  text loses graph identity on reload. Preserve the canonical graph and
-  seed. [GH-190](experimental/GH-190.md) demonstrated bounded build
-  planning. Keep the current build route. LLVM is first on Linux.
-  [GH-234](experimental/GH-234.md) locates the A3 translation boundary.
-  [GH-235](experimental/GH-235-results.md) exercises admitted LLVM A3
-  lowering and exact transport for one input. [GH-238](experimental/GH-238-results.md)
-  adds shared admitted comparison lowering across A3 and all three unchanged
-  `max_of_two` cases, with bounded result refusal and exact retry.
-  [GH-239](experimental/GH-239-results.md) replays one actual linked G1
-  compiler entry and admits its returned chunk after producer exit.
-  [GH-242](experimental/GH-242-results.md) executes the unchanged GH-66
-  case using that exact retained chunk on the hosted machine and verifies
-  parity, refusal and retry. [GH-244](experimental/GH-244-results.md)
-  admits the first real G2 rebuild descriptor, `child/0.0` (`if`), into
-  ordinary staging from LLVM G1. [GH-248](experimental/GH-248-results.md)
-  adds the next ordinary admission, `child/0.1` (`eq`), and reuses the
-  retained equality producer on a second real descriptor in a separate
-  replay. The actual traversal stops at `child/0.2` (`arg`), with its
-  hosted chunk and ordered suppliers identifying the next prerequisite.
-  [GH-249](experimental/GH-249-results.md) admits that argument as the
-  third contiguous result, checks wrong operand and stale binding recovery,
-  and reuses the producer in a separate replay.
-  [GH-252](experimental/GH-252-results.md) stages the exact retained integer
-  literal at `child/0.3`. [GH-257](experimental/GH-257-results.md) stages
-  checked LLVM calls with the admitted `evals` traversal and computed
-  arity, reuses argument lowering, and extends the ordinary staging
-  prefix to 29 of 948 descriptors. [GH-260](experimental/GH-260.md) stages
-  `evals/0.5` with six operand slots and 186 ordered openings and extends
-  the prefix to 39 of 948. [GH-261](experimental/GH-261.md) stages
-  `lower_op/0.10` with a checked None literal and 46 ordered openings.
-  The prefix reaches 43 of 948. [GH-263](experimental/GH-263.md) stages
-  the checked canonical singleton at ordinal 43 with 46 ordered openings
-  and reaches 62 of 948. [GH-266](experimental/GH-266.md) stages the checked
-  canonical empty tuple at ordinal 62 with 46 ordered openings and reaches
-  173 of 948. Ordinal 173, `lower_op/0.220`, requires checked result transport
-  for 1,061 bytes against the prior 1,024-byte limit.
-  [GH-268](experimental/GH-268.md) stages that result with 213 ordered
-  openings and reaches 206 of 948. Ordinal 206, `lower_op/0.250`, requires
-  eight operand slots against the six checked slots.
-  [GH-269](experimental/GH-269.md) admits that descriptor with 265 ordered
-  openings and observes all 948 admissions in the ordinary traversal
-  before publication. G2 remains unpublished and inactive. That route
-  interprets the compiler in Python for each descriptor shape, so its count
-  is not native compiler coverage. [GH-274](experimental/GH-274.md) replaces
-  it as the direction. It translates `upper`, `evals` and `child` once, without
-  a heap or knowledge of the inputs. [GH-277](experimental/GH-277.md) extends
-  it to the whole node compiler. One native image compiles all 948 descriptors.
-  Python still translates the compiler, builds descriptors and admits chunks.
-  Custom MLIR remains optional. Do not extend the C11 reference.
+  with Python services. Rebuilding the same output can reproduce the same bug,
+  so keep independent reference observations.
+- [GH-274](experimental/GH-274.md) set the present direction: translate SHEAR
+  functions once to LLVM, without a heap. With [GH-277](experimental/GH-277.md)
+  one native image compiles all 948 nodes of the compiler. Python still
+  translates the compiler, builds its inputs and admits the results.
+  [GH-316](experimental/GH-316.md) and [GH-329](experimental/GH-329.md) do the
+  same for ordinary programs. [bytecode.md](bytecode.md#9-where-each-instruction-runs)
+  lists what native code can run.
+- Readable compiler text loses graph identity when it is loaded again
+  ([GH-187](experimental/GH-187-SOURCE.md)). Keep the canonical graph and the
+  seed until step 7 has a plan. LLVM is first, on Linux. Custom MLIR remains
+  optional. Do not extend the C11 reference.
+- The experiments before GH-274 are history. They started with
+  [GH-184](experimental/GH-184-RESULTS.md) and ended with
+  [GH-269](experimental/GH-269.md). Each has its page in [experimental](experimental).
+  [GH-203](experimental/GH-203.md) lists the host services that native code needs.
 
 ## Integration milestones
 
@@ -164,17 +120,10 @@ in the [publication workflow](roadmap.md#workflow).
 
 - The [order of work](#order-of-work) comes first. The priorities below apply to
   the remaining tickets.
-- P0 combines native self-hosting with prerequisite design. Alongside
-  #209, use #210 to separate type contracts, inference and evidence,
-  and #211 with #57 to distinguish failure defaults, effects and cleanup.
-  Resolve relevant obligations before a lasting representation choice.
-  Do not wait for unrelated language features.
-- P1 supports the same milestones. Trace effective obligations (#212)
-  using #210 and #211. Compare library descriptions (#195) before C ABI
-  work (#194). Maintain route coverage (#213) from #64 and measured
-  experiments. Exercise diagnostics and recovery (#214) with #199.
-  Measure resource use and regression cost on repeatable workloads.
-  Keep #192 and #193 lower priority.
+- Of the older tickets, #212 (where an obligation comes from) and #214 and #199
+  (errors and recovery) belong to steps 5 to 8. #195 (library descriptions) comes
+  before #194 (C interface). #192 (a short introduction) is part of step 2.
+  #193 (tools for the syntax) has low priority.
 - For gaps without tickets, search first and open one bounded issue when
   selected. Preserve project reconstruction, failure provenance through
   optimization, resource accounting and integrated verification as

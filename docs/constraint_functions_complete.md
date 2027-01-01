@@ -1,6 +1,8 @@
 # Complete Constraint Semantics with Ordinary SHEAR Functions
 
-Status: Approved architecture and acceptance; bounded Plan Resolve for golden-change handling.
+Status: history. [GH-123](https://github.com/NadOby/shear/issues/123) was closed on 2026-12-25.
+This is its plan, kept as it was approved. For the result see the [scoped measurements](experimental/GH-123-QUALIFICATION.md).
+The evaluator in Python is still the one in use.
 Issue: GH-123.
 Baseline: f994a2d59b0f6f890f4800effe209d88e1c838c1.
 Dependencies: Task 24 (#56), Task 32 (#119).

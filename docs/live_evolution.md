@@ -1,6 +1,6 @@
 # Live Evolution on the Hosted Route – Task 31
 
-**Status: Provisional Plan contract; D3, D4 and D5 Decided.**
+**Status: implemented** ([hosted_bootstrap.md](hosted_bootstrap.md)). This is the contract as it was planned.
 
 Issue #67. Baseline: `main` at `4ed6e14`. This specification defines the
 implementation and acceptance boundary for roadmap task 31. The route,
