@@ -4,7 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
-- GH-363. Look for [corner cases](docs/corner_cases.md) after each step of the order of work, and update the documents in the same ticket as the change.
+- GH-363. Ask [questions](docs/questions.md) about the design, the process and corner cases after each step of the order of work, and update the documents in the same ticket as the change.
 - GH-360. Show the language in [one commented program](docs/learn.sr). A test runs every call in its comments.
 - GH-295. Let data be nested to any depth on the Python machine, such as a [linked list](docs/constraint_model.md) with thousands of items. Types stopped at about 110 levels before.
 - GH-356. Load one program from [several files](docs/syntax.md#9-running-a-program): `python3 -m shear FILE.sr FILE.sr ... FUNCTION`. The files share one scope, and errors name the file. The two graph programs now share their types.

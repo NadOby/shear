@@ -42,7 +42,8 @@ required mutation revalidation when the engine or survivor catalog changed.
 
 Search the documents for what the change touches. Text that is now false, or a
 changed behaviour that no page mentions, is a defect of the change. Go through
-the [corner case questions](../../../docs/corner_cases.md) that fit, and try the ones without a test.
+the [questions to ask](../../../docs/questions.md) that fit, and try the corner cases
+without a test. A new decision without a reason is a finding.
 
 Report the reviewed SHA and findings. For each verified defect, give its P0–P3
 severity, exact location, concrete failure and smallest valid fix. Identify

@@ -11,7 +11,7 @@ SHEAR’s immutable graph defines the program. Keep state production separate fr
 - Check `git status -sb`, the issue and HEAD against the handoff.
 - When delegating, use a strong model for design, implementation and independent review. Use a lower-cost one only where it costs neither quality nor speed. Start with fresh context.
 - Keep specs, tests and code aligned. Update every document about what you change in the same PR, and search for text that is now false.
-- Plan with the [corner case questions](docs/corner_cases.md). Test failure and recovery. Preserve frozen acceptance, golden records and thresholds.
+- Plan with the [questions to ask](docs/questions.md). Every decision says why. Test failure and recovery. Preserve frozen acceptance, golden records and thresholds.
 - Register each new `tests/test_*.py` in one lane in `tests/lanes.py`.
 
 ## Integration

@@ -1,19 +1,40 @@
-# Corner cases
+# Questions to ask
 
-**Status: in use.** People and agents test what they think of. This page is for the rest: a list of
-questions to ask on purpose, and what was found so far.
+**Status: in use.** People and agents check what they think of. This page is for the rest: questions
+to ask on purpose about the design, the process and corner cases, and what was found so far.
+
+**Decided:** every part of the design and of the process has a written answer to at least one
+question: **why?** Without an answer it is an open point, and not a decision.
 
 ## When
 
 **Decided:**
 
 - **After each step** of the [order of work](roadmap_active.md#order-of-work), before the next one
-  starts. An agent with a fresh context does it, one that did not write the change.
-- **In each plan** for a language or compiler change. The plan answers the questions that fit and says which
-  cases it leaves out.
+  starts. Why not once a month: a step is when something new can go wrong, and the cost stays in
+  proportion to the work. An agent with a fresh context does it, one that did not write the change.
+- **In each plan** for a change of the language, the compiler or the process. The plan answers
+  the questions that fit and says which cases it leaves out.
 - **After a surprise.** If someone finds a case that this page would have missed, add the question.
 
-## How
+Each scan also takes one older area, such as identity, cells, activation, the prover, native code,
+the tests or the workflow, and asks the questions about it. So in time every part gets its turn.
+
+## Questions about a part of the design or the process
+
+- **Why** is it there? Which problem would come back without it?
+- Why this way? What else was considered, and what speaks against this one?
+- Does it follow from the [principles](language_principles.md), or does it only happen to be so?
+- Who uses it now? If nobody does, why keep it?
+- What does it cost: time, room, text to read, rules to remember?
+- How would we notice that it is wrong? Is there a test or a measurement?
+- What would make us change it?
+
+The answer belongs to the page that describes the part, in a sentence or two. If nobody knows the
+answer, write it down there as an open point, and open a ticket if it matters now. Do not invent
+a reason afterwards: "it was the first thing that worked" is a good answer if it is true.
+
+## How to scan for corner cases
 
 1. Take what changed since the last scan, and the features that it touches.
 2. Go through the questions. Write the smallest program for each answer that has no test yet.
@@ -29,7 +50,7 @@ questions to ask on purpose, and what was found so far.
 
 Spend at most a few hours on one scan. Stop when the questions are done, and say which were left out.
 
-## Questions
+## Questions about corner cases
 
 **One, two, many**
 
