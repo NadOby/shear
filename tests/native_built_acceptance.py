@@ -20,6 +20,7 @@ from shear.lang import load
 from shear.syntax import parse
 from tests import native_contracts_acceptance as contracts
 from tests import native_functions_harness as native
+from tests import native_programs_acceptance as programs
 from tests.native_recursion_acceptance import (
     PROGRAMS, TREES, few, frame, height, links, nest, numbers, pairs, tree, trees, unsupported)
 from tests.test_programs import formula
@@ -228,10 +229,10 @@ def names_of(text):
     return [line[3:].partition("(")[0] for line in text.splitlines() if line.startswith("fn ")]
 
 
-def made_of(text, directory):
+def made_of(text, directory, names=None):
     state = load(parse(text))
     assert not check_state(state), check_state(state)[0]
-    made, image = contracts.built(state, names_of(text), directory, native_recursion)
+    made, image = contracts.built(state, names or names_of(text), directory, native_recursion)
     assert not image.problems, image.problems
     return state, made, image
 
@@ -573,10 +574,27 @@ def compare_programs(rng, count, directory):
             "insertion_sort": lambda: (numbers(rng, 20),),
         },
     }
+    def encoding():
+        items = (1, *numbers(rng, 3))
+        i = rng.randint(1, len(items))
+        return items, i, 7, rng.randint(1, 5), tuple((at, 1) for at in range(rng.randrange(i)))
+
+    draws["rle"] = {"encode": lambda: (numbers(rng, 20),), "encode_from": encoding}
+    # A short list of runs can stand for any number of items, so nothing limits the result.
+    too_long = dict.fromkeys(("decode_from", "decode_run", "decode", "roundtrip"), "number of calls")
+    refused = {"rle": too_long | programs.RAISES}
     for program, functions in draws.items():
         text = SORT if program == "insertion_sort" else (PROGRAMS / f"{program}.sr").read_text(encoding="utf-8")
-        assert set(names_of(text)) == {*functions}, f"{program}: a function without a test"
-        _, made, image = made_of(text, directory / program)
+        others = programs.EXPECTED[program][0] if program in refused else {}  # tested there
+        assert set(names_of(text)) == {*functions, *others, *refused.get(program, ())}, f"{program}: a function without a test"
+        for name, reason in refused.get(program, {}).items():
+            try:
+                made_of(text, directory / name, programs.needed(load(parse(text)), name))
+            except native.Refused as error:
+                assert reason in str(error), f"{name}: {error}"
+            else:
+                raise AssertionError(f"{name}: accepted")
+        _, made, image = made_of(text, directory / program, [*functions])
         cases = [(name, draw()) for name, draw in functions.items() for _ in range(count)]
         print(f"{program}: {compare_calls(made, image, cases, None)}", flush=True)
 
