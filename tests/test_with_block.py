@@ -535,6 +535,11 @@ class KnowledgeTests(Case):
             # What ends early is followed by something else.
             ("[...s[:1], x]", "len(s) < 2 or result[1] == s[1]", False),
             ("[...[x, y][0:1], ...s]", "result[1] == y", False),
+            ("s[0:2]", "len(s) < 2 or result[0] == s[0]", True),
+            # Where the second part starts is not known.
+            ("[...(s if x < y else t), x]", "result[0] == x", False),
+            ("[...s[1:], x]", "result[0] == x", False),
+            ("[...[...s, x], y]", "result[0] == y", False),
             ("[...t, ...s]", "len(s) == 0 or len(t) == 0 or result[0] == s[0]", False),
         ):
             with self.subTest(body=body, claim=claim):
