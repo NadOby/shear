@@ -189,6 +189,20 @@ fn main():
 """)
         self.assertEqual([REFUSED, PROVEN, REFUSED], [one[2] for one in self.conditions(state)])
 
+    def test_an_accepted_program_has_no_refused_part(self):
+        source = """\
+fn take(a: int, b: int):
+    with { requires: a < a and b == 1POLICY }
+    true
+
+fn main(x):
+    CALL
+"""
+        for policy, call in ((", on_unknown: check", "take(x, 2)"), ("", "closure() captures(x): take(x, 2)")):
+            state = program(source.replace("POLICY", policy).replace("CALL", call))
+            self.assertEqual((), check_state(state))
+            self.assertEqual([CHECKED] * 2, [one[2] for one in self.conditions(state)])
+
     def test_a_part_may_rely_on_the_cases_of_a_guarantee(self):
         state = program("""\
 fn less(x: none | int) -> none | int:
@@ -243,7 +257,7 @@ fn main(x: int):
             self.assertEqual([code], [one[1] for one in found.unseen])
             said = shown(state, name)
             self.assertIn(f"    call {code}  (at ", said)
-            self.assertIn("calls a function that is a value: if that has a contract, its arguments are checked when this happens", said)
+            self.assertIn("calls a function that is a value: if what is called has a contract, its arguments are checked when this happens", said)
         self.assertEqual((), self.function("strict", state).unseen)
         tried = program("""\
 fn one():
@@ -255,7 +269,7 @@ fn strict(n: int in 0..) -> int:
 fn main(x: int):
     trial(strict(x), one = fn(): 2)
 """)
-        self.assertIn("tries a call with other definitions: if that has a contract, its arguments are "
+        self.assertIn("tries a call with other definitions: if what is called has a contract, its arguments are "
                       "checked when this happens",
                       shown(tried, "main"))
         self.assertIn("    nothing to prove before it runs", shown(state, "plain"))

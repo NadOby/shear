@@ -122,7 +122,8 @@ class _Observed(contracts._Walk):
 
     def claim(self, clause, program, contract, node, condition, scope, store, must_fix):
         failure = super().claim(clause, program, contract, node, condition, scope, store, must_fix)
-        later = clause == "requires" and self.callee(contract).clauses.on_unknown == CHECK
+        later = self.closed or clause == "requires" and self.callee(contract).clauses.on_unknown == CHECK
+        certain = failure is not None and failure.result is VIOLATED
         known = self.recalled(store)
         never = known is None or self.impossible(known)
         asked, self.asked = self.asked, {}
@@ -134,7 +135,8 @@ class _Observed(contracts._Walk):
                 if never:
                     why = NEVER
                 elif failure is not None and not self.holds(part, scope, known):
-                    answer = CHECKED if (later or self.closed) and not self.fails(part, scope, known) else REFUSED
+                    wrong = certain and self.fails(part, scope, known)
+                    answer = CHECKED if later and not wrong else REFUSED
 
                 self.record(clause, contract, node, scope, answer, why, condition=part.source)
                 learned = self.learn(part, True, scope, known)
@@ -323,7 +325,7 @@ def _function_text(state: State, program: contracts.Program, one: Explained) -> 
     for node, code, trial in one.unseen:
         what = "tries a call with other definitions" if trial else "calls a function that is a value"
         lines += [f"    call {_short(code)}  (at {node.value})",
-                  f"        {what}: if that has a contract, its arguments are {CHECKED.replace('it', 'this')}"]
+                  f"        {what}: if what is called has a contract, its arguments are {CHECKED.replace('it', 'this')}"]
 
     return lines + [f"    REFUSED: {failure}" for failure in one.failures]
 
