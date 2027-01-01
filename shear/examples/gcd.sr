@@ -1,6 +1,10 @@
 # Euclid's algorithm by repeated subtraction, since the language has no modulo operator.
 
-fn gcd(a, b):
+fn gcd(a: int in 0.., b: int in 0..) -> int in 0..:
+    with {
+        guarantees: result <= a + b,
+        guarantees: 0 < result or a + b == 0,
+    }
     if a == 0:
         b
     elif b == 0:

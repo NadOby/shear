@@ -1,6 +1,10 @@
 # Restrict x to [lo, hi] with two comparisons.
 
-fn clamp(x, lo, hi):
+fn clamp(x: int, lo: int, hi: int) -> int:
+    with {
+        guarantees: lo <= result and result <= hi if lo <= hi else true,
+        guarantees: result == x or x < lo or hi < x,
+    }
     if x < lo:
         lo
     elif hi < x:

@@ -6,7 +6,7 @@
 cell `account_report.attempts`: int in 0.. = 0
 cell `account_report.balance`: int in 0.. = 100
 
-fn `account_report.withdraw`(n):
+fn `account_report.withdraw`(n) -> int in 0..:
     `account_report.attempts` += 1
     `account_report.balance` -= n
 

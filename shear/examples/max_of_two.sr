@@ -1,6 +1,10 @@
 # The larger of two ints.
 
-fn max_of_two(a, b):
+fn max_of_two(a: int, b: int) -> int:
+    with {
+        guarantees: a <= result and b <= result,
+        guarantees: result == a or result == b,
+    }
     if a < b:
         b
     else:

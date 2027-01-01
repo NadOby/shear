@@ -4,7 +4,10 @@
 
 cell data: tuple = [3, 1, 4, 1, 5, 9, 2, 6]
 
-fn insert_by(before, x, s):
+fn insert_by(before, x, s: tuple) -> tuple:
+    with {
+        guarantees: len(result) == len(s) + 1,
+    }
     if len(s) == 0:
         [x]
     elif before(x, s[0]):
@@ -12,17 +15,20 @@ fn insert_by(before, x, s):
     else:
         [s[0], ...insert_by(before, x, s[1:])]
 
-fn order(a, b):
+fn order(a, b) -> bool:
     a < b
 
-fn sort_by(before, t):
+fn sort_by(before, t: tuple) -> tuple:
+    with {
+        guarantees: len(result) == len(t),
+    }
     if len(t) == 0:
         t
     else:
         let rest = t[1:]
         insert_by(before, t[0], sort_by(before, rest))
 
-fn sort_data():
+fn sort_data() -> tuple:
     data = sort_by(ref(order), data)
 
 fn swap_order():

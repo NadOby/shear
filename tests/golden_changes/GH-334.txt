@@ -1,0 +1,24 @@
+# GH-334: these examples have types and contracts now, which are part of their text and graph.
+# Their compiled code and their results stay the same.
+programs/abs_value
+programs/account
+programs/account_report
+programs/clamp
+programs/collatz_step_count
+programs/compose
+programs/counter
+programs/deep_loop
+programs/deep_recursion
+programs/factorial
+programs/fibonacci
+programs/fold
+programs/gcd
+programs/insertion_sort
+programs/let_bindings
+programs/lookup
+programs/make_adder
+programs/map
+programs/map_long_tuple
+programs/max_of_two
+programs/sort_swap
+programs/sum_to_n
