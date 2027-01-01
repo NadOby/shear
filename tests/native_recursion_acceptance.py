@@ -500,15 +500,6 @@ fn f(t: Ints) -> int:
     else:
         1 + f(t[0:len(t)])
 """, "no proven limit"),
-    ("a result that can be a list", RECORDS + """
-fn f(n: int in 0..) -> Ints:
-    if n == 0:
-        []
-    else:
-        [n, ...f(n - 1)]
-""", "its result can be a list"),
-    ("no result type", "fn f(n: int in 0..):\n    if n == 0:\n        0\n    else:\n        1 + f(n - 1)\n",
-     "its result can be a list"),
     ("a depth above it that changes", """
 fn g(n: int in 0..) -> int:
     if n == 0:
@@ -579,7 +570,7 @@ fn f(n: int in 0..) -> int:
         0
     else:
         1 + g(n - 1)[0]
-""", "its result can be a list"),
+""", "different parts"),
     ("a place that may be past the end", TREES + """
 fn f(trees: Trees, i: int in 0..) -> int:
     if i == 7:
@@ -613,6 +604,13 @@ fn f(trees: Trees, i: int in 0..) -> int:
     ("a place that moves by 0", TREES + """
 fn f(trees: Trees, i: int in 0..) -> int:
     1 + f(trees, i + 0) if i < len(trees) else 0
+""", "no proven limit"),
+    ("a contract of the caller that is one too weak", TREES + """
+fn f(trees: Trees, i: int in 0..) -> int:
+    with { requires: i <= len(trees) }
+    1 + g(trees, i + 1)
+fn g(trees: Trees, i: int in 0..) -> int:
+    f(trees, i) if i <= len(trees) else 0
 """, "no proven limit"),
     ("a test of another list", TREES + """
 fn f(trees: Trees, more: Trees, i: int in 0..) -> int:
@@ -708,7 +706,7 @@ def depths(directory):
 
 
 LAYERS = 24
-CIRCLE = 40
+CIRCLE = 20
 MISSING = """
 fn g(n: int) -> int:
     n

@@ -19,7 +19,7 @@ from shear.relations import relation_of
 from tests import native_functions_harness as native
 from tests import native_functions_fuzz as fuzz
 from tests.native_functions_acceptance import compare
-from tests.test_programs import PROGRAMS, program
+from tests.test_programs import PROGRAMS, formula, program
 
 TRANSLATOR, PROVEN = "experiments.native_programs", "experiments.native_functions"
 CASES = 40
@@ -51,6 +51,18 @@ def root(parents, node):
 def one_tuple(name, args):
     if name == "put" or name == "join" and root(args[0], args[1]) != root(args[0], args[2]):
         return 8 + 16 * len(args[0])
+    zero, one, two, three = ("number", 0), ("number", 1), 8 + 16 * 2, 8 + 16 * 3
+    if name == "joined":
+        return 0 if "full" in args else 8 + 16 * 4
+    if name == "power":
+        return two if args[1] == 0 else 0 if args[1] == 1 else three
+    if name == "plus":  # the formulas that it compares with are new lists too
+        a, b = args
+        return two if a == zero else 2 * two if b == zero else 2 * two + three
+    if name == "times":
+        a, b = args
+        return (2 * two if a == zero else 3 * two if b == zero or a == one else 4 * two if b == one
+                else 4 * two + three)
     grown = {"fizzbuzz": lambda limit, n, *_: limit + 1 - n,
              "reverse_from": lambda items, i, _done: len(items) - i,
              "digits": lambda n, _done: len(str(n))}.get(name)
@@ -117,6 +129,18 @@ COMPONENTS = {
     "join": lambda rng: (held := table(rng, 1), rng.randrange(len(held)), rng.randrange(len(held))),
     "count_roots": lambda rng: (held := table(rng), rng.randint(0, len(held)), rng.randrange(5)),
 }
+EMPTY = ("empty",)
+SMALL_TREES = EMPTY, ("branch", EMPTY, 2, EMPTY), ("branch", ("branch", EMPTY, -1, EMPTY), 3, EMPTY)
+SORTED_TREE = {
+    "contains": lambda rng: (rng.choice(SMALL_TREES), rng.randint(-2, 4)),
+    "joined": lambda rng: (rng.choice(("full", *SMALL_TREES)), 1, rng.choice(("full", *SMALL_TREES))),
+}
+DERIVATIVE = {
+    "plus": lambda rng: (formula(rng, 1), formula(rng, 1)),
+    "times": lambda rng: (formula(rng, 1), formula(rng, 1)),
+    "power": lambda rng: (formula(rng, 1), rng.randrange(4)),
+    "raised": lambda rng: (rng.randint(-3, 3), rng.randrange(9), 1),
+}
 # program -> (functions with a generator of arguments, cases beyond the native limits,
 # functions refused with the reason, also if it is in a function that they call, functions that never end)
 EXPECTED = {"basic": (BASIC, BASIC_LIMITS, {"factorial": NOT_TAIL, "fib": NOT_TAIL}, {"endless": (1,)}),
@@ -126,6 +150,10 @@ EXPECTED = {"basic": (BASIC, BASIC_LIMITS, {"factorial": NOT_TAIL, "fib": NOT_TA
             # They run with native_recursion, see tests/native_recursion_acceptance.py.
             "expressions": ({}, [], dict.fromkeys(
                 ("value_of", "sum_of", "product_of", "names_in", "names_from"), "mutual recursion"), {}),
+            # And these with tests/native_built_acceptance.py.
+            "sorted_tree": (SORTED_TREE, [], dict.fromkeys(
+                ("insert", "insert_all", "tree_of", "sum_between"), NOT_TAIL), {}),
+            "derivative": (DERIVATIVE, [], dict.fromkeys(("derivative", "value_at"), NOT_TAIL), {}),
             "graph": (GRAPH, [], dict.fromkeys(("add_new", "reach_from", "reachable"), READS_ITSELF), {}),
             "numbers": (NUMBERS, EDGES + [("quotient_from", (2**63 - 1, 1, 1, 1, 1), True)], {}, {})}
 

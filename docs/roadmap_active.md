@@ -45,8 +45,12 @@ needs a plan that the owner accepts first.
 
 **Open:**
 
-- Changing a table in place. Native code now copies the whole table for each update. Measure it
-  with step 4 and again before step 10, and do it only if a real program needs it.
+- Changing a table in place. Native code now copies the whole table for each update. Step 4
+  [measured it](experimental/GH-359.md#what-copying-a-table-costs): fine up to a few thousand items, and a tree that
+  shares its parts stays fast after that. So nothing asks for it yet. Measure again before step 10.
+- A limit for the size of built data. Native code cannot walk a tree that another function built, because no
+  contract can say how high it is or how many parts it has. A program can pass a limit along instead. The
+  compiler steps 8, 10 and 11 build trees and walk them, so decide before step 8 whether contracts get a word for it.
 - Cells, functions as values and functions that replace themselves in native code. The compiler
   may not need them, but programs that change while they run are a goal of SHEAR. Decide after
   step 6 whether they come before step 10.

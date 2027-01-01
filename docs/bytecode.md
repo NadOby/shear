@@ -441,7 +441,9 @@ is called. For example:
 - Strings can be held and compared. Their length, items and parts are refused.
 - A function may call itself as the last thing it does, which is a loop. It may also wait for its
   own result when an argument shows how often that can happen, such as `n - 1` down to 0 or a part of a
-  tree. The same holds for functions that call each other.
+  tree. The same holds for functions that call each other. If such a function builds a list or a tree, its
+  calls in one step must work on different parts of an argument.
+- A function cannot walk a list of lists that another function built, unless a number limits the walk.
 - `raise` is refused, except at the end of a `match` that names every shape.
 - The size of a result must be known before the call, or a proven contract must limit it.
 

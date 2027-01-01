@@ -1,0 +1,59 @@
+# A sorted tree of numbers. Each new tree shares all parts that did not change with the old one.
+
+type Tree =
+    Empty
+    Branch(left: Tree, value: int, right: Tree)
+record Numbers(items: int...)
+
+# The tree with one more number, or "full" if it would be deeper than limit.
+fn insert(tree: Tree, value: int, limit: int in 0..) -> Tree | "full":
+    match tree:
+        Empty:
+            "full" if limit == 0 else Branch(tree, value, tree)
+        Branch:
+            if limit == 0:
+                "full"
+            elif value < tree.value:
+                joined(insert(tree.left, value, limit - 1), tree.value, tree.right)
+            else:
+                joined(tree.left, tree.value, insert(tree.right, value, limit - 1))
+
+fn joined(left: Tree | "full", value: int, right: Tree | "full") -> Tree | "full":
+    if left == "full" or right == "full":
+        "full"
+    else:
+        Branch(left, value, right)
+
+# The tree with all numbers from place i on.
+fn insert_all(tree: Tree, items: Numbers, i: int in 0.., limit: int in 0..) -> Tree | "full":
+    if i < len(items):
+        let next = insert(tree, items[i], limit)
+        if next == "full":
+            "full"
+        else:
+            insert_all(next, items, i + 1, limit)
+    else:
+        tree
+
+fn tree_of(items: Numbers, limit: int in 0..) -> Tree | "full":
+    insert_all(Empty(), items, 0, limit)
+
+fn contains(tree: Tree, value: int) -> bool:
+    match tree:
+        Empty:
+            false
+        Branch:
+            if value == tree.value:
+                true
+            else:
+                contains(tree.left if value < tree.value else tree.right, value)
+
+# The numbers of a tree that are at least low and less than high, added up.
+fn sum_between(tree: Tree, low: int, high: int) -> int:
+    match tree:
+        Empty:
+            0
+        Branch:
+            let left = (sum_between(tree.left, low, high) if low < tree.value else 0)
+            let right = (sum_between(tree.right, low, high) if tree.value < high else 0)
+            left + right + (tree.value if low <= tree.value and tree.value < high else 0)
