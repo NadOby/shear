@@ -123,7 +123,7 @@ for a check of one call at run time with
 A function asks for it for all its calls with `on_unknown: check` (section 7).
 Writing to a cell with a type is another way.
 
-Values may be nested to any depth, such as a linked list with thousands of items. Cells take
+Data may be nested to any depth, such as a linked list with thousands of items. Cells take
 them too.
 
 ## 4. Updates while code runs

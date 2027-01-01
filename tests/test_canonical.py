@@ -292,6 +292,22 @@ class CanonicalIdempotenceTests(unittest.TestCase):
                 self.assertEqual({b"U": "tuple", b"L": "list"}[mark], kind)
             self.assertEqual(7, content)
 
+    def test_a_value_that_contains_itself(self) -> None:
+        one: list[object] = [1]
+        one.append((2, one))
+        two: dict[str, object] = {}
+        two["a"] = [{"b": two}]
+        for value, name in ((one, "list"), ((one,), "list"), (two, "dict")):
+            for function in (canonicalize, canonical_serialize):
+                with self.assertRaisesRegex(TypeError, f"a {name} that contains itself"):
+                    function(value)
+
+    def test_the_same_part_twice(self) -> None:
+        part, other = [1], {"a": 2}
+        self.assertEqual(canonicalize(([1], [[1], {"a": 2}, {"a": 2}])), canonicalize((part, [part, other, other])))
+        self.assertEqual(
+            canonical_serialize(([1], [[1], {"a": 2}, {"a": 2}])), canonical_serialize((part, [part, other, other])))
+
     def test_nested_maps(self) -> None:
         value: object = ()
         for _ in range(5_000):

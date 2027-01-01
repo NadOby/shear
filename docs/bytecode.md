@@ -398,6 +398,10 @@ machine.
 
 **Open:**
 
+- **Nested code still uses the host stack.** A function body nested a few
+  hundred levels deep exceeds the host recursion limit while it is loaded. Data
+  has no such limit since GH-295.
+
 - **Leaf inlining.** A chunk per leaf costs a push and a pop to run. Folding
   leaves into their parent would give up per-node precision for them; not
   done, since nothing needs it.

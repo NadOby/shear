@@ -70,6 +70,7 @@ def canonical_serialize(value: Any) -> bytes:
 
     written: list[bytes] = []
     pending = [value]
+    opened: set[int] = set()  # lists and maps, the only values that can contain themselves
 
     while pending:
         value = pending.pop()
@@ -104,6 +105,10 @@ def canonical_serialize(value: Any) -> bytes:
         elif isinstance(value, (tuple, list)):
             kind = b"U" if isinstance(value, tuple) else b"L"
             written.append(kind + _encode_length(len(value)))
+
+            if kind == b"L":
+                pending.append(_opened(value, opened))
+
             pending += reversed(value)
 
         elif isinstance(value, Mapping):
@@ -114,12 +119,16 @@ def canonical_serialize(value: Any) -> bytes:
             ]
             items.sort(key=lambda item: item[0])
             written.append(b"M" + _encode_length(len(items)))
+            pending.append(_opened(value, opened))
 
             for key, item in reversed(items):
                 pending += (item, _Written(key))
 
         elif isinstance(value, _Written):
             written.append(value.content)
+
+        elif isinstance(value, _End):
+            opened.remove(value.container)
 
         else:
             raise _unsupported(value)
@@ -134,6 +143,25 @@ class _Written:
 
     def __init__(self, content: bytes) -> None:
         self.content = content
+
+
+class _End:
+    """All parts of a list or map are written. It keeps the container's id."""
+
+    __slots__ = ("container",)
+
+    def __init__(self, container: int) -> None:
+        self.container = container
+
+
+def _opened(value: Any, opened: set[int]) -> _End:
+    if id(value) in opened:
+        raise TypeError(
+            f"a {type(value).__name__} that contains itself is no semantic value"
+        )
+
+    opened.add(id(value))
+    return _End(id(value))
 
 
 def _unsupported(value: Any) -> TypeError:
@@ -153,7 +181,9 @@ def canonicalize(value: Any) -> Any:
     not use the host's stack.
     """
 
-    opened: list[tuple[str, list[Any], list[Any]]] = []  # kind, parts to do (last first), done
+    # Kind, parts to do (last first), parts done, and the end of a list or map.
+    opened: list[tuple[str, list[Any], list[Any], _End | None]] = []
+    within: set[int] = set()
 
     while True:
         if isinstance(value, CanonicalNode):
@@ -186,18 +216,17 @@ def canonicalize(value: Any) -> Any:
                 raise _unsupported(value)
 
             parts.reverse()
-            done: list[Any] = []
-            opened.append((kind, parts, done))
-
-            if parts:
+            if not parts:
+                value = _closed(kind, [])
+            else:
+                end = None if kind == "tuple" else _opened(value, within)
+                opened.append((kind, parts, [], end))
                 value = parts.pop()
                 continue
 
-            value = _closed(*opened.pop())
-
         # One value is finished. It closes every container that it ends.
         while opened:
-            kind, parts, done = opened[-1]
+            kind, parts, done, end = opened[-1]
             done.append(value)
 
             if parts:
@@ -205,12 +234,15 @@ def canonicalize(value: Any) -> Any:
                 break
 
             opened.pop()
-            value = _closed(kind, parts, done)
+            value = _closed(kind, done)
+
+            if end is not None:
+                within.remove(end.container)
         else:
             return value
 
 
-def _closed(kind: str, _parts: list[Any], done: list[Any]) -> CanonicalNode:
+def _closed(kind: str, done: list[Any]) -> CanonicalNode:
     if kind != "map":
         return _node(kind, tuple(done))
 
