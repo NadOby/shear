@@ -1,0 +1,126 @@
+# One right answer for each task of tasks.py, for tests/test_usability.py. Agents of a trial must not see it.
+
+fn clamp(n: int, low: int, high: int) -> int:
+    low if n < low else high if high < n else n
+
+fn triangle(n: int in 0..) -> int:
+    triangle_from(n, 0)
+
+fn triangle_from(n: int in 0.., total: int) -> int:
+    total if n == 0 else triangle_from(n - 1, total + n)
+
+fn even(n):
+    n == 0 if n < 2 else even(n - 2)
+
+fn count_even(items):
+    count_even_from(items, 0, 0)
+
+fn count_even_from(items, i, count):
+    if i < len(items):
+        count_even_from(items, i + 1, count + 1 if even(items[i]) else count)
+    else:
+        count
+
+fn only_positive(items):
+    positive_from(items, 0, [])
+
+fn positive_from(items, i, done):
+    if i < len(items):
+        positive_from(items, i + 1, [...done, items[i]] if 0 < items[i] else done)
+    else:
+        done
+
+fn position_of(items, wanted):
+    position_from(items, wanted, 0)
+
+fn position_from(items, wanted, i):
+    if i < len(items):
+        i if items[i] == wanted else position_from(items, wanted, i + 1)
+    else:
+        none
+
+fn interleave(a, b):
+    interleave_from(a, b, 0, [])
+
+fn interleave_from(a, b, i, done):
+    interleave_from(a, b, i + 1, [...done, a[i], b[i]]) if i < len(a) else done
+
+type Event =
+    In(n: int in 0..)
+    Out(n: int in 0..)
+    Lost(n: int in 0..)
+
+record Events(items: Event...)
+
+fn stock_after(events: Events, start: int in 0..) -> tuple:
+    stock_from(events, 0, start, 0)
+
+fn stock_from(events: Events, i: int in 0.., stock: int in 0.., away: int in 0..) -> tuple:
+    if i < len(events):
+        let event = events[i]
+        match event:
+            In:
+                stock_from(events, i + 1, stock + event.n, away)
+            Out:
+                if event.n <= stock:
+                    stock_from(events, i + 1, stock - event.n, away)
+                else:
+                    stock_from(events, i + 1, stock, away + 1)
+            Lost:
+                if event.n <= stock:
+                    stock_from(events, i + 1, stock - event.n, away)
+                else:
+                    stock_from(events, i + 1, 0, away)
+    else:
+        [stock, away]
+
+fn totals(orders):
+    totals_from(orders, 0, [])
+
+fn totals_from(orders, i, done):
+    if i < len(orders):
+        totals_from(orders, i + 1, with_order(done, 0, orders[i][0], orders[i][1]))
+    else:
+        done
+
+fn with_order(done, at, customer, amount):
+    if at == len(done):
+        [...done, [customer, 1, amount]]
+    elif done[at][0] == customer:
+        [...done[:at], [customer, done[at][1] + 1, done[at][2] + amount], ...done[at + 1:]]
+    else:
+        with_order(done, at + 1, customer, amount)
+
+fn journey(commands):
+    journey_from(commands, 0, 0, 0, 0, 1, 0)
+
+fn size(n):
+    n if 0 <= n else 0 - n
+
+fn journey_from(commands, i, x, y, right, up, far):
+    if i < len(commands):
+        let command = commands[i]
+        if command == "left":
+            journey_from(commands, i + 1, x, y, 0 - up, right, far)
+        elif command == "right":
+            journey_from(commands, i + 1, x, y, up, 0 - right, far)
+        else:
+            let x2 = x + command * right
+            let y2 = y + command * up
+            let now = size(x2) + size(y2)
+            journey_from(commands, i + 1, x2, y2, right, up, now if far < now else far)
+    else:
+        [[x, y], far]
+
+fn chain(bosses, person):
+    chain_from(bosses, person, [])
+
+fn chain_from(bosses, person, done):
+    if person == none:
+        done
+    elif person < 0 or len(bosses) <= person:
+        raise("nobody", person)
+    elif position_of(done, person) != none:
+        raise("circle", person)
+    else:
+        chain_from(bosses, bosses[person], [...done, person])

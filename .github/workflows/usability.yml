@@ -1,0 +1,75 @@
+name: Usability trial
+
+# Small models write SHEAR programs with only the help and the errors of the command (GH-373).
+# Only by hand: it takes long, its results differ from run to run, and it must never block a merge.
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Models of ollama, as a JSON list"
+        required: false
+        default: '["qwen2.5-coder:3b", "qwen2.5-coder:7b", "qwen3:4b"]'
+      tasks:
+        description: "Names of tasks in tools/usability/tasks.py, as a JSON list"
+        required: false
+        default: '["clamp", "triangle", "count_even", "only_positive", "position_of", "interleave"]'
+      attempts:
+        description: "Attempts for each task"
+        required: false
+        default: "4"
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    name: ${{ matrix.model }} ${{ matrix.task }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        model: ${{ fromJSON(inputs.models) }}
+        task: ${{ fromJSON(inputs.tasks) }}
+
+    env:
+      MODEL: ${{ matrix.model }}
+      TASK: ${{ matrix.task }}
+      ATTEMPTS: ${{ inputs.attempts }}
+      OLLAMA_MODELS: ${{ github.workspace }}/.ollama-models
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Names without characters that files cannot have
+        run: echo "SAFE=$(printf '%s' "$MODEL-$TASK" | tr -c 'A-Za-z0-9.-' '_')" >> "$GITHUB_ENV"
+
+      - uses: actions/cache@v6
+        with:
+          path: .ollama-models
+          key: ollama-${{ matrix.model }}
+
+      - name: Start ollama and fetch the model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama || true
+          mkdir -p "$OLLAMA_MODELS"
+          nohup ollama serve > ollama.log 2>&1 &
+          for _ in $(seq 60); do curl -fs localhost:11434/api/version && break; sleep 1; done
+          ollama pull "$MODEL" > pull.log 2>&1 || { tail -5 pull.log; exit 1; }
+
+      - name: Let the model write
+        run: |
+          python -B -m tools.usability.trial --model "$MODEL" --task "$TASK" --attempts "$ATTEMPTS" \
+            --out usability | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: usability-${{ env.SAFE }}
+          path: usability

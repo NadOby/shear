@@ -393,6 +393,7 @@ the one that uses it.
   for building one, [graph.sr](../programs/graph.sr) and
   [components.sr](../programs/components.sr) for work on graphs. The last two need the types in
   [shared/graphs.sr](../programs/shared/graphs.sr), so name [both files](syntax.md#9-running-a-program).
+- The language in one page: `python3 -m shear --language`. With more detail: [learn.sr](learn.sr).
 - All of the syntax: [syntax.md](syntax.md). All rules of contracts:
   [checked_types.md](checked_types.md).
 - A program can change itself while it runs, which is what SHEAR is made for:

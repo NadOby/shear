@@ -613,6 +613,9 @@ python3 -m shear --check FILE.sr ...                 # says all that is wrong, w
 python3 -m shear --check --json FILE.sr ...          # the same as data
 ```
 
+`python3 -m shear --language` prints [the language in one page](../shear/language.sr), for whoever has only the
+command. A test runs its examples.
+
 Every problem has its file, line and column, and a hint if it is known what to write instead. With `--json`
 the output is a list of objects with `file`, `line`, `column`, `message` and `hint`, which is empty if there
 is no problem. What is not known is `null`.
