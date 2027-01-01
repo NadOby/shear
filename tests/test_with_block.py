@@ -521,6 +521,7 @@ class KnowledgeTests(Case):
             ("[...s, x]", "len(s) == 0 or result[0] == x", False),
             ("[x, ...s, y]", "result[0] == x", True),
             ("[x, ...s[1:], y]", "result[0] == x", True),
+            ("[...[x, ...[y, ...s]], x]", "result[1] == y", True),
             ("[...[x, ...[y, x][0:1]], y]", "result[0] == x", True),
             ("[...[x, ...[y, x][0:1]], y]", "result[2] == x", False),
             ("[x, ...s, y]", "result[1] == y", False),
