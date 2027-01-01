@@ -654,6 +654,8 @@ def examine(image, name, args, expected, need, kept=True, entrance=tuple):
             assert status == native.OK, f"status {status}, expected success"
             value = image.decode(cell, regions)
             assert native.exact(value) == expected[1], f"different result {value!r:.200}"
+        elif expected[0] == "unsupported":  # random code can make a number of more than 64 bits
+            assert status == native.UNSUPPORTED and cell == blank, f"status {status}, expected unsupported"
         else:
             assert status == native.LANGUAGE, f"status {status}, expected a language error"
             assert image.error(out, regions) == expected[1], "different language error"
