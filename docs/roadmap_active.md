@@ -34,7 +34,8 @@ Each step makes the next one possible or cheaper.
 | 11 | Parser in SHEAR | Needs steps 4 and 9 |
 | 12 | Proof search in SHEAR, then programs that start by themselves | New programs need new proofs, so a compiler without Python needs the search |
 
-Write two or three small programs for each new native feature.
+Write two or three small programs for each new native feature. After each step, scan for
+[corner cases](corner_cases.md). The first scan comes after step 4, and covers steps 1 to 4.
 
 There is no C program in between that starts native code. Programs that start by themselves
 wait until SHEAR makes them without Python. Until then the tests load the native code.
