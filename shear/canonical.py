@@ -128,7 +128,7 @@ def canonical_serialize(value: Any) -> bytes:
             written.append(value.content)
 
         elif isinstance(value, _End):
-            opened.remove(value.container)
+            opened.remove(id(value.container))
 
         else:
             raise _unsupported(value)
@@ -146,11 +146,11 @@ class _Written:
 
 
 class _End:
-    """All parts of a list or map are written. It keeps the container's id."""
+    """The end of a list or map. It keeps the container, so no other object gets its id."""
 
     __slots__ = ("container",)
 
-    def __init__(self, container: int) -> None:
+    def __init__(self, container: Any) -> None:
         self.container = container
 
 
@@ -161,7 +161,7 @@ def _opened(value: Any, opened: set[int]) -> _End:
         )
 
     opened.add(id(value))
-    return _End(id(value))
+    return _End(value)
 
 
 def _unsupported(value: Any) -> TypeError:
@@ -237,7 +237,7 @@ def canonicalize(value: Any) -> Any:
             value = _closed(kind, done)
 
             if end is not None:
-                within.remove(end.container)
+                within.remove(id(end.container))
         else:
             return value
 

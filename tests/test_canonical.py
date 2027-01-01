@@ -2,6 +2,7 @@
 
 import dataclasses
 import unittest
+from collections.abc import Mapping
 
 from shear import (
     semantic_equal,
@@ -307,6 +308,26 @@ class CanonicalIdempotenceTests(unittest.TestCase):
         self.assertEqual(canonicalize(([1], [[1], {"a": 2}, {"a": 2}])), canonicalize((part, [part, other, other])))
         self.assertEqual(
             canonical_serialize(([1], [[1], {"a": 2}, {"a": 2}])), canonical_serialize((part, [part, other, other])))
+
+    def test_parts_made_on_demand(self) -> None:
+        class Made(Mapping):  # its parts exist only while they are read
+            def __init__(self, depth: int) -> None:
+                self.depth = depth
+
+            def __getitem__(self, key: str) -> object:
+                return Made(self.depth - 1) if self.depth else [[], [[]]]
+
+            def __iter__(self):
+                return iter("ab")
+
+            def __len__(self) -> int:
+                return 2
+
+        def plain(depth: int) -> object:
+            return {key: plain(depth - 1) if depth else [[], [[]]] for key in "ab"}
+
+        self.assertEqual(canonicalize(plain(6)), canonicalize(Made(6)))
+        self.assertEqual(canonical_serialize(plain(6)), canonical_serialize(Made(6)))
 
     def test_nested_maps(self) -> None:
         value: object = ()
