@@ -189,7 +189,8 @@ compares native code with the hosted machine, and fails if a function has no exp
 `tests/native_contracts_acceptance.py` does the same for functions that need their contract.
 
 The programs of `shear/examples/` are text files too. Their expected results stay in the Python
-modules beside them. Three are still built in Python, because frozen results depend on them: the
+modules beside them. Since GH-334, 22 of them have types and contracts. The other four replace
+their own functions while they run. Three are still built in Python, because frozen results depend on them: the
 compiler, `instrument` and `bootstrap`.
 
 ## 6. Acceptance tests

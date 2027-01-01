@@ -2,5 +2,5 @@
 
 cell `counter.cell`: int in 0.. = 0
 
-fn `counter.increment`():
+fn `counter.increment`() -> int in 0..:
     `counter.cell` += 1

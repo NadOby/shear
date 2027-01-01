@@ -1,8 +1,8 @@
 # make_adder(n) returns an anonymous function that captures n by value and adds it to its argument
 # after the creating call has returned.
 
-fn apply_adder(n, x):
+fn apply_adder(n: int, x: int):
     apply(make_adder(n), [x])
 
-fn make_adder(n):
+fn make_adder(n: int):
     closure(x) captures(n): n + x
