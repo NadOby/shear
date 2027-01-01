@@ -382,19 +382,15 @@ SHEAR-compiler-produced chunk only through host-internal, fail-closed
 admission bound to its semantic node and version, with observed compiler
 provenance and structural verification. This does not authorize arbitrary
 program-supplied bytecode or introduce a program-visible installation
-operation. Task 30 specifies and integrates the admission mechanism;
-this architectural permission is not a claim that the current experimental
-route is a complete hosted execution implementation.
+operation. Tasks 30 and 31 implemented it ([hosted_bootstrap.md](hosted_bootstrap.md)).
 
 Roadmap task 8 resolved the original self-hosting question by having the
 compiler written in SHEAR emit bytecode as ordinary tuple data. Roadmap
 task 10 then added an interpreter written in SHEAR that executes those
 tuples. Task 17 extends both paths with closure bytecode.
 
-Task 20 deliberately does not extend those self-hosted paths with `CATCH` or
-`FAIL`: the embedded compiler remains limited to `self_hosting.LOWERED`, and
-the SHEAR-written VM keeps its existing `vm_trap`. Supporting program-visible
-errors in those paths is a follow-up (error_handling.md section 13).
+The compiler written in SHEAR also emits `CATCH`, `FAIL` and `RAISE`. The machine written
+in SHEAR does not run them and keeps its `vm_trap` (section 9).
 
 Thus a program can produce and execute bytecode without making bytecode part
 of semantic state or granting arbitrary emitted chunks directly to the host

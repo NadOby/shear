@@ -1,6 +1,7 @@
 # GH-123 – Vision-to-Capability Matrix
 
-Status: Architecture and T5 acceptance independently approved; D123-7c and D123-8 owner-authorized. Execute evidence pending.
+Status: history. [GH-123](https://github.com/NadOby/shear/issues/123) was closed on 2026-12-25.
+The matrix shows the state before the implementation. For the result see the [scoped measurements](experimental/GH-123-QUALIFICATION.md).
 Branch: `task/123-complete-constraints`.
 Original baseline: `f994a2d59b0f6f890f4800effe209d88e1c838c1`.
 Construction approval baseline: `9c4ef2839d8b04f1a9f63d961707c3967ee1bba1`.

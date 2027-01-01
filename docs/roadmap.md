@@ -28,7 +28,8 @@ transitions; it is a checkpoint of claims, not evidence.
 
 Run the local checks in [AGENTS.md](../AGENTS.md) while iterating.
 Batch commits for CI at integration checkpoints. Review can inspect local
-commits. Verify required hosted checks before publication.
+commits. Before a merge every CI job must have passed on the last commit, also
+those that GitHub does not require.
 
 **Decided.** No role may assume write access to GitHub or to the repository.
 A role states in its reply what it needs to write, and when it lacks the
@@ -837,6 +838,10 @@ mutation targets are carried or dropped by the task 19 rule.
 
 ## Later
 
+This list is from before the hosted bootstrap, which is done. Since then records, types,
+contracts and native code have begun. What comes next is in the
+[order of work](roadmap_active.md#order-of-work).
+
 - Systems data: structs, arrays and references between cells, with layout
   changes handled by converters. Postponed by the owner; records would come
   first.
@@ -851,7 +856,7 @@ mutation targets are carried or dropped by the task 19 rule.
   constraining its detail (error_handling.md section 13).
 - Syntax and tooling notes (syntax_notes.md): graph and IR views next to
   the source view of task 11, and a language server built on the compiler and
-  VM (corpus.md section 7), evaluated first as a tool powered by SHEAR. Part
+  VM (corpus.md section 8), evaluated first as a tool powered by SHEAR. Part
   of the IDE tooling deferred below; Provisional research only.
 - The program root and modules (ownership_model.md §13), when explicit
   modules or libraries need them.
@@ -874,7 +879,7 @@ mutation targets are carried or dropped by the task 19 rule.
 - Long-term direction (README, "Design philosophy"): DSLs and malleability,
   compiling new language structures at run time, composing libraries, and
   applications as libraries. Not scheduled. The design canaries
-  (corpus.md section 7) identify the prerequisites that block each probe and
+  (corpus.md section 8) identify the prerequisites that block each probe and
   when those probes become relevant; the owner and this roadmap decide
   whether and when a prerequisite is due.
 

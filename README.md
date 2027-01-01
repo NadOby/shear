@@ -1,5 +1,7 @@
 # SHEAR
 
+**New to SHEAR?** [Write a program](docs/guide.md) in a few minutes.
+
 **Continuing development?** Start with the [session handoff](handoff.md).
 Portable [development skills](docs/development_skills.md) also work from a terminal.
 
@@ -850,7 +852,7 @@ rather than compiler construction:
 - unusual applications built as libraries: a new application domain should
   normally need library code, not new primitives.
 
-Unusual programs of these kinds are design tests (docs/corpus.md section 7).
+Unusual programs of these kinds are design tests (docs/corpus.md section 8).
 A failure identifies a design pressure to investigate: it may justify a
 language change, a library or opaque boundary, or no action yet.
 

@@ -1,6 +1,6 @@
 # Generic Semantic-Record Construction – C10
 
-Status: Independently reviewed; D123-8 owner-approved.
+Status: implemented as `record` (D123-8). The text below is the approved plan.
 Issue: GH-123.
 Branch: `task/123-complete-constraints`.
 Inspection baseline: `8cedf3eb21ef797fa9ea3e02aff9130162c3881a`.

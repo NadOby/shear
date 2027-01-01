@@ -17,9 +17,15 @@ Task 17 extended this path with lexical closures. The interpreter therefore
 has its own semantic representation of callable values rather than depending
 on the host Python `Closure` record.
 
-Roadmap task 20 adds `catch` and `raise` to the host language and machine but
-does not extend this self-hosted compiler/VM path with them. That remains a
-follow-up (sections 4 and 7).
+Roadmap task 20 added `catch` and `raise` to the host language and machine.
+The compiler written in SHEAR knows them since task 30, this interpreter does
+not (sections 4 and 8).
+
+**Decided:**
+
+This interpreter gets no new work until its use is known
+([#341](https://github.com/NadOby/shear/issues/341)). [bytecode.md](bytecode.md)
+section 9 shows what each machine runs.
 
 ## 1. Reflection and indirect calls
 
@@ -91,14 +97,12 @@ The interpreter handles:
     INT TUPLE ADD SUB MUL LT EQ
     LEN ITEM SLICE CONCAT MKTUPLE
     CALL REFCHECK APPLY APPLYV REF CLOSURE
-    LETCHECK LETBIND
+    LETCHECK LETBIND INSPECT RECORD
 
 This is the pure subset of the bytecode instruction set needed by the
 self-hosted compiler and closure tests.
 
-Task 20 does not enlarge this subset. The embedded compiler remains limited
-to `self_hosting.LOWERED`, and the SHEAR-written VM therefore does not yet
-need handler state or the host machine's `CATCH`/`FAIL` instructions.
+It has no handler state, and so no `CATCH` and `FAIL`.
 
 ## 3. Callable representation
 
@@ -159,9 +163,7 @@ Each deviation has tests defining the current behaviour.
 - **`READ`, `WRITE`, `CODE`, `LINKS`, `CATCH`, `FAIL` and `RAISE` are not
   interpreted.** Functions containing unsupported instructions can have
   chunks constructed by the host compiler, but execution by this VM traps at
-  the unsupported instruction. The embedded compiler does not currently emit
-  task-20 `CATCH` or `FAIL` because `catch` and `raise` are outside
-  `self_hosting.LOWERED`.
+  the unsupported instruction.
 - The VM's closure value contains expanded bytecode and a captured link table,
   while the host closure contains semantic graph identities. The two paths
   are required to agree observably over the subset the interpreted VM
@@ -296,10 +298,9 @@ than the predicted 25 s.
 - **`CODE` and `LINKS` by reference** for a genuinely meta-circular
   interpreter, and how the regress of an interpreter running itself should
   terminate.
-- **Task-20 error handling in the self-hosted path.** The host language now
-  has explicit `raise` and catchable error values, but the embedded compiler
-  does not lower `catch`/`raise` and this interpreter has no handler stack or
-  `CATCH`/`FAIL` implementation. Extending both together would let `vm_trap`
+- **Error handling.** The compiler lowers `catch` and `raise`, but this
+  interpreter has no handler stack and no `CATCH`, `FAIL` or `RAISE`. Adding
+  them would let `vm_trap`
   construct the intended semantic error instead of triggering an unrelated
   host operation, and would let interpreted programs observe failures with
   the same `("ok", value)` / `("failed", error)` protocol as the host VM.
@@ -311,4 +312,4 @@ D3 decides that the host may execute authenticated, SHEAR-compiler-produced
 per-node artifacts through internal admission bound to semantic node,
 version and observed producer provenance (bytecode.md section 8).
 Arbitrary program-supplied bytecode remains outside that permission.
-Task 30 owns the integrated admission implementation.
+Task 30 implemented it ([hosted_bootstrap.md](hosted_bootstrap.md)).

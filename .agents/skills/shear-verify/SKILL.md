@@ -15,6 +15,11 @@ Git checkout; the golden check requires Git history and `origin/main`.
 
 ## Selecting checks
 
+CI runs the full suite for every pull request. Before a push run only what the
+change affects, as listed in the [contributor reference](../../../docs/contributor_reference.md#testing).
+Without access to CI run `all` and then the other commands that
+[AGENTS.md](../../../AGENTS.md) lists, which `all` does not include.
+
 Use the command line below to select checks. `all` runs them in this order:
 documentation, lanes, probes, golden. Execution stops at the first failing
 check and returns its exit status.

@@ -1,6 +1,6 @@
 # Content duplication and bootstrap baseline
 
-**Status: Provisional (Plan, roadmap task 23, issue #60).**
+**Status: done** (roadmap task 23, issue #60). The numbers are measurements of that time.
 
 This is a measurement task, not a refactor. Its purpose is to provide
 evidence for task 26's consolidation decision and task 29's execution-route

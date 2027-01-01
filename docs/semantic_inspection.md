@@ -1,6 +1,6 @@
 # Semantic Inspection Interface
 
-Status: Independently approved read-only interface; D123-7c owner-authorized.
+Status: implemented as `inspect` (D123-7c). The text below is the approved plan.
 Issue: GH-123.
 Decisions: D123-7a, D123-7b, D123-7c.
 Scope: Generic SHEAR language facilities, not constraint-specific execution.
@@ -550,9 +550,8 @@ Implementation must still establish:
 - Compiler, verifier and VM consistency.
 - Preservation of existing tuple behavior and golden records.
 
-C10 semantic-record reconstruction remains unresolved
-and requires its own architectural decision or a
-demonstration of sufficient existing generic facilities.
+C10 semantic-record reconstruction was decided later
+(D123-8, [semantic_record_construction.md](semantic_record_construction.md)).
 
 The independently approved 18-module, 78-test T5
 acceptance contract remains unchanged.

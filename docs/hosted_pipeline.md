@@ -1,6 +1,6 @@
 # Hosted Bootstrap Pipeline – Task 30
 
-**Status: Provisional Plan contract; D3/D4 Decided.**
+**Status: implemented** ([hosted_bootstrap.md](hosted_bootstrap.md)). This is the contract as it was planned.
 
 Issue #66. Baseline: `main` at `c1a4596`. This specification defines the implementation and acceptance boundary for roadmap Task 30. It does not amend D3 or D4 in `docs/roadmap.md`.
 

@@ -1,6 +1,7 @@
 # GH-123 Complete Acceptance Coverage
 
-Status: Independently approved T1–T9 and expanded T5 acceptance; bounded Resolve synchronization pending independent review.
+Status: history. [GH-123](https://github.com/NadOby/shear/issues/123) was closed on 2026-12-25.
+This is its acceptance plan, kept as it was approved.
 Baseline: f994a2d59b0f6f890f4800effe209d88e1c838c1.
 Approved decisions: D123-7c and D123-8.
 
