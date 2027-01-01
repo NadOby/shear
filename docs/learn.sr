@@ -103,8 +103,8 @@ type UInt = int in 0..
 type Percent = int in 0..100
 
 # Types are optional. For each call that names the function they are proven before anything runs.
-# A call through a function value (section 6) is checked when it happens. Other mistakes, such as an
-# index that is too large, also fail when they happen.
+# A call through a function value or inside a `closure` (section 6) is checked when it happens. Other
+# mistakes, such as an index that is too large, also fail when they happen.
 fn cents(euros: UInt, percent: Percent) -> UInt:
     euros * percent
 
