@@ -417,3 +417,38 @@ machine.
 
 - **Chunk lifetime is the value's.** Nothing bounds the number of chunks
   alive at once except the values themselves.
+
+## 9. Where each instruction runs
+
+The Python compiler and the compiler written in SHEAR produce the same instructions for every
+node. What differs is the machine that runs them.
+
+| Instructions | Python machine | Machine in SHEAR | Native code | What they are for |
+|---|---|---|---|---|
+| `LIT` `ARG` `EVAL` `GOTO` `BRANCH` `LETCHECK` `LETBIND` `END` | yes | yes | yes | values, names and order |
+| `INT` `TUPLE` `ADD` `SUB` `MUL` `LT` `EQ` | yes | yes | yes | numbers and comparison |
+| `LEN` `ITEM` `SLICE` `CONCAT` `MKTUPLE` | yes | yes | yes | lists |
+| `CALL` | yes | yes | yes | calls of a known function |
+| `POP` | yes | yes | no | a value that is not used. Native code therefore refuses a `seq` of two or more values |
+| `INSPECT` `RECORD` | yes | yes | no | looking into values and building them |
+| `REF` `REFCHECK` `CLOSURE` `APPLY` `APPLYV` | yes | yes | no | functions as values |
+| `READ` `WRITE` | yes | no | no | cells |
+| `CATCH` `FAIL` `RAISE` | yes | no | no | errors that a program makes or handles |
+| `CODE` `LINKS` `QUOTE` `FUNCTION` | yes | no | no | code as data |
+| `ACTIVATE` `TRIAL` | yes | no | no | programs that change themselves |
+
+`tests/test_instruction_routes.py` compares this table with both machines and with the native
+translator.
+
+A yes for native code has limits. What does not fit is refused, when it is translated or when it
+is called. For example:
+
+- Integers have 64 bits.
+- Strings can be held and compared. Their length, items and parts are refused.
+- A function may call itself only in the forms that the translator turns into loops. Functions
+  must not call each other in a circle.
+- The size of a result must be known before the call, or a proven contract must limit it.
+
+The pages of [GH-274](experimental/GH-274.md), [GH-316](experimental/GH-316.md) and
+[GH-329](experimental/GH-329.md) give the details. The
+[order of work](roadmap_active.md#order-of-work) says what comes next.
