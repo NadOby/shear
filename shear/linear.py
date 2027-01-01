@@ -4,21 +4,24 @@ A ``Form`` is a sum such as ``2*a - b + 3``. Its atoms are hashable names of int
 that do not change. A relation is ``("le", form)``, the form is at most 0, or
 ``("ne", form)``, it is not 0. ``contradictory`` answers True only if no integers satisfy
 all relations. A claim is proven by adding its opposite: if that is contradictory, the
-claim holds. False means that nothing was found.
+claim holds. False means that they can be true, None that the search was given up.
 
-The method is Fourier-Motzkin elimination: two rows with opposite signs of an atom give a
-row without it. Rows are divided by the common divisor of their factors and rounded, which
-uses that the atoms are integers.
+The method looks for numbers that satisfy everything: the simplex method, in exact integers.
+If there are none, the relations are contradictory. It first looks for fractions. If it finds
+some where an integer is needed, or a form that is 0 and must not be, it splits the question
+in two. No relation is forgotten, so one more relation never hides a contradiction, unless the
+work reaches its limit.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import gcd
-from typing import Any, Iterable, Iterator
+from fractions import Fraction
+from math import floor, gcd
+from typing import Any, Iterable
 
-ROWS = 200  # kept at a time; the others are forgotten
-STEPS = 10_000  # rows made for one answer
+WORK = 1_000_000  # factors made for one answer; a large one counts as several
+SPLITS = 12  # one inside the other
 BITS = 512  # of a number in a row
 
 
@@ -86,73 +89,128 @@ class _Spent(Exception):
     """Too much work for one answer."""
 
 
-class _Rows:
-    """Rows ``terms + constant <= 0``, with the greatest constant for the same terms."""
+class _Work:
+    def __init__(self, left: int) -> None:
+        self.left = left
 
-    def __init__(self, steps: Iterator[int]) -> None:
-        self.held: dict[frozenset, int] = {}
-        self.false = False
-        self.steps = steps
+    def spend(self, factors: int, size: int = 0) -> None:
+        """``size`` is the number of bits in a factor."""
 
-    def add(self, form: Form) -> None:
-        if next(self.steps, None) is None:
+        self.left -= (factors + 1) * (1 + size // 64)
+
+        if self.left < 0:
             raise _Spent
 
-        terms, constant = form.terms, form.constant
 
-        if not terms:
-            self.false = self.false or constant > 0
-            return
+def _rows(forms: Iterable[Form]) -> dict[tuple, int] | None:
+    """The greatest constant of each sum, or None if one is above 0 without atoms.
 
-        divisor = gcd(*(factor for _, factor in terms))
+    A row is divided by the common divisor of its factors. The constant is then rounded up,
+    because the rest of the sum is an integer.
+    """
 
-        if divisor > 1:
-            terms = frozenset((atom, factor // divisor) for atom, factor in terms)
-            constant = -(-constant // divisor)
-
-        if constant.bit_length() > BITS or any(factor.bit_length() > BITS for _, factor in terms):
-            return
-
-        if terms in self.held:
-            self.held[terms] = max(constant, self.held[terms])
-        elif len(self.held) < ROWS:
-            self.held[terms] = constant
-
-
-def _no_solution(forms: Iterable[Form], steps: Iterator[int]) -> bool:
-    rows = _Rows(steps)
+    held: dict[tuple, int] = {}
 
     for form in forms:
-        rows.add(form)
+        if not form.terms:
+            if form.constant > 0:
+                return None
 
-    while rows.held and not rows.false:
-        above: dict[Any, int] = {}
-        below: dict[Any, int] = {}
+            continue
 
-        for terms in rows.held:
-            for name, factor in terms:
-                side = above if factor > 0 else below
-                side[name] = side.get(name, 0) + 1
+        divisor = gcd(*(factor for _, factor in form.terms))
+        terms = tuple(sorted((atom, factor // divisor) for atom, factor in form.terms))
+        constant = -(-form.constant // divisor)
+        held[terms] = max(constant, held.get(terms, constant))
 
-        # The atom that makes the fewest new rows goes first.
-        chosen = min(dict.fromkeys((*above, *below)), key=lambda name: above.get(name, 0) * below.get(name, 0))
-        up: list[tuple[int, Form]] = []
-        down: list[tuple[int, Form]] = []
-        old, rows.held = rows.held, {}
+    return held
 
-        for terms, constant in old.items():
-            factor = next((factor for name, factor in terms if name == chosen), 0)
 
-            if factor:
-                (up if factor > 0 else down).append((abs(factor), Form(terms, constant)))
-            else:
-                rows.held[terms] = constant
+def _point(forms: Iterable[Form], work: _Work) -> dict[int, Fraction] | None:
+    """Numbers, maybe fractions, that make each form at most 0. None if there are none.
 
-        for a, high in up:
-            for b, low in down:
-                rows.add(high.times(b).plus(low, a))
+    Each row gets a name for its distance from 0, which may not be negative. A row says what
+    one name is, as ``(factors, constant, divisor)``: the sum of the others, divided. All names
+    that are not explained by a row count as 0. While a distance is negative, it changes its
+    place with a name in its row that can raise it. If there is none, nothing satisfies the
+    row. Taking the first of several always ends.
+    """
 
-    return rows.false
+    held = _rows(forms)
+
+    if held is None:
+        return None
+
+    atoms = {atom for terms in held for atom, _ in terms}
+    first = max(atoms, default=-1) + 1  # the names from here on are distances
+    rows = {first + at: ({atom: -factor for atom, factor in terms}, -constant, 1)
+            for at, (terms, constant) in enumerate(held.items())}
+
+    while True:
+        low = min((name for name, (_, constant, _) in rows.items() if constant < 0 and name >= first), default=None)
+
+        if low is None:
+            return {atom: Fraction(*rows[atom][1:]) if atom in rows else Fraction(0) for atom in atoms}
+
+        factors, constant, divisor = rows.pop(low)
+        raising = min((name for name, factor in factors.items() if name < first or factor > 0), default=None)
+
+        if raising is None:
+            return None
+
+        # divisor * low = factor * raising + others + constant, solved for ``raising``.
+        factor = factors[raising]
+        sign = 1 if factor > 0 else -1
+        made = {name: -sign * other for name, other in factors.items() if name != raising}
+        made[low] = sign * divisor
+        constant, divisor = -sign * constant, sign * factor
+        rows[raising] = made, constant, divisor
+
+        for name, (others, other, by) in rows.items():
+            if name == raising or raising not in others:
+                continue
+
+            work.spend(len(others) + len(made), by.bit_length() + divisor.bit_length())
+            times = others[raising]
+            found = {one: value * divisor for one, value in others.items() if one != raising}
+
+            for one, value in made.items():
+                found[one] = found.get(one, 0) + times * value
+
+            other, by = other * divisor + times * constant, by * divisor
+            common = gcd(other, by, *found.values())
+            rows[name] = {one: value // common for one, value in found.items() if value}, other // common, by // common
+
+
+def _impossible(forms: list[Form], apart: list[Form], work: _Work, splits: int) -> bool:
+    """Whether no integers make each of ``forms`` at most 0 and none of ``apart`` 0."""
+
+    work.spend(sum(len(form.terms) for form in forms))  # also if nothing has to be exchanged
+    point = _point(forms, work)
+
+    if point is None:
+        return True
+
+    sides = None
+
+    for form in apart:
+        if form.constant + sum(factor * point.get(atom, 0) for atom, factor in form.terms) == 0:
+            sides = form + 1, NOTHING - form + 1
+            break
+    else:
+        for name, value in point.items():
+            if value.denominator > 1:
+                sides = atom(name) - floor(value), number(floor(value) + 1) - atom(name)
+                break
+
+    if sides is None:
+        return False
+
+    if not splits:
+        raise _Spent
+
+    return all(
+        _impossible([*forms, side], apart, work, splits - 1) for side in sides)
 
 
 def _numbered(relations: Iterable[Relation]) -> list[Relation]:
@@ -167,36 +225,17 @@ def _numbered(relations: Iterable[Relation]) -> list[Relation]:
     return [(kind, Form(frozenset(terms), constant)) for kind, terms, constant in found]
 
 
-def contradictory(relations: Iterable[Relation], work: int = STEPS) -> bool:
-    """Whether no integers satisfy all of these. ``work`` limits the rows that are made."""
+def contradictory(relations: Iterable[Relation], work: int = WORK) -> bool | None:
+    """Whether no integers satisfy all of these. None if that takes more than ``work``, or if
+    they can be true without those that have very large numbers."""
 
     relations = _numbered(relations)
-    forms = [form for kind, form in relations if kind == "le"]
-    apart = [form for kind, form in relations if kind == "ne"]
-    steps = iter(range(work))
+    small = [(kind, form) for kind, form in relations if max(
+        number.bit_length() for number in (form.constant, *(factor for _, factor in form.terms))) <= BITS]
 
     try:
-        if _no_solution(forms, steps):
-            return True
-
-        # What is not 0 and cannot be above 0 is below it, and the other way round.
-        while True:
-            left = []
-
-            for form in apart:
-                if _no_solution((*forms, NOTHING - form + 1), steps):
-                    forms.append(form + 1)
-                elif _no_solution((*forms, form + 1), steps):
-                    forms.append(NOTHING - form + 1)
-                else:
-                    left.append(form)
-
-            if len(left) == len(apart):
-                return False
-
-            if _no_solution(forms, steps):
-                return True
-
-            apart = left
+        return _impossible([form for kind, form in small if kind == "le"],
+                           [form for kind, form in small if kind == "ne"], _Work(work), SPLITS) or (
+            False if len(small) == len(relations) else None)
     except _Spent:
-        return False
+        return None
