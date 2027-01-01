@@ -20,6 +20,7 @@ from tests.native_compiler_acceptance import NAMES
 
 COMPILER, FUNCTIONS = "tests.native_compiler_acceptance", "tests.native_functions_acceptance"
 PROGRAMS, OPEN = "tests.native_programs_acceptance", "experiments.native_programs"
+CONTRACTS = "tests.native_contracts_acceptance"
 UNSEEN = ((COMPILER, "tests/native_compiler_unseen.py"), (FUNCTIONS, "tests/native_functions_unseen.py"),
           (FUNCTIONS, "tests/native_functions_counterexamples.py"))
 
@@ -57,7 +58,8 @@ def main():
     failed = forms["evals"] != "closed"
     if failed:
         print("FAIL: evals must compute its size in constant time")
-    checks = [(COMPILER, "--seed", seed), (FUNCTIONS, "--seed", seed), (PROGRAMS, "--seed", seed), *(
+    checks = [(COMPILER, "--seed", seed), (FUNCTIONS, "--seed", seed), (PROGRAMS, "--seed", seed),
+              (CONTRACTS, "--seed", seed), *(
         (module, "--unseen", path, "--translator", digest, "--seed", seed) for module, path in UNSEEN)]
     with ThreadPoolExecutor(options.jobs) as pool:
         failed |= any(list(pool.map(run, checks)))

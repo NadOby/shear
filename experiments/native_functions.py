@@ -210,11 +210,13 @@ class V:
     made: object = None  # the MKTUPLE node of a virtual tuple
     span: bool = False  # not a cell: the t items of the tuple at p, inside parts
     count: str | None = None  # the length, where the dry run cannot load it
+    flat: bool = False  # no item points into storage written by this step; see native_contracts
 
 
 class Module:
     def __init__(self):
         self.constants, self.names, self.uses_eq = [], {}, False
+        self.moves = False  # whether memmove is called
 
     def constant(self, key, kind, body):
         if key not in self.names:
@@ -257,6 +259,8 @@ class Module:
 
 class Body:
     """One LLVM routine: the dry run of a function, or its storing run."""
+
+    relies = False  # on proven contracts, as native_contracts does
 
     def __init__(self, module, unit, dry):
         self.module, self.unit, self.dry = module, unit, dry
@@ -520,11 +524,13 @@ class Body:
             return v.src[1]
         if v.length is not None and not v.opaque:
             base = self.op(f"inttoptr i64 {v.p} to ptr")
-            return tuple(V(*self.load_cell(self.at(base, 8 + 16 * i)), fresh=v.fresh, deps=v.deps)
+            return tuple(V(*self.load_cell(self.at(base, 8 + 16 * i)), fresh=v.fresh and not v.flat,
+                           deps=v.deps)
                          for i in range(v.length))
         self.depends(v)
         self.spans = True
-        return (V(self.length(v), v.p, span=True, fresh=v.fresh, opaque=v.opaque, deps=v.deps),)
+        return (V(self.length(v), v.p, span=True, fresh=v.fresh, opaque=v.opaque, deps=v.deps,
+                  flat=v.flat),)
 
     def merge(self, node, sides):
         """Join two ``(value, label, lines)`` branch results into one value.
@@ -577,7 +583,7 @@ class Body:
             out.append(V(phi(a.t, b.t), phi(a.p, b.p), a.tag if a.tag == b.tag else None,
                 a.length if a.length == b.length else None, src=a.src if a.src == b.src else None,
                 fresh=a.fresh or b.fresh, opaque=a.opaque or b.opaque, deps=a.deps | b.deps,
-                span=a.span, count=None if a.count is None else phi(a.count, b.count)))
+                span=a.span, flat=(a.flat or not a.fresh) and (b.flat or not b.fresh), count=None if a.count is None else phi(a.count, b.count)))
         return rebuild(out)
 
     # -- evaluation
@@ -679,7 +685,7 @@ class Body:
                 self.facts |= {(index.src[1], v.src[1])}
         offset = self.op(f"add i64 {self.op(f'mul i64 {index.p}, 16')}, 8")
         base = self.op(f"inttoptr i64 {v.p} to ptr")
-        return V(*self.load_cell(self.at(base, offset)), fresh=v.fresh, opaque=v.opaque,
+        return V(*self.load_cell(self.at(base, offset)), fresh=v.fresh and not v.flat, opaque=v.opaque,
                  deps=v.deps | index.deps, src=src)
 
     def integers(self, node, kids):
@@ -757,6 +763,8 @@ class Body:
             return None
         if len(args) != len(callee.params):
             self.refuse(node, "call with the wrong number of arguments")
+        if callee.limited and not self.relies:
+            self.refuse(node, "calls a function whose result has a limit and not a known size")
         for index, v in enumerate(args):
             self.readable(node, v)
             if index in callee.sensitive:
@@ -1019,6 +1027,27 @@ class Body:
 
     # -- routines
 
+    def begin(self, entry):
+        """Where a storing run puts its first temporary tuple."""
+        unit = self.unit
+        if unit.acc is None and not unit.prefix:
+            return "%store"
+        # Temporary tuples follow the accumulator.
+        self.status(f"@size{unit.number}"
+                    "(ptr %args, ptr %need, ptr %growth, ptr %callshape, ptr %err)")
+        grow = self.load("%growth")
+        grown, ready = self.new_label(), self.new_label()
+        plain = self.label
+        self.cond(self.op(f"icmp eq i64 {grow}, 0"), ready, grown)
+        self.open(grown)
+        original = self.module.literal(()) if unit.prefix else entry[unit.acc]
+        length = self.op(f"add i64 {self.count(original.p)}, {grow}")
+        after = self.at("%store", self.op(f"add i64 {self.op(f'mul i64 {length}, 16')}, 8"))
+        last = self.label
+        self.jump(ready)
+        self.open(ready)
+        return self.op(f"phi ptr [ %store, %{plain} ], [ {after}, %{last} ]")
+
     def build(self):
         unit = self.unit
         count = len(unit.params)
@@ -1031,24 +1060,7 @@ class Body:
         self.store(0, "%total")
         self.store(0, "%appended")
         self.store(0, "%calls")
-        start = "%scratch"
-        if not self.dry:
-            start = "%store"
-            if unit.acc is not None or unit.prefix:  # the heap follows the accumulator
-                self.status(f"@size{unit.number}"
-                            "(ptr %args, ptr %need, ptr %growth, ptr %callshape, ptr %err)")
-                grow = self.load("%growth")
-                grown, ready = self.new_label(), self.new_label()
-                plain = self.label
-                self.cond(self.op(f"icmp eq i64 {grow}, 0"), ready, grown)
-                self.open(grown)
-                original = self.module.literal(()) if unit.prefix else entry[unit.acc]
-                length = self.op(f"add i64 {self.count(original.p)}, {grow}")
-                after = self.at("%store", self.op(f"add i64 {self.op(f'mul i64 {length}, 16')}, 8"))
-                last = self.label
-                self.jump(ready)
-                self.open(ready)
-                start = self.op(f"phi ptr [ %store, %{plain} ], [ {after}, %{last} ]")
+        start = "%scratch" if self.dry else self.begin(entry)
         self.store(start, "%cursor", "ptr")
         if unit.loop:
             self.incoming = [([], []) for _ in range(count)]
@@ -1110,6 +1122,7 @@ class Unit:
         selves = [n for n in self.calls if n.data == name]
         self.loop, self.dynamic, self.peak, self.bounds = bool(selves), bool(selves), 0, None
         self.prefix = any(resumes(n, name) for n in nodes)
+        self.limited = False  # only an upper limit of its storage is known
         self.variable = False  # a step calls a function of unfixed size
         # For uniformity: parameters that checks depend on, and what a loop changes.
         self.hard, self.ints, self.adds, self.pairs = set(), set(), set(), set()
@@ -1322,22 +1335,40 @@ def translate(functions):
     return image(functions)
 
 
-def image(functions, endless=False):
-    """``endless`` also accepts self tail calls without a proven end: see native_programs."""
+def image(functions, endless=False, second=None):
+    """``endless`` also accepts self tail calls without a proven end: see native_programs.
+
+    ``second`` may still give the routines of a function that is refused here: see
+    native_contracts.
+    """
     units = {}
     for number, (name, (params, body, chunks)) in enumerate(sorted(functions.items())):
         units[name] = Unit(units, number, name, params, body, chunks, endless)
     module, code, sizing = Module(), [], {}
     for unit in ordered(units):
-        code += [*routines(module, unit), public(unit)]
+        try:
+            code += routines(module, unit)
+        except Refused as error:
+            if second is None:
+                raise
+            params, body, chunks = functions[unit.name]
+            again = Unit(units, unit.number, unit.name, params, body, chunks, endless)
+            again.depth, again.waits = unit.depth, unit.waits
+            units[unit.name] = unit = again
+            code += second(module, unit, error)
+        code.append(public(unit))
         callees = [call.data for call in unit.calls if call.data != unit.name and call.data in units]
-        closed = (not unit.loop or unit.uniform) and all(sizing[c] != "dry-run" for c in callees)
+        closed = (not unit.loop or unit.uniform) and all(sizing[c] not in ("dry-run", "limited") for c in callees)
+        if unit.limited:
+            sizing[unit.name] = "limited"
+            continue
         sizing[unit.name] = ("closed" if closed else "dry-run") if unit.dynamic else "fixed"
     embedded = "".join(f"\\{byte:02X}" for byte in digest(functions))
     declarations = [f"declare {{ i64, i1 }} @llvm.{name}.with.overflow.i64(i64, i64)"
                     for name in ("uadd", "umul", "sadd", "ssub", "smul")]
     ir = "\n".join([f'@native_digest = constant [32 x i8] c"{embedded}", align 8', *module.constants,
         *declarations, "declare i64 @llvm.uadd.sat.i64(i64, i64)", "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)",
+        *(["declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)"] if module.moves else []),
         *([EQUAL] if module.uses_eq else []), *code, ""])
     return Image(ir, {name: (f"native_size_{u.number}", f"native_call_{u.number}")
                       for name, u in units.items()}, sizing,
