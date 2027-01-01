@@ -133,6 +133,13 @@ fn left(n: int in 0.., a: int) -> int:
 fn right(n: int in 0.., a: int) -> int:
     a - 1 if n == 0 else left(n - 1, right(n - 1, 0 - a)) + 1
 
+# Only the first one builds a list for each call.
+fn heap_a(n: int in 0..) -> int:
+    let items = [n, n + 1, n]
+    items[1] if n == 0 else items[0] + heap_b(n - 1)
+fn heap_b(n: int in 0..) -> int:
+    7 if n == 0 else 1 + heap_a(n - 1)
+
 # The number gets smaller only once in each round.
 fn hop(n: int in 0..) -> int:
     1 + land(n)
@@ -221,6 +228,10 @@ fn all(trees: Trees, i: int in 0.., best: int) -> int:
         best
 fn wrapped(tree: Pairs) -> int:
     pairs(Both(tree, Both(Num(1), tree)))
+fn wrapped_left(tree: Pairs) -> int:
+    pairs(Both(Both(Num(1), tree), Num(2)))
+fn wrapped_node(tree: Tree) -> int:
+    total(Node([tree, Leaf(1), tree]))
 fn either(a: Pairs, b: Pairs, which: bool) -> int:
     let chosen = (a if which else b)
     pairs(chosen) + 1
@@ -267,6 +278,8 @@ ROOM = {
     "ring_b": lambda n: n * frame(0),
     "left": lambda n, a: n * frame(2),
     "right": lambda n, a: n * frame(2),
+    "heap_a": lambda n: n * (frame(1) + area(3)) + area(3),
+    "heap_b": lambda n: n * (frame(1) + area(3)) + area(3),
     "hop": lambda n: (2 * n + 1) * frame(0),
     "pairs": lambda tree: height(tree) * frame(1),
     "links": lambda list_: height(list_) * frame(0),
@@ -277,6 +290,8 @@ ROOM = {
     "picked": lambda tree: height(tree) * (frame(1) + area(5)) + area(5),
     "all": lambda trees, i, best: path(trees) * frame(2),
     "wrapped": lambda tree: 2 * area(3) + area(2) + (2 + max(1, height(tree))) * frame(1),
+    "wrapped_left": lambda tree: 2 * area(3) + 2 * area(2) + (2 + max(1, height(tree))) * frame(1),
+    "wrapped_node": lambda tree: area(3) + 2 * area(2) + (7 + max(3, path(tree))) * frame(2),
     "either": lambda a, b, which: max(height(a), height(b)) * frame(1),
 }
 
@@ -306,6 +321,8 @@ DRAWS = {
     "ring_b": lambda rng: (few(rng, 50),),
     "left": lambda rng: (few(rng, 7), rng.randint(-3, 3)),
     "right": lambda rng: (few(rng, 7), rng.randint(-3, 3)),
+    "heap_a": lambda rng: (few(rng, 20),),
+    "heap_b": lambda rng: (few(rng, 20),),
     "hop": lambda rng: (few(rng, 20),),
 }
 
@@ -348,6 +365,8 @@ TREE_DRAWS = {
     "picked": lambda rng: (pairs(rng, 3, (0, 4) if rng.random() < .5 else (-1, 6)),),
     "all": lambda rng: (trees(rng, 4), few(rng, 3), 0),
     "wrapped": lambda rng: (pairs(rng, 4),),
+    "wrapped_left": lambda rng: (pairs(rng, 4),),
+    "wrapped_node": lambda rng: (tree(rng, 4),),
     "either": lambda rng: (pairs(rng, 4), pairs(rng, 4), rng.random() < .5),
 }
 
@@ -361,6 +380,8 @@ def compare_walks(rng, count, directory):
     for name, draw in TREE_DRAWS.items():
         rooms = ROOM if name in ROOM else None
         print(f"{name}: {compare_calls(made, image, [(name, draw(rng)) for _ in range(count)], rooms)}", flush=True)
+    wide = ("node", (("leaf", 1),) * 30)  # much longer than it is high
+    compare_calls(made, image, [("first", (wide,)), ("first", (("pair", wide, wide),))], None)
     compare_calls(made, image, [("links", (links(20_000),))], {"links": lambda _: 20_001 * frame(0)})
     most = native_recursion.DEEPEST
     for name, args in (("links", (links(most),)), ("all", ((("node", (("leaf", 1),) * most),), 0, 0))):
@@ -524,6 +545,30 @@ fn f(trees: Trees, i: int in 0..) -> int:
         0
     else:
         1 + f(trees, i + 1)
+""", "no proven limit"),
+    ("a place that is past the end", TREES + """
+fn f(trees: Trees, i: int in 0..) -> int:
+    if i < len(trees):
+        0
+    else:
+        1 + f(trees, i + 1)
+""", "no proven limit"),
+    ("a shorter list that starts again", TREES + """
+fn f(trees: Trees, i: int in 0..) -> int:
+    if i < len(trees):
+        1 + f(trees, i + 1)
+    elif 0 < len(trees):
+        1 + f(trees[1:], 0)
+    else:
+        0
+""", "no proven limit"),
+    ("a part, or the whole", TREES + """
+fn f(tree: Pairs, down: bool) -> int:
+    match tree:
+        Num:
+            tree.value
+        Both:
+            1 + f((tree.left if down else tree), down)
 """, "no proven limit"),
     ("a list that stays the same", TREES + """
 fn f(trees: Trees, i: int in 0..) -> int:
