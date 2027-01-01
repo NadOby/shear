@@ -6,14 +6,15 @@ import json
 import sys
 import time
 import unittest
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from shear import EntityID
+from shear import ContractRejected, EntityID, Runtime
 from shear.command import main
 from shear.lang import load
-from shear.problems import certain_failures, of_program
+from shear.problems import Problem, certain_failures, of_error, of_program
 from shear.relations import relation_of
 from shear.syntax import SourceError, hints, parse, parser
 from shear.syntax.parser import _Parser, parse_source
@@ -259,6 +260,20 @@ class Places(unittest.TestCase):
         tokens = [source.token(f, node) for node in state.owned_children(f)]
         self.assertEqual([(5, 5), (5, 6), (5, 8), (5, 12), (5, 14), (6, 6), (6, 10), (6, 12)],
                          [(one.line, one.column) for one in tokens])
+
+    def test_a_refusal_without_a_place(self):
+        source = parse_source([("one.sr", "fn f() -> str:\n    1\n")])
+        with self.assertRaises(ContractRejected) as caught:
+            Runtime(load(source.state))
+        says = "f promises str and returns 1"
+        for other, text in ((source, f"one.sr: line 2, column 5: {says}"), (None, f"a.sr + b.sr: {says} (at f/0.0)"),
+                            (parse_source([("one.sr", "")]), f"a.sr + b.sr: {says}")):
+            self.assertEqual([text], [*map(str, of_error(["a.sr", "b.sr"], caught.exception, other))])
+
+    def test_what_is_known_about_a_text_does_not_change(self):
+        for one, name in ((parse_source([("one.sr", "")]), "state"), (Problem("odd"), "message")):
+            with self.assertRaises(FrozenInstanceError):
+                setattr(one, name, None)
 
     def test_what_has_no_place(self):
         source = parse_source([("one.sr", "fn f(a):\n    a\n")])

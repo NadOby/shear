@@ -128,8 +128,7 @@ def _advice(failure: Failure, state: State) -> str | None:
     """Where to look for what is missing, for a claim that is not proven."""
 
     if failure.clause == "arity":
-        code = function_at(state, failure.contract)
-        return None if code is None else _parameters(code)
+        return _parameters(function_at(state, failure.contract))
 
     if failure.note == "anything":
         return ("nothing says what this value is. Give it a type where it comes from: a parameter on its function line, "

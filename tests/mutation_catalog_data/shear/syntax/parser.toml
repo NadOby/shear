@@ -96,3 +96,13 @@ reason = """
 The false result of private _Parser.another. Its callers only test whether it is
 true, for which False and None are the same.
 """
+
+[[survivor]]
+kind = "constant"
+source = "super().__init__(EntityID(name), 0, scope)"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The generation is a part of the names of the nodes. This walk only keeps the order of the
+nodes, and never uses the names that it gives them.
+"""
