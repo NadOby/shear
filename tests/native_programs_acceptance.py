@@ -206,6 +206,33 @@ def fixed_sizes():
     print("loops with a result of fixed size passed")
 
 
+def slices():
+    """Parts of lists whose ends change from step to step, or that a helper of unfixed size takes."""
+    i, xs, ys, out, lit = *(("arg", name) for name in ("i", "xs", "ys", "out")), lambda value: ("lit", value)
+    length = "len", ys
+
+    def loop(start, stop):
+        again = "call", "main", xs, ("add", i, lit(1)), ("concat", out, ("slice", ys, start, stop)), ys
+        return {"main": (("xs", "i", "out", "ys"), ("if", ("lt", i, ("len", xs)), again, out))}
+
+    cut = ("t", "p", "q"), ("slice", ("arg", "t"), ("arg", "p"), ("arg", "q"))
+    called = {"cut": cut, "main": (("t", "p", "q"), ("call", "cut", lit(()), ("arg", "p"), ("arg", "q")))}
+    passed = {"cut": cut, "main": (("t", "p", "q"), ("call", "cut", *(("arg", name) for name in "tpq")))}
+    joined = {"join": (("t", "u"), ("concat", ("arg", "t"), ("arg", "u"))),
+              "main": (("t", "u"), ("call", "join", ("arg", "t"), ("arg", "u")))}
+    rows = [((1,) * n, 0, (), (4, 5, 6)) for n in range(6)]
+    ends = [(items, p, q) for items in ((), (1, 2, 3)) for p in range(-1, 5) for q in range(-1, 5)]
+    for translator in (TRANSLATOR, PROVEN):
+        for functions, cases in ((loop(lit(0), i), rows), (loop(i, length), rows), (loop(i, i), rows),
+                                 (loop(lit(1), length), rows), (called, ends), (passed, ends),
+                                 (joined, [((), ()), ((1, 2), ()), ((1,), (2, 3))])):
+            (answer,) = fuzz.compare(translator, [(functions, cases)], 1)
+            assert type(answer) is list and len(answer) == len(cases), f"{[*functions]}: {answer}"
+            bad = [row for row in answer if row[3]]
+            assert not bad, f"{translator} {functions}: {bad}"
+    print("parts of lists passed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     parser.add_argument("--seed", type=int, default=random.randrange(2**32))
@@ -217,6 +244,7 @@ def main():
     translator, proven = native.Translator(TRANSLATOR), native.Translator(PROVEN)
     rng = random.Random(options.seed)
     fixed_sizes()
+    slices()
     with TemporaryDirectory() as directory:
         for stem in sorted(stems):
             check(stem, translator, proven, rng, Path(directory))

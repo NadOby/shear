@@ -1220,11 +1220,10 @@ def routines(module, unit):
     body = Body(module, unit, False)
     run = body.build()
     if unit.endless:  # a loop that takes no storage has a result of fixed size
-        loose = unit.loop and (not unit.descent or unit.peak > 0)
-        unit.dynamic = loose or any(
-            unit.units[call.data].dynamic for call in unit.calls
-            if call.data != unit.name and call.data in unit.units)
-    unit.dynamic = unit.dynamic or body.spans
+        unit.dynamic = unit.loop and (not unit.descent or unit.peak > 0)
+    unit.dynamic = unit.dynamic or body.spans or any(  # only now is this known of the callees
+        unit.units[call.data].dynamic for call in unit.calls
+        if call.data != unit.name and call.data in unit.units)
     unit.sensitive = frozenset(range(len(unit.params)) if unit.loop else unit.hard)
     unit.run_need = body.need()
     last = body.deepest or Node("mk", unit.root)

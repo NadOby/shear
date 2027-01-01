@@ -2,7 +2,7 @@
 
     python3 -B -m tests.native_contracts_acceptance [--seed N] [--programs N]
 
-Compares programs/graph.sr, the functions below and random ones with the hosted machine.
+Compares programs/graph.sr, programs/components.sr, the functions below and random ones with the hosted machine.
 The room of each call is predicted here from the arguments, without the translator. Each
 call runs in exactly that room, which ends at a protected page, and once with room to
 spare. Needs the LLVM tools that tests/native_functions_harness.py names;
@@ -233,6 +233,41 @@ fn main(a: Ints, i: int in 0.., done: Ints) -> Ints:
     else:
         done[len(done) - 1:] if 0 < len(done) else done
 """, [(SEVEN, 0, ()), (SEVEN, 6, (1, 2)), (SEVEN, 7, (1, 2, 3)), (SEVEN, 7, ()), ((), 0, ())]),
+    ("an upper limit of the start is not taken from the length", """
+fn main(t: Ints, i: int in 0.., n: int) -> Ints:
+    with { requires: i <= len(t), guarantees: len(result) <= len(t) }
+    if 0 < i and 0 < n:
+        main(t, i - 1, n - 1)
+    else:
+        let u = t[i:]
+        u if len(u) <= len(t) else []
+""", [((1, 2, 3, 4), i, n) for i in range(5) for n in range(5)]),
+    ("the length of a part must be exact where it is subtracted", """
+fn main(a: Ints, c: int) -> int:
+    let n = (1 if c < 3 else 5)
+    let part = (a[0:n] if 5 <= len(a) else [1])
+    if len(part) <= 9:
+        len(take(a, 0, [], 9 - len(part)))
+    else:
+        0
+""", "the room for this call is not known"),
+    ("an item of a part would outlive the step that built it", """
+fn pick(a: Ints, i: int in 0.., done: Ints) -> Ints:
+    with { requires: len(done) <= len(a), guarantees: len(result) <= len(a) + 2 }
+    if i < len(a) and len(done) < len(a):
+        if has(done, a[i], 0):
+            pick(a, i + 1, done)
+        else:
+            pick(a, i + 1, [...done, a[i]])
+    else:
+        let rows = [[len(done), 5], [6, 7]][0:1]
+        rows[0]
+fn main(a: Ints) -> Ints:
+    with { guarantees: len(result) <= len(a) + len(a) + 2 }
+    let p = pick(a, 0, [])
+    let q = unique(a, 0, [])
+    [...p, ...q]
+""", "a list that is passed on holds a tuple that was built"),
     ("a part that the program does not have", """
 fn main(a: Ints, from: int, to: int) -> Ints:
     with { guarantees: len(result) <= len(a) }
