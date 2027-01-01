@@ -68,6 +68,10 @@ def called(tree):
     return ({tree[1]} if tree[0] == "call" else set()).union(*(called(kid) for _, kid in below(tree)))
 
 
+def builds(tree):
+    return tree[0] in ("tuple", "concat") or any(builds(kid) for _, kid in below(tree))
+
+
 # -- generated programs --------------------------------------------------------
 
 class Generator:
@@ -461,7 +465,7 @@ def compare(module, programs, limits):
         if strict:
             try:
                 same = strict.translate(own).ir == code or any(
-                    name in called(body) and "d" in params for name, (params, body) in functions.items())
+                    name in called(body) and not builds(body) for name, (_, body) in functions.items())
                 assert same, f"the strict translator gives other code: {functions}"
                 proven = True
             except strict.Refused:
