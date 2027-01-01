@@ -28,6 +28,8 @@ def read_files(paths: Sequence[str]) -> State:
     for path in paths:
         try:
             files.append((path, Path(path).read_text(encoding="utf-8")))
+        except OSError as error:  # a failed read does not say which file it was
+            raise OSError(error.errno, error.strerror, path) from None
         except UnicodeDecodeError as error:
             raise ValueError(f"{path}: {error}") from None
 

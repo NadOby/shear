@@ -3,8 +3,10 @@
 This document describes what happens when a running program activates a new
 version of its own program state.
 
-Every SHEAR program carries its compiler and can modify itself. Program
-modification produces a new immutable state (see
+Every SHEAR program that is not
+[stripped](language_principles.md#a-program-can-understand-and-change-itself)
+carries its compiler and can modify itself. Program modification
+produces a new immutable state (see
 [`transformation_model.md`](transformation_model.md)). Activation is the
 separate step that makes the running program execute that state.
 

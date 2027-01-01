@@ -6,8 +6,10 @@ roadmap task 4 its programs are loaded into graph form (graph_form.md), with
 the behaviour assertions unchanged.
 
 The first program (first_program.md) changes only when the host changes it.
-This step lets a running program write code and install it into itself: the
-program carries its own compiler, and its self-modification goes through the
+This step lets a running program write code and install it into itself: a
+program that is not
+[stripped](language_principles.md#a-program-can-understand-and-change-itself)
+carries its own compiler, and its self-modification goes through the
 same activation, with the same checks, as the host's.
 
 ## 1. Scope

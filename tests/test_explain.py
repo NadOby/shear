@@ -496,7 +496,7 @@ class Command(unittest.TestCase):
             path.write_text("fn f():\n" + "".join(f"    let a{i} = {i}\n" for i in range(3000)) + "    0\n", encoding="utf-8")
             status, out, err = self.run_(str(path))
             self.assertEqual((2, ""), (status, out))
-            self.assertIn("mixed.sr: the program is nested too deeply", err)
+            self.assertRegex(err, r"mixed\.sr: line \d+, column \d+: the program is nested too deeply")
             status, out, err = self.run_(str(Path(directory) / "missing.sr"))
             self.assertEqual((2, ""), (status, out))
         status, out, _ = self.run_(*GRAPH, "contains", "reachable")

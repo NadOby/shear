@@ -13,7 +13,8 @@ from shear import EntityID, Runtime, command, explain
 from shear.canonical import canonicalize
 from shear.lang import load, run
 from shear.syntax import SourceError, parse, parse_files
-from shear.syntax.files import split_files
+from shear.syntax.parser import _Parser
+from shear.syntax.files import problem, split_files
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,6 +44,20 @@ class ParseFiles(unittest.TestCase):
         odd = "fn odd(n: int in 0..) -> bool:\n    false if n == 0 else even(n - 1)\n"
         runtime = Runtime(load(parse_files([("even.sr", even), ("odd.sr", odd)])))
         self.assertIs(True, run(runtime, EntityID("even"), 6))
+
+    def test_the_files_are_read_in_the_order_given(self):
+        bad = ("z.sr", "fn f(:"), ("a.sr", "fn g(:")
+        self.assertEqual("z.sr", self.refused(*bad).file)
+        self.assertEqual("a.sr", self.refused(*reversed(bad)).file)
+
+    def test_a_program_too_deep_to_load_has_no_place(self):
+        with mock.patch.object(_Parser, "run", autospec=True) as patched:
+            def run_to_the_end(parser, _base):
+                parser.pos = len(parser.tokens)
+                raise RecursionError
+            patched.side_effect = run_to_the_end
+            with self.assertRaises(RecursionError):
+                parse_files(FILES)
 
     def test_files_without_declarations(self):
         empty = ("empty.sr", ""), ("comment.sr", "# nothing"), ("lines.sr", "\n\n")
@@ -114,6 +129,7 @@ class Commands(unittest.TestCase):
         self.assertEqual((["program"], ["f"]), split_files(["program", "f"]))
         self.assertEqual((["program", "b.sr"], ['"a.sr"']), split_files(["program", "b.sr", '"a.sr"']))
         self.assertEqual((["a.sr"], []), split_files(["a.sr"]))
+        self.assertEqual((["a.sr"], ["usr"]), split_files(["a.sr", "usr"]))
 
     def test_run(self):
         for paths in itertools.permutations(self.paths):
@@ -134,6 +150,7 @@ class Commands(unittest.TestCase):
         types, add, _ = self.paths
         digits = self.write("digits.sr", f"fn f():\n    {'9' * 5000}\n")
         bad = self.write("bad.sr", "fn f(:")
+        deep = self.write("deep.sr", f"fn f():\n    {'(' * 6000}1{')' * 6000}\n")
         binary = self.directory / "binary.sr"
         binary.write_bytes(b"\xff")
         for main in (command.main, explain.main):
@@ -141,6 +158,7 @@ class Commands(unittest.TestCase):
                 (bad, "bad.sr: line 1, column 5: "), (digits, "digits.sr: Exceeds the limit"),
                 (str(binary), "binary.sr: 'utf-8' codec can't decode"),
                 (str(self.directory / "missing.sr"), "missing.sr: No such file or directory\n"),
+                (deep, "deep.sr: line 2, column "),
             ):
                 with self.subTest(path, main=main):
                     status, out, err = self.run_(main, types, path, add)
@@ -154,6 +172,15 @@ class Commands(unittest.TestCase):
             for error, message in ((RecursionError(), "the program is nested too deeply"), (ValueError("odd"), "odd")):
                 with mock.patch.object(module, "load", side_effect=error):
                     self.assertEqual((2, "", f"types.sr + add.sr: {message}\n"), self.run_(module.main, types, add))
+
+    def test_a_message_that_only_looks_like_a_file(self):
+        error = ValueError("types.sr is odd")
+        self.assertEqual("types.sr + add.sr: types.sr is odd", problem(["types.sr", "add.sr"], error))
+
+    def test_a_file_that_cannot_be_read_to_the_end(self):
+        with mock.patch.object(Path, "read_text", side_effect=OSError(5, "Input/output error")):
+            for main in (command.main, explain.main):
+                self.assertEqual((2, "", "types.sr: Input/output error\n"), self.run_(main, *self.paths))
 
     def test_a_file_that_needs_another(self):
         status, _, err = self.run_(command.main, self.paths[1], "add", "[1, 2]")

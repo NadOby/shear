@@ -1648,4 +1648,11 @@ def parse_files(files: Iterable[tuple[str, str]]) -> State:
     Raises ``SourceError`` with the name of the file.
     """
 
-    return _Parser(tokenize_files(files), None).run(None)
+    parser = _Parser(tokenize_files(files), None)
+
+    try:
+        return parser.run(None)
+    except RecursionError:
+        if parser.pos >= len(parser.tokens):
+            raise
+        raise parser.error("the program is nested too deeply") from None
