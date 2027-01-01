@@ -244,8 +244,8 @@ fn main(t: Ints, i: int in 0.., n: int) -> Ints:
 """, [((1, 2, 3, 4), i, n) for i in range(5) for n in range(5)]),
     ("the length of a part must be exact where it is subtracted", """
 fn main(a: Ints, c: int) -> int:
-    let n = (1 if c < 3 else 5)
-    let part = (a[0:n] if 5 <= len(a) else [1])
+    let n = (1 if c < 3 else 4)
+    let part = a[0:n]
     if len(part) <= 9:
         len(take(a, 0, [], 9 - len(part)))
     else:
