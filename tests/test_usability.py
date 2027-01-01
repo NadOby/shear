@@ -1,7 +1,10 @@
 """GH-373: the tasks of the usability trial can be solved, and its script tells a right program from a wrong one."""
 
+import io
+import json
 import unittest
 import unittest.mock
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -63,12 +66,12 @@ class Trial(unittest.TestCase):
             "```\nfn clamp(n: int, low: int, high: int) -> str:\n    n\n```",
             "```\nfn clamp(n, low, high):\n    n\n```",
             "```\nfn clamp(n, low, high):\n    3\n```",
-            f"<think>```\nno\n```</think>```shear\n{good}```",
+            f"<think>\n```\nno\n```\n</think>\n```shear\n{good}```",
             "never asked")
         found = trial.trial(self.clamp, 9, self.out, answer, "THE LANGUAGE")
         self.assertEqual(["text", "contract", "case", "case", "right"], [one["reached"] for one in found])
         self.assertIn("hint: SHEAR has no return", asked[1])
-        self.assertIn("clamp_1.sr: line 2, column 5", asked[1])
+        self.assertIn("program.sr: line 2, column 5", asked[1])
         self.assertIn("promises str and returns int", asked[2])
         self.assertIn("clamp(5, 1, 3) should give 3, but it gives: 5", asked[3])
         self.assertIn("for other arguments the result is wrong", asked[4])
@@ -81,33 +84,118 @@ class Trial(unittest.TestCase):
         self.assertIn("| clamp | 5 | text → contract → case → case → right |", said)
         self.assertIn("1 of 1 right, 0 of them at the first attempt.", said)
 
-    def test_an_answer_without_a_block(self):
-        self.assertEqual("fn f():\n    1\n", trial.program_in("fn f():\n    1"))
-        self.assertEqual("fn f():\n    1\n", trial.program_in("```\nfn f():\n    1"))  # it was cut
-        answer, _ = answers("", "")
-        found = trial.trial(self.clamp, 2, self.out, answer, "")
-        self.assertEqual(["case", "case"], [one["reached"] for one in found])
-        self.assertEqual([False, True], [one["same_program"] for one in found])
-
-    def test_no_answer_is_said_plainly(self):
-        with self.assertRaises(SystemExit) as caught:
-            trial.ask("some:model", "", "http://localhost:1", 5)
-        self.assertIn("ollama at http://localhost:1 gave no answer: ", str(caught.exception))
-
-    def test_a_call_that_must_fail(self):
-        task = tasks.TASKS["bosses"]
-        solution = (ROOT / "tools/usability/solutions.sr")
-        self.assertEqual(("right", ""), trial.judge(task, solution))
+    def judged(self, task, text):
         path = self.out / "a.sr"
-        path.write_text("fn chain(b, p):\n    if p == 2:\n        [2, 1, 0]\n    else:\n        [0]\n")
-        self.assertEqual("case", trial.judge(task, path)[0])
+        path.write_text(text, encoding="utf-8")
+        return trial.judge(tasks.TASKS[task], path)
+
+    def test_the_program_in_an_answer(self):
+        one, two = "fn f():\n    1\n", "fn g():\n    f() + 1\n"
+        for answer, program in (
+            (one, one),
+            (f"```\n{one}", one),  # it was cut
+            (f"Between ``` and ```, here it is:\n```\n{one}```", one),
+            (f"```\n{one}```\nand\n```\n{two}```\nTry it:\n```\nf()\n```", f"{one}\n{two}"),
+            (f"```\n{one}```\nor better\n```\n{one}\n{two}```", f"{one}\n{two}"),
+            (f"```\n{two}```\n</think>\n```\n{one}```", one),
+            (f"<think>\n```\n{one}```", ""),
+            ("", ""),
+        ):
+            with self.subTest(answer):
+                self.assertEqual(program, trial.program_in(answer))
+
+    def test_an_answer_without_a_program_or_cut_off(self):
+        good = "```\nfn clamp(n, low, high):\n    low if n < low else high if high < n else n\n```"
+        replies = [{"response": "", "thinking": "hm"}, {"response": "```\nfn clamp(n, lo", "done_reason": "length"},
+                   {"response": good, "done_reason": "length"}]
+        asked = []
+        found = trial.trial(self.clamp, 4, self.out, lambda text: asked.append(text) or replies[len(asked) - 1], "")
+        self.assertEqual(["none", "cut", "right"], [one["reached"] for one in found])
+        self.assertEqual([2, 0, 0], [one["thinking"] for one in found])
+        self.assertIn("holds no program", asked[1])
+        self.assertIn("was cut off", asked[2])
+
+    def test_the_same_message(self):
+        wrong = "```\n{}fn clamp(n, low, high):\n    return n\n```"
+        answer, _ = answers(wrong.format(""), wrong.format(""), wrong.format("# moved\n"), "```\nfn clamp(n, low, high):\n    n\n```")
+        found = trial.trial(self.clamp, 4, self.out, answer, "")
+        self.assertEqual([False, True, True, False], [one["same_message"] for one in found])
+        self.assertEqual([False, True, False, False], [one["same_program"] for one in found])
+
+    def test_a_hidden_case_stays_hidden(self):
+        for task, text, how in (
+            ("clamp", "fn clamp(n, low, high):\n    3\n", "the result is wrong"),
+            ("clamp", "fn clamp(n: int in 0.., low: int, high: int):\n    low if n < low else high if high < n else n\n", "the call fails"),
+            ("triangle", "fn triangle(n):\n    10 if n == 4 else raise(\"bad\", n)\n", "the call fails"),
+            ("triangle", "fn triangle(n):\n    10 if n == 4 else triangle(n)\n", "the call does not end"),
+            ("bosses", "fn chain(b, p):\n    [2, 1, 0] if p == 2 else [0]\n", "the result is wrong"),
+        ):
+            with self.subTest(text), unittest.mock.patch.object(trial, "SECONDS", 2):
+                reached, said, full = self.judged(task, text)
+                self.assertEqual("case", reached)
+                self.assertEqual(f"The example is right, but for other arguments {how}. Read the task again.", said)
+                self.assertIn(" should give ", full)
+
+    def test_all_cases_right(self):
+        solution = ROOT / "tools/usability/solutions.sr"
+        self.assertEqual(("right", "", ""), trial.judge(tasks.TASKS["bosses"], solution))
 
     def test_a_program_that_never_ends(self):
-        path = self.out / "a.sr"
-        path.write_text("fn clamp(n, low, high):\n    clamp(n, low, high)\n")
         with unittest.mock.patch.object(trial, "SECONDS", 2):
-            self.assertEqual(("case", "clamp(5, 1, 3) should give 3, but it gives: it did not end within 2 seconds"),
-                             trial.judge(self.clamp, path))
+            reached, said, _ = self.judged("clamp", "fn clamp(n, low, high):\n    clamp(n, low, high)\n")
+        self.assertEqual(("slow", "clamp(5, 1, 3) should give 3, but it gives: it did not end within 2 seconds"), (reached, said))
+
+    def test_a_program_that_fills_the_memory(self):
+        text = "fn clamp(n, low, high):\n    grow([n])\n\nfn grow(items):\n    grow([...items, ...items])\n"
+        with unittest.mock.patch.object(trial, "MEMORY", 400 << 20):
+            reached, said, _ = self.judged("clamp", text)
+        self.assertEqual(("crash", "clamp(5, 1, 3): The command broke, or the program needs too much memory."), (reached, said))
+
+    def test_a_long_message_is_cut(self):
+        text = "".join(f"fn f{n}():\n    unknown_name_{n}\n\n" for n in range(99))
+        reached, said, full = self.judged("clamp", text)
+        self.assertEqual("text", reached)
+        self.assertEqual(trial.OUTPUT, len(said))
+        self.assertEqual(said, full[:trial.OUTPUT])
+        self.assertLess(len(said), len(full))
+
+    def run_main(self, ask, *arguments):
+        facts = {"model": "some:model", "digest": "abc", "ollama": "1.2"}
+        out, err = io.StringIO(), io.StringIO()
+        with unittest.mock.patch.object(trial, "ask", ask), unittest.mock.patch.object(trial, "about", lambda *_: facts), \
+                redirect_stdout(out), redirect_stderr(err):
+            status = trial.main(["--model", "some:model", "--out", str(self.out), *arguments])
+        (log,) = self.out.glob("some_model/*/attempts.jsonl")
+        return status, out.getvalue(), [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+    def test_what_is_written_survives_a_model_that_stops(self):
+        def ask(model, text, host, seconds):
+            self.assertIn("# The SHEAR language in one page", text)
+            if "# What is wrong" in text:
+                raise trial.NoAnswer("timed out")
+            return {"response": "```\nfn clamp(n, low, high):\n    n\n```", "eval_count": 7}
+
+        status, out, log = self.run_main(ask, "--task", "clamp", "triangle")
+        self.assertEqual(1, status)
+        self.assertEqual([("clamp", "case"), ("clamp", "no answer"), ("triangle", "case"), ("triangle", "no answer")],
+                         [(one["task"], one["reached"]) for one in log])
+        self.assertEqual(("abc", "1.2", 7), (log[0]["digest"], log[0]["ollama"], log[0]["tokens_out"]))
+        self.assertIn("| clamp | 2 | case → no answer |", out)
+
+    def test_a_whole_run(self):
+        solutions = (ROOT / "tools/usability/solutions.sr").read_text(encoding="utf-8")
+        status, out, log = self.run_main(lambda *_: {"response": solutions}, "--task", "clamp", "triangle")
+        self.assertEqual(0, status)
+        self.assertEqual(["right", "right"], [one["reached"] for one in log])
+        self.assertIn("2 of 2 right, 2 of them at the first attempt.", out)
+
+    def test_ollama_cannot_be_reached(self):
+        with self.assertRaisesRegex(trial.NoAnswer, "ollama at http://localhost:1/api/generate gave no answer: "):
+            trial.ask("some:model", "", "http://localhost:1", 5)
+        err = io.StringIO()
+        with unittest.mock.patch.dict("os.environ", OLLAMA_HOST="localhost:1"), redirect_stderr(err):
+            self.assertEqual(1, trial.main(["--model", "some:model", "--out", str(self.out)]))
+        self.assertIn("gave no answer", err.getvalue())
 
 
 if __name__ == "__main__":

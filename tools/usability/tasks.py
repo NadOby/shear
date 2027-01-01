@@ -1,7 +1,8 @@
 """Tasks for the usability trial: what to write, and the cases that decide whether it is right.
 
-The first case is shown in the task, and the others are not. No task is in docs/, in shear/language.sr or in
-programs/, because an agent could find the answer there. A case is the text of the arguments and of the result,
+The first case is shown in the task, and the others are not. What the others need is said in the text. No function of
+this name is in docs/, in shear/language.sr or in programs/. But programs/ has similar ones, such as find_from, so an
+agent of a trial must not have the repository. A case is the text of the arguments and of the result,
 as the command reads and prints them. Two results of a call that fails: REFUSED and FAILS.
 """
 
@@ -33,11 +34,12 @@ SMALL = (
          "list of those that are larger than 0, in the same order.",
          ((("[3, -1, 0, 2]",), "[3, 2]"), (("[]",), "[]"), (("[-5]",), "[]"), (("[1, 1]",), "[1, 1]"))),
     Task("position_of", "small", "position_of", "Write a function position_of(items, wanted). It gives the place of the first item that "
-         "equals wanted, counted from 0, and none if there is no such item.",
+         "equals wanted, counted from 0, and none if there is no such item. The items are numbers or texts.",
          ((("[7, 8, 9]", "9"), "2"), (("[]", "1"), "none"), (("[4, 4]", "4"), "0"), (('["a", "b"]', '"b"'), "1"), (("[1]", "2"), "none"))),
     Task("interleave", "small", "interleave", "Write a function interleave(a, b). a and b are lists of the same length. It gives the list "
-         "that takes one item of a, then one of b, and so on.",
-         ((("[1, 2]", "[8, 9]"), "[1, 8, 2, 9]"), (("[]", "[]"), "[]"), (('["x"]', "[0]"), '["x", 0]'))),
+         "that takes one item of a, then one of b, and so on. The items are numbers or texts.",
+         ((("[1, 2]", "[8, 9]"), "[1, 8, 2, 9]"), (("[]", "[]"), "[]"), (('["x"]', "[0]"), '["x", 0]'),
+          (("[1, 3, 5]", "[2, 4, 6]"), "[1, 2, 3, 4, 5, 6]"))),
 )
 
 MODERATE = (
@@ -45,7 +47,8 @@ MODERATE = (
          "pieces arrive, [\"out\", n] when a customer wants n pieces, [\"lost\", n] when n pieces break. n is 0 or larger. Write a "
          "function stock_after(events, start). It gives a list of two numbers: the pieces in the store after all events, and how "
          "many customers went away. A customer who wants more than there is gets nothing and goes away. If more pieces break "
-         "than there are, 0 are left. start is 0 or larger. Use types for the events.",
+         "than there are, 0 are left. start is 0 or larger. Use types for the events. Any other event must "
+         "fail with an error.",
          ((('[["in", 5], ["out", 3], ["out", 9]]', "1"), "[3, 1]"), (("[]", "4"), "[4, 0]"),
           (('[["lost", 9], ["out", 0], ["out", 1]]', "3"), "[0, 1]"), (('[["sold", 1]]', "3"), FAILS))),
     Task("groups", "moderate", "totals", "An order is a list of a customer number and an amount, such as [7, 20]. Both are 0 or larger. "
@@ -65,7 +68,7 @@ MODERATE = (
          "person, the boss of person, the boss of that boss and so on. If the chain comes back to somebody who is already in "
          "it, or a number is not a person, the call must fail with an error.",
          ((("[none, 0, 1, 0]", "2"), "[2, 1, 0]"), (("[none]", "0"), "[0]"), (("[1, 0]", "0"), FAILS), (("[5]", "0"), FAILS),
-          (("[none, 0]", "2"), FAILS))),
+          (("[none, 0]", "2"), FAILS), (("[none]", "-1"), FAILS), (("[none, 0, 1, 2, 3, 4]", "5"), "[5, 4, 3, 2, 1, 0]"))),
 )
 
 TASKS = {task.name: task for task in (*SMALL, *MODERATE)}

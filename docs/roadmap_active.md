@@ -57,6 +57,11 @@ needs a plan that the owner accepts first.
 - Tools for agents and editors. Agents probably gain most from one command that shows all problems
   with file and line, the same as data, and answers about callers and contracts. A language server
   could be a thin layer over the same functions. Decide with the results of step 5.
+- A compiler that documents itself, as in the language Blood. Pages such as [learn.sr](learn.sr) and the output of
+  `python3 -m shear --language` are written by hand today, and tests only check that their examples are right. Later
+  they can be made from what the compiler itself knows: its constructs, instructions, contracts and hints. Then
+  a new construct cannot be left out of the help. Look at it when the parser is written in SHEAR (step 11), because
+  the grammar is then data that a program can read.
 - Which compiler machinery a native program carries so that it can change itself, and whether the
   machine written in SHEAR is part of it. The compiler alone may be enough. An interpreter could
   also help an editor or incremental compilation. Investigate it after step 6, before the point

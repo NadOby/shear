@@ -6,13 +6,15 @@ on:
   workflow_dispatch:
     inputs:
       models:
+        # Two sizes of one family that is made for code, and another family. All fit into the memory of a runner.
+        # None of them thinks before it answers, as that takes minutes for each answer without a graphics card.
         description: "Models of ollama, as a JSON list"
         required: false
-        default: '["qwen2.5-coder:3b", "qwen2.5-coder:7b", "qwen3:4b"]'
+        default: '["qwen2.5-coder:3b", "qwen2.5-coder:7b", "qwen3:4b-instruct"]'
       tasks:
-        description: "Names of tasks in tools/usability/tasks.py, as a JSON list"
+        description: "Names of tasks in tools/usability/tasks.py, separated by spaces"
         required: false
-        default: '["clamp", "triangle", "count_even", "only_positive", "position_of", "interleave"]'
+        default: "clamp triangle count_even only_positive position_of interleave"
       attempts:
         description: "Attempts for each task"
         required: false
@@ -22,51 +24,52 @@ permissions:
   contents: read
 
 jobs:
+  # One job for each model, so that it is fetched once. It is not cached: the models would push the other caches
+  # of the repository out.
   trial:
-    name: ${{ matrix.model }} ${{ matrix.task }}
+    name: ${{ matrix.model }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 300
     strategy:
       fail-fast: false
-      max-parallel: 6
       matrix:
         model: ${{ fromJSON(inputs.models) }}
-        task: ${{ fromJSON(inputs.tasks) }}
+
+    defaults:
+      run:
+        shell: bash  # with pipefail, so that a pipe does not hide a failure
 
     env:
       MODEL: ${{ matrix.model }}
-      TASK: ${{ matrix.task }}
+      TASKS: ${{ inputs.tasks }}
       ATTEMPTS: ${{ inputs.attempts }}
-      OLLAMA_MODELS: ${{ github.workspace }}/.ollama-models
+      OLLAMA_VERSION: "0.40.26"  # fixed, so that two runs can be compared
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # the next steps run a script and programs from elsewhere
 
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
 
-      - name: Names without characters that files cannot have
-        run: echo "SAFE=$(printf '%s' "$MODEL-$TASK" | tr -c 'A-Za-z0-9.-' '_')" >> "$GITHUB_ENV"
-
-      - uses: actions/cache@v6
-        with:
-          path: .ollama-models
-          key: ollama-${{ matrix.model }}
+      - name: Name for the files
+        run: echo "SAFE=$(printf '%s' "$MODEL" | tr -c 'A-Za-z0-9.-' '_')" >> "$GITHUB_ENV"
 
       - name: Start ollama and fetch the model
         run: |
+          mkdir -p usability
           curl -fsSL https://ollama.com/install.sh | sh
           sudo systemctl stop ollama || true
-          mkdir -p "$OLLAMA_MODELS"
-          nohup ollama serve > ollama.log 2>&1 &
+          nohup ollama serve > usability/ollama.log 2>&1 &
           for _ in $(seq 60); do curl -fs localhost:11434/api/version && break; sleep 1; done
           ollama pull "$MODEL" > pull.log 2>&1 || { tail -5 pull.log; exit 1; }
 
       - name: Let the model write
-        shell: bash  # with pipefail, so that tee does not hide a failure
         run: |
-          python -B -m tools.usability.trial --model "$MODEL" --task "$TASK" --attempts "$ATTEMPTS" \
+          read -ra tasks <<< "$TASKS"
+          python -B -m tools.usability.trial --model "$MODEL" --task "${tasks[@]}" --attempts "$ATTEMPTS" \
             --out usability | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7

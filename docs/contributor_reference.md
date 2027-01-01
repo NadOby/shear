@@ -230,8 +230,9 @@ semantic and security gates.
   usability trial, so it stays below 4,500 characters.
 - `tools/usability/`: the usability trial. `tasks.py` holds the tasks with their hidden cases, and
   `python3 -m tools.usability.trial --model NAME` lets a model of ollama write the programs. The workflow
-  `usability.yml` runs it by hand, one job for each model and task. Its results decide no merge, because
-  they differ from run to run.
+  `usability.yml` runs it by hand, one job for each model, so that it is fetched once. Its results decide no merge,
+  because they differ from run to run. Each run writes its attempts, answers and programs to a directory of its own.
+  The model never hears what a hidden case is. `attempts.jsonl` has it under `full`.
 - `cells.py`, `runtime.py`: `CellDeclaration(constraint, initial)`;
   `Runtime` holds cell content outside `StateID`, checks constraints
   (anything but Satisfied rejects), activates transformation results
