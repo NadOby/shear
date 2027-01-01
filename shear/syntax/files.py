@@ -5,8 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Sequence
 
-from ..state import State
-from .parser import parse_files
+from .parser import Source, parse_source
 
 
 def split_files(arguments: Sequence[str]) -> tuple[list[str], list[str]]:
@@ -20,7 +19,7 @@ def split_files(arguments: Sequence[str]) -> tuple[list[str], list[str]]:
     return list(arguments[:count]), list(arguments[count:])
 
 
-def read_files(paths: Sequence[str]) -> State:
+def read_files(paths: Sequence[str]) -> Source:
     """Read one program. Raises ``OSError`` or ``ValueError``."""
 
     files = []
@@ -33,14 +32,4 @@ def read_files(paths: Sequence[str]) -> State:
         except UnicodeDecodeError as error:
             raise ValueError(f"{path}: {error}") from None
 
-    return parse_files(files)
-
-
-def problem(paths: Sequence[str], error: Exception) -> str:
-    """What to say about a program that cannot be loaded, with the file that is the reason if one is."""
-
-    if isinstance(error, OSError):
-        return f"{error.filename}: {error.strerror}"
-
-    text = "the program is nested too deeply" if isinstance(error, RecursionError) else str(error)
-    return text if text.startswith(tuple(f"{path}: " for path in paths)) else f"{' + '.join(paths)}: {text}"
+    return parse_source(files)

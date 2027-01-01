@@ -45,7 +45,7 @@ fn larger(a, b):
 
 # larger(3, 8) -> 8
 
-# `let` names a value. It never changes after that.
+# `let` names a value. It never changes after that, so a name cannot be given again in the same block.
 # The last line is a short `if`, which also needs its `else`.
 fn distance(a, b):
     let d = a - b

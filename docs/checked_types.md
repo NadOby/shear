@@ -259,6 +259,7 @@ python3 -m shear.explain programs/graph.sr programs/shared/graphs.sr reachable
   function without a result type `returns anything`.
 - Each part of a condition joined with `and` has its own answer. A part may rely on the parts before it,
   as if they held, except one that contradicts what is known. So look at the first refused part first.
+- `python3 -m shear --check` is shorter: it says only what is wrong, with [line and column](syntax.md#9-running-a-program).
 - It also works for a program that is refused, and says which claims are the reason. The verdict is
   always about the whole program.
 - Explaining never changes what is accepted. `shear/explain/` follows the same walk as the checker and

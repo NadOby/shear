@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-from typing import Any, Callable, Iterable
+from bisect import bisect_right
+from dataclasses import dataclass, field, replace
+from typing import Any, Callable, Iterable, Mapping
 
 from ..cells import CellDeclaration, cell_declaration
 from ..conditions import CHECK, NAMES as CLAUSE_NAMES, REFUSE, RESULT, Clauses, problem
@@ -14,12 +15,14 @@ from ..lang import (
     FUNCTION_ROLE,
     LINKS_KIND,
     Function,
+    _Builder,
     _definition_of,
     function_of,
 )
 from ..relations import Relation, relation_of
 from ..state import State
 from ..values import Value
+from . import hints
 from .lexer import RESERVED, SourceError, Token, tokenize, tokenize_files
 from .forms import _FALSE, _ONE, _TRUE, _ZERO, _map_links
 from .types import (
@@ -87,9 +90,14 @@ class _Parser:
         self.signatures: dict[str, Signature] = {}
         self.spans: dict[int, int] = {}  # where each type declaration ends
         self.declared_types: dict[str, Type] = {}
+        self.outside: set[str] = set()  # names around a closure that it does not capture
+        self.written: dict[int, tuple[Any, Token]] = {}  # where each expression starts, by its identity
+        self.again: list[SourceError] = []  # each ``let`` with a name that is taken
+        self.bodies: dict[str, tuple[Any, Token, dict[str, None]]] = {}
         self.records: dict[str, Shape] = {}
         self.variant_shapes: dict[str, list[Shape]] = {}
-        self._declarations(base, self._prescan())
+        found = self._prescan()
+        self._declarations(base, found)
         self.env = Known(self.types, self.results.get)
 
     # -- token access ------------------------------------------------------
@@ -111,9 +119,15 @@ class _Parser:
 
         return token
 
-    def error(self, message: str, token: Token | None = None) -> SourceError:
+    def error(self, message: str, token: Token | None = None, hint: str | None = None) -> SourceError:
         token = token or self.peek()
-        return SourceError(message, token.line, token.column, token.file)
+        return SourceError(message, token.line, token.column, token.file, hint)
+
+    def placed(self, token: Token, node: Any) -> Any:
+        """Remember that ``node`` starts at ``token``."""
+
+        self.written.setdefault(id(node), (node, token))  # held, so that no other gets its identity
+        return node
 
     def is_op(self, value: str, ahead: int = 0) -> bool:
         token = self.peek(ahead)
@@ -150,9 +164,12 @@ class _Parser:
         self.accept_op(",")
         self.expect_op(")")
 
-    def expect_op(self, value: str) -> Token:
+    def expect_op(self, value: str, **instead: str) -> Token:
+        """Read ``value``. ``instead`` is a hint for a sign that often stands there, by its name in ``hints.SIGNS``."""
+
         if not self.is_op(value):
-            raise self.error(f"expected {value!r}")
+            hint = next((text for name, text in instead.items() if self.is_op(hints.SIGNS[name])), None)
+            raise self.error(f"expected {value!r}", hint=hint)
 
         return self.next()
 
@@ -168,7 +185,8 @@ class _Parser:
         token = self.peek()
 
         if token.kind != "newline":
-            raise self.error("unexpected " + _describe(token))
+            hint = hints.OPERATORS.get(token.value) if token.kind == "op" else None
+            raise self.error("unexpected " + _describe(token), hint=hint)
 
         self.next()
 
@@ -179,7 +197,7 @@ class _Parser:
         """
 
         found: list[tuple[str, int]] = []
-
+        self.starts: list[int] = []  # of each line outside declarations, and of the declarations
         depth = 0
         at_start = True
         tokens = self.tokens
@@ -192,6 +210,9 @@ class _Parser:
             elif token.kind in ("newline", "eof"):  # a file that follows starts a line
                 at_start = True
             else:
+                if at_start and depth == 0:
+                    self.starts.append(index)
+
                 if (
                     at_start
                     and depth == 0
@@ -267,7 +288,10 @@ class _Parser:
                     self.next()
 
                 if self.accept_op("->"):
-                    self.results[self.tokens[index + 1].value] = self.type_expr()
+                    try:
+                        self.results[self.tokens[index + 1].value] = self.type_expr()
+                    except SourceError:
+                        pass  # the function is read again below, which says it in its place
 
         self.pos = 0
 
@@ -310,10 +334,14 @@ class _Parser:
                     raise self.error(str(exc), token) from None
 
             if token.value in BUILTIN:
+                if self.is_op("["):
+                    raise self.error("a type has nothing in '[' and ']'", hint=hints.ITEMS)
+
                 return IsKind(BUILTIN[token.value])
 
         if token.value not in self.type_names:
-            raise self.error(f"unknown type {token.value!r}", token)
+            hint = None if token.quoted else hints.TYPES.get(token.value)
+            raise self.error(f"unknown type {token.value!r}", token, hint or hints.UNDECLARED)
 
         return Named(EntityID(token.value))
 
@@ -401,38 +429,26 @@ class _Parser:
     def run(self, base: State | None) -> State:
         entities: dict[EntityID, Any] = {}
         used_by: dict[str, dict[str, None]] = {}
+        errors: list[SourceError] = []
 
         while self.pos < len(self.tokens):
-            token = self.peek()
+            start = self.pos
 
-            if token.kind == "eof":  # of one file, where ``next`` stops
-                self.pos += 1
-                continue
+            try:
+                self.declaration(entities, used_by)
+            except SourceError as error:  # what follows the declaration can be read all the same
+                errors.append(error)
+                after = bisect_right(self.starts, start)
+                self.pos = self.starts[after] if after < len(self.starts) else len(self.tokens)
+            except RecursionError:
+                if not errors:
+                    raise
 
-            if token.kind == "indent":
-                raise self.error("unexpected indent")
+                break
 
-            if self.is_word("type") or self.is_word("record"):
-                end = self.spans.get(self.pos)
-
-                if end is None:
-                    raise self.error("expected a name", self.peek(1))
-
-                self.next()
-                name = self.declaration_name("type").value
-                self.pos = end
-                entities[EntityID(name)] = self.declared_types[name].constraint
-            elif self.is_word("cell"):
-                name, content = self.cell()
-                entities[EntityID(name)] = content
-            elif self.is_word("fn"):
-                name, content, used = self.function()
-                entities[EntityID(name)] = content
-                used_by[name] = used
-            else:
-                raise self.error(
-                    "expected a 'type', 'record', 'cell' or 'fn' declaration, found " + _describe(token)
-                )
+        if errors:
+            errors[0].others = tuple(errors[1:])
+            raise errors[0]
 
         for name, used in used_by.items():
             used.update(self.extra.get(name, {}))
@@ -442,6 +458,41 @@ class _Parser:
             "signature": [(name, signature_relation(EntityID(name), one)) for name, one in self.signatures.items()],
         }
         return _merge(base, entities, used_by, self.declared, described)
+
+    def declaration(self, entities: dict[EntityID, Any], used_by: dict[str, dict[str, None]]) -> None:
+        """Read one declaration, or the end of a file."""
+
+        token = self.peek()
+
+        if token.kind == "eof":  # of one file, where ``next`` stops
+            self.pos += 1
+            return
+
+        if token.kind == "indent":
+            raise self.error("unexpected indent")
+
+        if self.is_word("type") or self.is_word("record"):
+            end = self.spans.get(self.pos)
+
+            if end is None:
+                raise self.error("expected a name", self.peek(1))
+
+            self.next()
+            name = self.declaration_name("type").value
+            self.pos = end
+            entities[EntityID(name)] = self.declared_types[name].constraint
+        elif self.is_word("cell"):
+            name, content = self.cell()
+            entities[EntityID(name)] = content
+        elif self.is_word("fn"):
+            name, content, used = self.function()
+            entities[EntityID(name)] = content
+            used_by[name] = used
+        else:
+            raise self.error(
+                "expected a 'type', 'record', 'cell' or 'fn' declaration, found " + _describe(token),
+                hint=None if token.quoted else hints.OUTSIDE.get(token.value) or hints.NAMES.get(token.value),
+            )
 
     def declaration_name(self, kind: str) -> Token:
         token = self.next()
@@ -496,7 +547,7 @@ class _Parser:
         types: dict[str, Constraint] = {}
         params = self.params(types)
         result = self.type_expr() if self.accept_op("->") else None
-        self.expect_op(":")
+        self.expect_op(":", brace=hints.BLOCK)
         self.env = Known(self.types, self.results.get)
 
         for param in params:
@@ -517,6 +568,8 @@ class _Parser:
             function = Function(tuple(params), body)
         except TypeError as exc:
             raise self.error(str(exc), name) from None
+
+        self.bodies[name.value] = body, name, self.used
 
         if signature.typed():
             self.signatures[name.value] = signature
@@ -631,7 +684,7 @@ class _Parser:
             if self.more():
                 continue
 
-            self.expect_op(")")
+            self.expect_op(")", equals="a parameter has no default value. The caller gives every one")
             return names
 
     def check_local(self, token: Token) -> None:
@@ -692,7 +745,7 @@ class _Parser:
                 if index == len(items) - 1:
                     raise self.error("a let must be followed by a statement", token)
 
-                nodes.append(("let", name, value, self.fold(items[index + 1:])))
+                nodes.append(self.placed(token, ("let", name, value, self.fold(items[index + 1:]))))
                 break
 
             nodes.append(item[1])
@@ -731,7 +784,13 @@ class _Parser:
         token = self.next()
         name = self.next()
         self.check_local(name)
-        self.expect_op("=")
+
+        if name.value in self.locals:
+            self.again.append(self.error(
+                f"let name {name.value!r} is already in scope", name,
+                "a name keeps its value to the end of its block. Use another name, also if it is a parameter"))
+
+        self.expect_op("=", colon="a let has no type. Types belong to function lines, cells and fields")
         value = (
             self.write()
             if self.at_write()
@@ -749,20 +808,24 @@ class _Parser:
         while not branches or self.is_word("elif"):
             self.next()
             condition = self.expr()
-            self.expect_op(":")
+            self.expect_op(":", brace=hints.BLOCK, equals="compare with '=='")
             branches.append((condition, self.suite_knowing(self.env.narrow(condition))))
 
         if not self.is_word("else"):
-            raise self.error("an if needs an else part", token)
+            raise self.error("an if needs an else part", token, "both ways have a result")
 
         self.next()
-        self.expect_op(":")
+
+        if self.is_word("if"):
+            raise self.error("expected ':'", hint="write 'elif' instead of 'else if'")
+
+        self.expect_op(":", brace=hints.BLOCK)
         node = self.suite()
 
         for condition, then in reversed(branches):
             node = ("if", condition, then, node)
 
-        return ("expr", node)
+        return ("expr", self.placed(token, node))
 
     def suite_knowing(self, env: Known) -> Any:
         outer, self.env = self.env, env
@@ -781,7 +844,8 @@ class _Parser:
         declared = self.env.variant(name) if name in self.locals else None
 
         if declared is None:
-            raise self.error("match needs a variant", subject)
+            hint = f"give {name!r} a type with shapes, as in '{name}: TYPE' on the function line"
+            raise self.error("match needs a variant", subject, hint if name in self.locals else None)
 
         type_name = self.env.names[name][0]
         self.expect_op(":")
@@ -808,10 +872,15 @@ class _Parser:
             shape = next((one for one in declared.shapes if one.name == case.value), None)
 
             if case.kind != "name" or shape is None:
-                raise self.error(f"{type_name!r} has no shape {case.value!r}", case)
+                hint = None if case.quoted else hints.CASES.get(case.value)
+                raise self.error(f"{type_name!r} has no shape {case.value!r}", case, hint)
 
             if any(shape == one for one, _ in cases):
                 raise self.error(f"{shape.name!r} is already a case", case)
+
+            if self.is_op("("):
+                use = f", such as {name}.{shape.fields[0].name}" if shape.fields else ""
+                raise self.error("expected ':'", hint=f"a case is only the name, '{shape.name}:'. Use the fields of {name}{use}")
 
             self.expect_op(":")
             cases.append((shape, self.suite_knowing(self.env.narrowed(name, shape))))
@@ -832,7 +901,7 @@ class _Parser:
         for shape, body in reversed(cases):
             other = ("if", ("eq", ("item", ("arg", name), _ZERO), ("lit", shape.tag)), body, other)
 
-        return ("expr", other)
+        return ("expr", self.placed(token, other))
 
     def assignment(self) -> Any:
         node = self.write()
@@ -856,10 +925,12 @@ class _Parser:
             raise self.error(
                 f"cannot assign to {name.value!r}: only global cells can be assigned",
                 name,
+                "a name keeps its value. Give the new value another name with 'let'",
             )
 
         if self.kinds.get(name.value) != "cell":
-            raise self.error(f"cannot assign to {name.value!r}: it is not a cell", name)
+            raise self.error(f"cannot assign to {name.value!r}: it is not a cell", name,
+                             None if name.value in self.kinds else f"a new name is 'let {name.value} = VALUE'")
 
         value = self.expr()
         self.use(name)
@@ -867,7 +938,7 @@ class _Parser:
         if op is not None:
             value = (op, ("read", name.value), value)
 
-        return ("write", name.value, value)
+        return self.placed(name, ("write", name.value, value))
 
     def use(self, token: Token) -> None:
         if token.value == FUNCTION_ROLE:
@@ -888,17 +959,18 @@ class _Parser:
     # -- expressions -------------------------------------------------------
 
     def expr(self) -> Any:
-        node = self.condition()
+        token = self.peek()
+        node = self.placed(token, self.condition())
 
         if self.is_word("if"):
             self.next()
             condition = self.condition()
 
             if not self.is_word("else"):
-                raise self.error("expected 'else'")
+                raise self.error("expected 'else'", hint="an if always has an else, as in 'A if CONDITION else B'")
 
             self.next()
-            return ("if", condition, node, self.expr())
+            return self.placed(token, ("if", condition, node, self.expr()))
 
         return node
 
@@ -916,7 +988,8 @@ class _Parser:
                 self.next()
                 negations += 1
 
-            node = self.compare(self.additive())
+            token = self.peek()
+            node = self.placed(token, self.compare(self.additive()))
 
             for _ in range(negations):
                 node = ("if", node, _FALSE, _TRUE)
@@ -961,7 +1034,7 @@ class _Parser:
         follow = self.peek()
 
         if follow.kind == "op" and follow.value in _COMPARISONS:
-            raise self.error("comparisons cannot be chained", follow)
+            raise self.error("comparisons cannot be chained", follow, "join two comparisons with 'and'")
 
         if token.value in ("<=", ">"):  # comparisons are of integers
             right = ("add", right, _ONE)
@@ -970,29 +1043,34 @@ class _Parser:
         return ("if", node, _FALSE, _TRUE) if token.value in ("!=", ">=", ">") else node
 
     def additive(self) -> Any:
+        token = self.peek()
         node = self.multiplicative()
 
         while self.peek().kind == "op" and self.peek().value in _ADDITIVE:
             op = _ADDITIVE[self.next().value]
-            node = (op, node, self.multiplicative())
+            node = self.placed(token, (op, node, self.multiplicative()))
 
         return node
 
     def multiplicative(self) -> Any:
-        node = self.indexes(self.atom())
+        token = self.peek()
+        # Not a method of its own: each level of nesting would need one more frame of the host.
+        node = self.indexes(token, self.placed(token, self.atom()))
 
         while self.is_op("*"):
             self.next()
-            node = ("mul", node, self.indexes(self.atom()))
+            start = self.peek()
+            right = self.indexes(start, self.placed(start, self.atom()))
+            node = self.placed(token, ("mul", node, right))
 
         return node
 
-    def indexes(self, node: Any) -> Any:
+    def indexes(self, token: Token, node: Any) -> Any:
         """``node`` with any number of ``[INDEX]``, ``[START:END]`` or ``.FIELD`` after it."""
 
         while self.is_op("[") or self.is_op("."):
             if self.next().value == ".":
-                node = self.field_access(node)
+                node = self.placed(token, self.field_access(node))
                 continue
 
             start = None if self.is_op(":") else self.expr()
@@ -1002,6 +1080,7 @@ class _Parser:
             else:
                 node = ("item", node, start)
 
+            node = self.placed(token, node)
             self.expect_op("]")
 
         return node
@@ -1015,10 +1094,16 @@ class _Parser:
             raise self.error("expected a field name", token)
 
         subject = repr(node[1]) if node[:1] == ("arg",) else "this value"
+        method = hints.METHODS.get(token.value, hints.METHOD) if self.is_op("(") else None
         info = self.env.type_of(node) if self.mode == _ORDINARY else None
 
         if info is None:
-            raise self.error(f"the type of {subject} is not known here", token)
+            hint = "give it a type where it comes from, such as a record on the function line"
+
+            if token.value in ("length", "size"):
+                hint += ". The length of a list or a text is len(VALUE)"
+
+            raise self.error(f"the type of {subject} is not known here", token, method or hint)
 
         type_name, shape = info
 
@@ -1037,7 +1122,7 @@ class _Parser:
 
             return ("slice", node, ("lit", at), ("len", node))
 
-        raise self.error(f"{shape.name or type_name!r} has no field {token.value!r}", token)
+        raise self.error(f"{shape.name or type_name!r} has no field {token.value!r}", token, method)
 
     def slice_end(self, node: Any) -> Any:
         if not self.is_op("]"):
@@ -1144,7 +1229,7 @@ class _Parser:
             raise self.error("a list of one spread value is that value: write it without '[...' and ']'", start)
 
         parts = [tuple(one) if isinstance(one, list) else one for one in joined]
-        whole = parts[0] if parts else ("tuple",)
+        whole = parts[0] if parts else tuple(["tuple"])  # a new one each time, for ``placed``
 
         for one in parts[1:]:
             whole = "concat", whole, one
@@ -1164,7 +1249,7 @@ class _Parser:
             if self.more():
                 continue
 
-            self.expect_op(")")
+            self.expect_op(")", equals="arguments have no names. They go by their order")
             return args
 
     def in_mode(self, mode: int, parse: Callable[[], Any]) -> Any:
@@ -1220,7 +1305,12 @@ class _Parser:
         if shape:
             return self.build(token, call)
 
-        raise self.error(f"unknown name {name!r}", token)
+        hint = None if token.quoted else hints.NAMES.get(name)
+
+        if name in self.outside:
+            hint = f"a closure sees only what it names. Add {name} to its captures"
+
+        raise self.error(f"unknown name {name!r}", token, hint)
 
     def build(self, token: Token, call: bool) -> Any:
         """``Shape(...)`` or ``Record(...)``: a tuple with its number of parts checked.
@@ -1401,7 +1491,8 @@ class _Parser:
         params = self.params()
 
         if not self.is_word("captures"):
-            raise self.error("expected 'captures' after closure parameters")
+            raise self.error("expected 'captures' after closure parameters",
+                             hint="name what it uses from around it: closure(x) captures(a): x + a")
 
         self.next()
         self.expect_op("(")
@@ -1424,14 +1515,15 @@ class _Parser:
                 )
 
         self.expect_op(":")
-        saved, env = self.locals, self.env
+        saved, env, outside = self.locals, self.env, self.outside
         self.locals = [*captures, *params]
+        self.outside = (outside | set(saved)) - set(self.locals)
         self.env = env.restrict(tuple(captures))
 
         try:
             body = self.expr()
         finally:
-            self.locals, self.env = saved, env
+            self.locals, self.env, self.outside = saved, env, outside
 
         return ("closure", tuple(params), tuple(captures), body)
 
@@ -1626,6 +1718,75 @@ def _merge(
     return State.create(values, ownership)
 
 
+class _Walk(_Builder):
+    """Builds the graph form once more and keeps where each of its nodes was written."""
+
+    def __init__(self, name: str, scope: Mapping[str, EntityID], written: Mapping[int, tuple[Any, Token]],
+                 start: Token) -> None:
+        super().__init__(EntityID(name), 0, scope)
+        self.written = written
+        self.here = start
+        self.found: list[Token] = []  # in the order of the nodes
+
+    def _allocate(self) -> EntityID:
+        self.found.append(self.here)
+        return super()._allocate()
+
+    def expr(self, expr: Any) -> EntityID:
+        outer = self.here
+        self.here = self.written.get(id(expr), (None, outer))[1]
+
+        try:
+            return super().expr(expr)
+        finally:
+            self.here = outer
+
+
+@dataclass(frozen=True)
+class Source:
+    """A program and where its parts were written. The state itself does not know the text."""
+
+    state: State
+    _written: Mapping[int, tuple[Any, Token]]
+    _bodies: Mapping[str, tuple[Any, Token, Mapping[str, None]]]
+    again: tuple[SourceError, ...] = ()  # each ``let`` with a name that is taken: it fails when it runs
+    _found: dict[str, list[Token]] = field(default_factory=dict)  # the places of each function that was asked for
+
+    def token(self, function: EntityID, node: EntityID | None = None) -> Token | None:
+        """Where a node of the loaded program starts, or the name of its function.
+
+        A node that no text stands for, such as a part of ``x != y``, has the place of what it is in.
+        """
+
+        name = function.value
+
+        if name not in self._bodies:
+            return None
+
+        start = self._bodies[name][1]
+
+        if node is None:
+            return start
+
+        if name not in self._found:
+            self._found[name] = self._walked(name)
+
+        # Nodes are numbered in the order in which they are built, after the last dot of their names.
+        found, number = self._found[name], node.value.rpartition(".")[2]
+        return found[int(number)] if number.isdecimal() and int(number) < len(found) else start
+
+    def _walked(self, name: str) -> list[Token]:
+        body, start, used = self._bodies[name]
+        walk = _Walk(name, {one: EntityID(one) for one in used}, self._written, start)
+
+        try:
+            walk.expr(body)
+        except RecursionError:
+            return []
+
+        return walk.found
+
+
 def parse(text: str, base: State | None = None) -> State:
     """Read program text into an input-format state.
 
@@ -1648,10 +1809,17 @@ def parse_files(files: Iterable[tuple[str, str]]) -> State:
     Raises ``SourceError`` with the name of the file.
     """
 
+    return parse_source(files).state
+
+
+def parse_source(files: Iterable[tuple[str, str]]) -> Source:
+    """As ``parse_files``, and also where everything was written."""
+
     parser = _Parser(tokenize_files(files), None)
 
     try:
-        return parser.run(None)
+        state = parser.run(None)
+        return Source(state, parser.written, parser.bodies, tuple(parser.again))
     except RecursionError:
         if parser.pos >= len(parser.tokens):
             raise

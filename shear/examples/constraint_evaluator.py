@@ -58,8 +58,9 @@ def _kind(value: tuple) -> tuple:
 
 
 def _select_kind(kind: tuple, allowed: tuple[str, ...]) -> tuple:
-    result = _lit(False)
-    for name in reversed(allowed):
+    *others, last = allowed
+    result = _eq(kind, last)
+    for name in reversed(others):  # as ``or`` in text
         result = ("if", _eq(kind, name), _lit(True), result)
     return result
 

@@ -64,6 +64,7 @@ TARGETS = (
     "shear/matching.py",
     "shear/operations.py",
     "shear/ownership.py",
+    "shear/problems.py",
     "shear/reconcile.py",
     "shear/references.py",
     "shear/relations.py",
@@ -107,6 +108,8 @@ TARGETS = (
 # explicit rather than allowing new semantic modules to fall out of mutation
 # coverage silently.
 OMITTED = {
+    "shear/syntax/hints.py":
+        "tables of advice for people; no behaviour to mutate",
     "shear/syntax/__init__.py":
         "re-export surface of the syntax package; behaviour lives in its modules",
     "shear/__init__.py":

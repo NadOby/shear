@@ -246,7 +246,8 @@ class Fuzz:
         at, seen, original = rng.randrange(1, 5), [0], machine._open
 
         def opened(activation, values, *more, **others):
-            if large(tuple(values)):
+            # A cell can grow at every call too, as in ``count = count * count``.
+            if large((*values, *runtime.active.cells.values())):
                 raise Enough
             result = original(activation, values, *more, **others)
             version, entity = activation.hold.version, activation.entity

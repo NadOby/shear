@@ -2,6 +2,7 @@
 
     python3 -m shear FILE.sr ...                           list the functions
     python3 -m shear FILE.sr ... FUNCTION [ARGUMENT ...]   run one and print its result
+    python3 -m shear --check [--json] FILE.sr ...          say all that is wrong, without a run
 
 A program can be in several files, in any order. Together they are one program.
 
@@ -9,11 +10,13 @@ An argument is written as in program text: 5, -3, true, none, "text", [1, [2, 3]
 Quote it for the shell, as in '"text"' and '[1, 2]'.
 
 Before a function runs, the contracts of the program are proven. The arguments are checked at the
-entrance. The list of functions does not check them.
+entrance. The list of functions does not prove contracts, and --check does. With --json it prints a list
+of problems with file, line, column, message and hint, for programs that read them.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from typing import Any
@@ -22,10 +25,11 @@ from .canonical import CanonicalNode
 from .cells import cell_declaration
 from .identity import EntityID
 from .lang import _decode, function_at, load, run
+from .problems import Problem, certain_failures, of_error, of_program, of_refusal
 from .runtime import Runtime
 from .state import State
 from .syntax import SourceError, parse
-from .syntax.files import problem, read_files, split_files
+from .syntax.files import read_files, split_files
 from .syntax.printer import _name, _raw_text
 from .syntax.types import read, type_text
 
@@ -142,8 +146,13 @@ def _main(arguments: list[str]) -> int:
         _tell(message)
         return status
 
+    check, as_data = arguments[:1] == ["--check"], arguments[1:2] == ["--json"]
+
+    if check:
+        arguments = arguments[1 + as_data:]
+
     if not arguments or arguments[0].startswith("-"):
-        if arguments not in (["-h"], ["--help"]):
+        if check or arguments not in (["-h"], ["--help"]):
             return say(UNUSABLE, __doc__)
 
         print(__doc__)
@@ -152,16 +161,38 @@ def _main(arguments: list[str]) -> int:
     paths, rest = split_files(arguments)
     path = " + ".join(paths)
 
+    def tell(status: int, problems: list[Problem]) -> int:
+        if as_data:
+            print(json.dumps([one.data() for one in problems], indent=2))
+        else:
+            for one in problems:
+                _tell(one)
+
+        return status
+
+    if check and rest:
+        return say(UNUSABLE, f"{rest[0]} is not a file of SHEAR. Its name must end in .sr")
+
     try:
-        state = load(read_files(paths))
+        source = read_files(paths)
+        state = load(source.state)
         known = functions(state)
     except (OSError, RecursionError, ValueError) as error:
-        return say(UNUSABLE, problem(paths, error))
+        return tell(UNUSABLE, of_error(paths, error))
+
+    if check:
+        problems = of_program(paths, source, state)
+
+        if not problems and not as_data:
+            print(f"{path}: no problems")
+
+        return tell(REFUSED if problems else DONE, problems)
 
     if not known:
         return say(UNUSABLE, f"{path} has no functions")
 
     if not rest:
+        tell(DONE, certain_failures(paths, source, state))
         print("\n".join(known.values()))
         return DONE
 
@@ -181,7 +212,9 @@ def _main(arguments: list[str]) -> int:
     try:
         runtime = Runtime(state)
     except ValueError as error:
-        return say(REFUSED, f"{path} is refused: {error}")
+        return tell(REFUSED, of_refusal(paths, error, source, state))
+
+    tell(DONE, certain_failures(paths, source, state))
 
     try:
         result = plain(run(runtime, EntityID(name), *values))

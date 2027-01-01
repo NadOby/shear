@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any, Iterable
 
+from . import hints
+
 
 RESERVED = frozenset(
     "fn cell let if elif else true false none quote unquote literal function "
@@ -18,16 +20,21 @@ RESERVED = frozenset(
 class SourceError(ValueError):
     """The text is not a valid program; ``line`` and ``column`` are 1-based.
 
-    ``file`` is the name of the file if the program was read from files.
+    ``file`` is the name of the file if the program was read from files. ``hint`` says what to write
+    instead, if that is known. ``others`` are the errors of later declarations.
     """
 
-    def __init__(self, message: str, line: int = 1, column: int = 1, file: str | None = None) -> None:
+    others: tuple["SourceError", ...] = ()
+
+    def __init__(self, message: str, line: int = 1, column: int = 1, file: str | None = None,
+                 hint: str | None = None) -> None:
         place = f"line {line}, column {column}: {message}"
         super().__init__(place if file is None else f"{file}: {place}")
         self.file = file
         self.message = message
         self.line = line
         self.column = column
+        self.hint = hint
 
 
 @dataclass(frozen=True)
@@ -105,7 +112,7 @@ def tokenize_files(files: Iterable[tuple[str, str]]) -> list[Token]:
         try:
             tokens += (replace(token, file=file) for token in tokenize(text))
         except SourceError as error:
-            raise SourceError(error.message, error.line, error.column, file) from None
+            raise SourceError(error.message, error.line, error.column, file, error.hint) from None
         except ValueError as error:  # a limit of the host, such as the number of digits
             raise ValueError(f"{file}: {error}") from None
 
@@ -198,7 +205,7 @@ def tokenize(text: str) -> list[Token]:
                         pos += len(op)
                         break
                 else:
-                    raise SourceError(f"unexpected character {char!r}", number, column)
+                    raise SourceError(f"unexpected character {char!r}", number, column, hint=hints.CHARACTERS.get(char))
 
         if not opened:
             tokens.append(Token("newline", None, number, len(line) + 1))

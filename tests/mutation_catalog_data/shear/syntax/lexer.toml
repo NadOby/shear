@@ -1,8 +1,8 @@
-source_blob = "0621a66048b9cbe9cc1ad859fdc75265feb880f5"
+source_blob = "6d121c99898985721e2111b89fff450acc9c4ac2"
 
 [[survivor]]
 kind = "constant"
-source = "def __init__(self, message: str, line: int = 1, column: int = 1, file: str | None = None) -> None:"
+source = "def __init__(self, message: str, line: int = 1, column: int = 1, file: str | None = None,"
 occurrence = 0
 classification = "unspecified"
 reason = """
@@ -14,7 +14,7 @@ SourceError without coordinates is not part of the syntax contract.
 
 [[survivor]]
 kind = "constant"
-source = "def __init__(self, message: str, line: int = 1, column: int = 1, file: str | None = None) -> None:"
+source = "def __init__(self, message: str, line: int = 1, column: int = 1, file: str | None = None,"
 occurrence = 1
 classification = "unspecified"
 reason = """

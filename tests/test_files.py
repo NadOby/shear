@@ -12,9 +12,10 @@ from unittest import mock
 from shear import EntityID, Runtime, command, explain
 from shear.canonical import canonicalize
 from shear.lang import load, run
+from shear.problems import of_error
 from shear.syntax import SourceError, parse, parse_files
 from shear.syntax.parser import _Parser
-from shear.syntax.files import problem, split_files
+from shear.syntax.files import split_files
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -175,7 +176,8 @@ class Commands(unittest.TestCase):
 
     def test_a_message_that_only_looks_like_a_file(self):
         error = ValueError("types.sr is odd")
-        self.assertEqual("types.sr + add.sr: types.sr is odd", problem(["types.sr", "add.sr"], error))
+        (one,) = of_error(["types.sr", "add.sr"], error)
+        self.assertEqual("types.sr + add.sr: types.sr is odd", str(one))
 
     def test_a_file_that_cannot_be_read_to_the_end(self):
         with mock.patch.object(Path, "read_text", side_effect=OSError(5, "Input/output error")):

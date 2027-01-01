@@ -1,4 +1,4 @@
-source_blob = "4bc9210bc185c6d0bead8496cb712405478f9fe8"
+source_blob = "405967b329d4f348a59426d60df20dc7931a4198"
 
 [[survivor]]
 kind = "constant"
@@ -95,4 +95,14 @@ classification = "equivalent"
 reason = """
 The false result of private _Parser.another. Its callers only test whether it is
 true, for which False and None are the same.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "super().__init__(EntityID(name), 0, scope)"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The generation is a part of the names of the nodes. This walk only keeps the order of the
+nodes, and never uses the names that it gives them.
 """

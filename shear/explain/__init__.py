@@ -354,7 +354,8 @@ def text(explanation: Explanation) -> str:
 def main(arguments: list[str]) -> int:
     """0 if the program is accepted, 1 if it is refused, 2 if there is nothing to explain."""
 
-    from ..syntax.files import problem, read_files, split_files
+    from ..problems import of_error
+    from ..syntax.files import read_files, split_files
 
     if not arguments or arguments[0].startswith("-"):
         print(__doc__, file=sys.stderr)
@@ -363,10 +364,11 @@ def main(arguments: list[str]) -> int:
     paths, names = split_files(arguments)
 
     try:
-        state = load(read_files(paths))
+        state = load(read_files(paths).state)
         explanation = explain(state, [EntityID(name) for name in names] or None)
     except (OSError, RecursionError, ValueError) as error:
-        print(problem(paths, error), file=sys.stderr)
+        said = "\n".join(map(str, of_error(paths, error)))
+        print("\n".join(map(_printable, said.split("\n"))), file=sys.stderr)
         return 2
 
     print(text(explanation), end="")

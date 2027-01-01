@@ -223,6 +223,9 @@ semantic and security gates.
 - `command.py`: runs a function of a program in one or more files.
   `python3 -m shear FILE.sr ... FUNCTION ARGUMENT ...`
   (`docs/syntax.md` section 9).
+- `problems.py`: what is wrong with a program, each problem with its place in the text and a hint.
+  `syntax/hints.py` holds what to write instead of a word of another language. A new first mistake that a user or an
+  agent makes gets its hint there, and a case in `tests/test_messages.py`.
 - `cells.py`, `runtime.py`: `CellDeclaration(constraint, initial)`;
   `Runtime` holds cell content outside `StateID`, checks constraints
   (anything but Satisfied rejects), activates transformation results

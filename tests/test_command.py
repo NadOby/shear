@@ -142,7 +142,7 @@ class Command(unittest.TestCase):
     def test_a_refused_program_does_not_run(self):
         self.path.write_text("fn f(n: int) -> str:\n    n\n\nfn g():\n    1\n", encoding="utf-8")
         for name, *rest in (("f", "1"), ("g",)):
-            self.assertEqual((1, "", "FILE is refused: f promises str and returns int (at f/0.0)\n"), self.mine(name, *rest))
+            self.assertEqual((1, "", "FILE: line 2, column 5: f promises str and returns int\n"), self.mine(name, *rest))
 
     def test_a_failed_run(self):
         for arguments, expected in (
