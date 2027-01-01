@@ -484,6 +484,27 @@ class KnowledgeTests(Case):
             linear.contradictory(relations)
         numbered.assert_called_once()
 
+    def test_the_solver_gets_the_same_questions_in_each_process(self):
+        """Also for products of products and lengths, whose names are made on the way. The claim
+        cannot be proven, so the products are multiplied out too."""
+        text = block("need(x: int, y: int)", "requires: x + 2 <= y") + (
+            "fn main(a: int, b: int, c: int, d: int, t: tuple, u: tuple):\n"
+            "    let p = (a * b + len(t)) * (c * d + len(u))\n    let q = (len(t) + a * d) * (len(u) + b * c + len(t))\n"
+            "    if p < q:\n        need(p, q)\n    else:\n        0\n")
+        code = ("import sys; from shear import contracts, linear; from shear.lang import load; from shear.syntax import parse\n"
+                "number = linear._numbered\n"
+                "def seen(relations):\n    found = number(relations)\n"
+                "    print([(kind, sorted(form.terms), form.constant) for kind, form in found])\n    return found\n"
+                "linear._numbered = seen\nprint(len(contracts.check_state(load(parse(sys.stdin.read())))))")
+        answers = set()
+        for seed in "0123":
+            done = subprocess.run([sys.executable, "-B", "-c", code], input=text, text=True, capture_output=True,
+                                  env={**os.environ, "PYTHONHASHSEED": seed})
+            self.assertEqual(done.returncode, 0, done.stderr[-300:])
+            answers.add(done.stdout)
+        self.assertEqual(len(answers), 1)
+        self.assertEqual(answers.pop().splitlines()[-1], "1")
+
     def test_products_do_not_hide_a_plain_claim(self):
         """The claim is a chain of names. Whether it is proven must not depend on the products that
         the names stand for, nor on the hashes of a process."""

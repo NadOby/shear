@@ -877,7 +877,7 @@ class _Walk:
 
         if name not in self.factors:
             self.factors[name] = frozenset({left, right})
-            parts, others = ([(linear.atom(atom), factor) for atom, factor in form.terms]
+            parts, others = ([(linear.atom(atom), factor) for atom, factor in sorted(form.terms, key=repr)]
                              + [(None, form.constant)] * bool(form.constant)
                              for form in map(self.flat, (left, right)))
 
