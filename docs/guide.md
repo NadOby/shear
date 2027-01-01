@@ -2,7 +2,8 @@
 
 This guide goes from a first function to contracts, shapes, errors and cells. Every program and
 every command in it is run by `tests/test_guide.py`, so what you read is what you get. You need
-Python 3.14 and this repository. Run the commands from its root.
+Python 3.14 and this repository. Run the commands from its root. If you already know how to program,
+[learn.sr](learn.sr) shows the same in one commented file.
 
 ## 1. Run a program
 
@@ -92,7 +93,7 @@ fn first_two(items: tuple) -> tuple:
 - The simple types are `int`, `bool`, `str` and `tuple`. `tuple` is the type of every list, whatever
   is in it. Section 3 says more about the items.
 - `int in 0..` is a number that is 0 or more. `int in 1..5` is a number from 1 to 5, and 5 is
-  included.
+  included. A type can have a name: after the line `type UInt = int in 0..` you can write `count: UInt`.
 - `requires` is what the caller must ensure. `guarantees` is what the function promises, and
   `result` is what it returns.
 
