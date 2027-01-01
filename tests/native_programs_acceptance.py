@@ -49,6 +49,10 @@ def root(parents, node):
 
 # Results of unfixed size take one tuple: 8 bytes for its length and 16 for each item.
 def one_tuple(name, args):
+    if name in ("summarize", "scan", "describe", "example"):  # from summary.sr
+        summary = 0 if name in ("summarize", "describe") and not args[0] else 8 + 16 * 4
+        both = 8 + 16 * 2 if name in ("describe", "example") else 0
+        return summary + both + (8 + 16 * 7 if name == "example" else 0)  # its own seven numbers
     if name in ("first_n", "safe_first_n"):  # a new list, also if it is empty
         return 8 + 16 * (args[1] if args[1] <= len(args[0]) else 0)
     if name == "put" or name == "join" and root(args[0], args[1]) != root(args[0], args[2]):
