@@ -49,10 +49,10 @@ needs a plan that the owner accepts first.
 - Cells, functions as values and functions that replace themselves in native code. The compiler
   may not need them, but programs that change while they run are a goal of SHEAR. Decide after
   step 6 whether they come before step 10.
-- The machine written in SHEAR. No step depends on it, so it gets no new work now. It may help
-  with functions that replace themselves: compiled to native code, which needs functions as
-  values there, it could run new pure code without a translator. Decide it together with the
-  point above.
+- Which compiler machinery a native program carries so that it can change itself, and whether the
+  machine written in SHEAR is part of it. The compiler alone may be enough. An interpreter could
+  also help an editor or incremental compilation. Investigate it after step 6, before the point
+  above is decided ([#341](https://github.com/NadOby/shear/issues/341)). Until then that machine gets no new work.
 
 ## Native execution
 
