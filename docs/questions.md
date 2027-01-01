@@ -3,7 +3,9 @@
 **Status: in use.** People and agents check what they think of. This page is for the rest: questions
 to ask on purpose about the design, the process and corner cases, and what was found so far.
 
-**Decided:** every part of the design and of the process has a written answer to at least one
+**Decided:**
+
+Every part of the design and of the process has a written answer to at least one
 question: **why?** Without an answer it is an open point, and not a decision.
 
 ## When
