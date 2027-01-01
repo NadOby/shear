@@ -56,7 +56,9 @@ What this shows:
 
 - A function gives the value of its last line. There is no `return`.
 - `if` always has an `else`, since it must give a value. `elif` works as in Python.
-- `let` names a value for the rest of the block. A value never changes.
+- `let` names a value for the rest of the block. A value never changes, so a name cannot be given again in
+  that block or in a block inside it, also not the name of a parameter. Two blocks beside each other, such as
+  the two parts of an `if`, can use the same name.
 - **There are no loops.** `sum_from` calls itself as its last step, and that is a loop: the calls
   do not pile up. What a loop would change goes into the parameters, here `i` and `total`.
 - `[...done, twice]` is a new list: all of `done`, then `twice`. `items[i]` is one item, and
@@ -101,7 +103,8 @@ SHEAR proves contracts **before** anything runs. This program is refused:
 
 ```console
 $ python3 -m shear typed.sr first_two '[7, 8, 9]'
-typed.sr is refused: take needs count <= len(items), but count is 2; len(items) is int in 0.. (at first_two/0.0)
+typed.sr: line 9, column 5: take needs count <= len(items), but count is 2; len(items) is int in 0..
+    hint: this is not proven, but it may still be true. Say what is missing with an 'if' before this place, a 'requires' of this function or a 'guarantees' of one that it calls
 ```
 
 The list might be too short, and nothing in `first_two` rules that out. It does not matter that
@@ -257,7 +260,7 @@ fn sum(items: Numbers) -> int:
 $ python3 -m shear typed_items.sr sum '[4, 5, 6]'
 15
 $ python3 -m shear typed_items.sr sum '["a"]'
-sum failed: items of sum needs Numbers and gets tuple (at sum/0.0)
+sum failed: items of sum needs Numbers and gets tuple; item [0] is "a", not int (at sum/0.0)
 ```
 
 Now the wrong list is refused at the entrance, before any work is done. The items can also be
@@ -339,6 +342,34 @@ count_to failed: write of cell count rejected: constraint is violated
 
 ## 5. Common mistakes
 
+To see everything that is wrong without running a function, save this as `wrong.sr` and check it:
+
+```shear wrong.sr
+fn larger(a, b):
+    return a if b < a else b
+
+fn sum_to(n, total):
+    if 0 < n:
+        sum_to(n - 1)
+    else:
+        total
+
+fn count(items: list) -> int:
+    len(items)
+```
+
+```console
+$ python3 -m shear --check wrong.sr
+wrong.sr: line 2, column 5: unknown name 'return'
+    hint: SHEAR has no return. The last line of a block is its result
+wrong.sr: line 10, column 17: unknown type 'list'
+    hint: the type of a list is 'tuple'. Items with one type need a record: 'record NAME(items: TYPE...)'
+```
+
+One problem is shown for each function, and the next kind of problem only after these are corrected. Here that is
+the call in `sum_to`, which has too few arguments. When nothing is left, the contracts are proven too.
+`--check --json` prints the same as data.
+
 | You write | What happens | Write instead |
 | --- | --- | --- |
 | `for` or `while` | SHEAR has no loops | a function whose last step calls itself |
@@ -346,8 +377,9 @@ count_to failed: write of cell count rejected: constraint is violated
 | `if` without `else` | the program is not accepted | give both values |
 | `a / b` | there is no division | `quotient` from [numbers.sr](../programs/numbers.sr). Name that file too when you run the program, as in `python3 -m shear mine.sr programs/numbers.sr` |
 | `f(x)` for a function without a result type, where a type is needed | the claim is refused, as nothing is known about the result | add `-> TYPE` to `f` |
-| `return x` | there is no `return`, and the error says `unknown name 'return'` | `x` as the last line |
-| `let a = 3`, then `closure(x) captures(): x + a` | the error says `unknown name 'a'` | `captures(a)` |
+| `return x` | there is no `return` | `x` as the last line |
+| `let a = 3`, then `closure(x) captures(): x + a` | a closure sees only the names it captures | `captures(a)` |
+| `let a = 1`, then `let a = 2` in the same block | the run fails, as a name keeps its value | another name |
 | a `print` | a program cannot print yet | return the text |
 
 If a claim is refused, look at the values that the message names. Either the caller needs an `if`,

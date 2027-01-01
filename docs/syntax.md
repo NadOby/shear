@@ -231,7 +231,8 @@ The parser and the printer use the same rules for what is known about a name:
   inside its `match` case, inside the block of `if e[0] == "lit":` and to the
   right of `e[0] == "lit" and`. The same holds for `op == "lit"` after
   `let op = e[0]`.
-- A new `let` with the same name replaces everything known about the old one.
+- A `let` in another block may use the same name again. Nothing is then known from the other one. In one
+  block, and in the blocks inside it, a name cannot be given again (section 4).
 - A field may have a reserved word as its name, as in `e.function`.
 - A closure knows the types of what it captures. Quotes and `fn` values know
   nothing, and there `If(a)` calls a parameter `If`: types never change the
@@ -386,6 +387,11 @@ It is `if e[0] == "lit":`, `elif e[0] == "neg":` and so on, in the order of the
 text. A shape appears once. Without `else:` the cases must name every shape,
 and the chain ends with `raise("no_shape", e)`.
 
+A name keeps its value. So a `let` with a name that is already in scope, which also includes the parameters,
+fails when it runs (`let name 'a' is already in scope`), and `--check` says so before (section 9). It is no
+error in the text, because the graph can hold such a `let` and the text shows every graph. Blocks that do not
+contain each other, such as the two parts of an `if`, can use the same name.
+
 A `let` must be followed by at least one statement. Several statements
 make a `seq`; a `let` wraps the rest of its block.
 
@@ -514,7 +520,8 @@ tuples that behave the same):
     render(state, function) -> str
     render_program(state) -> str
     SourceError(ValueError)
-        with .line and .column (1-based)
+        with .line and .column (1-based), .file, .hint (what to write instead, or
+        None) and .others (the errors of later declarations)
 
 Package `shear/syntax` (`lexer`, `parser`, `printer`, `layout` for line breaks,
 `types` for type descriptions and what is known about names, and `forms` for
@@ -599,13 +606,33 @@ angle brackets. A list that is nested too deeply cannot be used. The limit is a 
 an argument and about a thousand for a result.
 
 Before a function runs, the contracts are proven, and the arguments are checked when it is called.
-The list of functions does not check contracts.
+The list of functions does not prove contracts.
+
+```sh
+python3 -m shear --check FILE.sr ...                 # says all that is wrong, without a run
+python3 -m shear --check --json FILE.sr ...          # the same as data
+```
+
+Every problem has its file, line and column, and a hint if it is known what to write instead. With `--json`
+the output is a list of objects with `file`, `line`, `column`, `message` and `hint`, which is empty if there
+is no problem. What is not known is `null`.
+
+**Decided:**
+
+- All errors in the text come first. One is shown for each declaration, because what follows it in the same
+  declaration is often only its consequence. Errors in characters and in `type` and `record` lines stop the
+  reading, so there is only one of them. Contracts are proven once the text has no error.
+- A wrong number of arguments and a `let` with a name that is taken are problems even if no function has a
+  type. Every command says them, but only `--check` has a status for them. The program is not refused,
+  because such a place may never be reached, and a program can change before it gets there.
+- A hint never changes what is accepted. The places are kept beside the program, and the graph does not know them.
+
 `python3 -m shear.explain` shows [how each claim is established](checked_types.md#8-explaining-a-program).
 
 | Exit status | Meaning |
 | --- | --- |
 | 0 | there is a result |
-| 1 | the program is refused, so nothing ran |
+| 1 | the program is refused, so nothing ran, or `--check` found a problem that is no error in the text |
 | 2 | the file, the function or an argument cannot be used |
 | 3 | the run failed, or the output cannot be written |
 | 130 | stopped with Ctrl-C |
@@ -613,7 +640,7 @@ The list of functions does not check contracts.
 
 **Provisional:**
 
-- The wording, the layout and the exit statuses.
+- The wording, the hints, the layout and the exit statuses.
 - A run may not change the program: `activate` fails.
 
 **Open:**

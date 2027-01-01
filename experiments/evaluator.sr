@@ -256,7 +256,7 @@ fn `constraint.primitive.length`(subject, minimum: none | int, maximum: none | i
         on_unknown: check,
     }
     let kind = inspect(subject)[0]
-    if true if kind == "str" else true if kind == "bytes" else true if kind == "tuple" else true if kind == "list" else true if kind == "map" else false:
+    if kind == "str" or kind == "bytes" or kind == "tuple" or kind == "list" or kind == "map":
         if minimum == none:
             if maximum == none:
                 "satisfied"
@@ -293,7 +293,7 @@ fn `constraint.primitive.one_of_scan`(subject, values: tuple, index: int in 0..)
 fn `constraint.primitive.value_equal`(left, right) -> bool:
     let kind = inspect(left)[0]
     if kind == inspect(right)[0]:
-        if true if kind == "tuple" else true if kind == "list" else true if kind == "map" else true if kind == "cell" else true if kind == "constraint" else true if kind == "relation" else false:
+        if kind == "tuple" or kind == "list" or kind == "map" or kind == "cell" or kind == "constraint" or kind == "relation":
             if len(left) == len(right):
                 `constraint.primitive.equal_items`(left, right, 0)
             else:

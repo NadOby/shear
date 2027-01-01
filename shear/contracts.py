@@ -28,7 +28,7 @@ from . import conditions, facts, linear
 from .canonical import CanonicalNode, canonicalize, canonical_serialize
 from .cells import cell_declaration
 from .conditions import CHECK, NO_CLAUSES, RESULT, Clauses, Code, code_of
-from .constraints import Constraint, ConstraintResult, IntRange, IsKind, Named, kind_of
+from .constraints import Constraint, ConstraintResult, IntRange, IsKind, Named, Part, Rest, kind_of
 from .facts import ANY, BOOL, INT, SATISFIED, UNKNOWN, VIOLATED, Exact, Fact, Kind, Range, Types
 from .identity import EntityID
 from .linear import Form
@@ -78,7 +78,12 @@ class Failure:
         return tuple(sorted((name, known) for name, known in found.items() if known is not None))
 
     def __str__(self) -> str:
-        function, node = self.where
+        return f"{self.text()} (at {self.where[1].value})"
+
+    def text(self) -> str:
+        """What is wrong, without the place, which a reader of text knows by line and column."""
+
+        function = self.where[0]
         name = self.contract.value
 
         wanted, given = _type_text(self.constraint), self.note
@@ -102,7 +107,7 @@ class Failure:
 
         still = f"{function.value} is still running: " if self.running else ""
         gave_up = ", but the check gave up after too much work" if self.gave_up else ""
-        return f"{still}{text}{gave_up} (at {node.value})"
+        return f"{still}{text}{gave_up}"
 
 
 def _type_text(constraint: Constraint | None) -> str:
@@ -154,6 +159,28 @@ def _fact_text(fact: Fact) -> str:
 
     texts = tuple(dict.fromkeys(map(text, fact)))
     return "anything" if set(fact) == set(ANY) else " | ".join(texts[:6]) + (" | ..." if len(texts) > 6 else "")
+
+
+def _wrong_item(fact: Fact, constraint: Constraint, types: Types, deeper: int = 3) -> str:
+    """Which item of a list breaks its type, if the list is known well enough to say it."""
+
+    failed, ways = facts.failing(fact, constraint, types), facts.opened(fact)
+    whole = facts.as_tuple(ways[0]) if len(ways) == 1 else None
+
+    if whole is None or not deeper or not isinstance(failed, (Part, Rest)):
+        return ""
+
+    places = range(failed.start, max(len(whole.items), failed.start) + 1) if isinstance(failed, Rest) else (failed.at,)
+
+    for at in places:
+        item = whole.part(at)
+
+        if item and facts.judge(item, failed.part, types) is not SATISFIED:
+            inner = _wrong_item(item, failed.part, types, deeper - 1)
+            which = f"item [{at}]" if at < len(whole.items) else "an item"
+            return f"; {which} is {_fact_text(item)}, not {_type_text(failed.part)}{inner}"
+
+    return ""
 
 
 # -- the types of one program -----------------------------------------------------
@@ -507,7 +534,8 @@ class _Walk:
 
         self.failures.append(Failure(
             clause, contract, (self.entity, node), result, must_fix, parameter, constraint,
-            facts.failing(fact, constraint, types), facts.kinds(fact), note=_fact_text(fact),
+            facts.failing(fact, constraint, types), facts.kinds(fact),
+            note=_fact_text(fact) + _wrong_item(fact, constraint, types),
             gave_up=self.gave_up and result is not VIOLATED))
         return False
 
@@ -1937,7 +1965,8 @@ def refused_argument(
                 continue
 
             fact = facts.value(arg)
-            failed, note = facts.failing(fact, constraint, callee.types), _fact_text(fact)
+            failed = facts.failing(fact, constraint, callee.types)
+            note = _fact_text(fact) + _wrong_item(fact, constraint, callee.types)
         except RecursionError:
             result = ConstraintResult.UNKNOWN
 
