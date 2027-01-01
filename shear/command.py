@@ -71,6 +71,21 @@ def _detail(error: ValueError) -> str:
         return " <cannot be printed>"
 
 
+def _tell(message: object) -> None:
+    """Write to the standard error. A name in a message may hold what would control a terminal."""
+
+    if sys.stderr is not None:  # else ``print`` would take the standard output
+        text = str(message)
+        print("".join(c if c.isprintable() or c == "\n" else ascii(c)[1:-1] for c in text), file=sys.stderr)
+
+
+def _discard(stream: Any) -> None:
+    """Send what is still to be written there nowhere, so that Python does not fail at its end."""
+
+    if stream is not None:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), stream.fileno())
+
+
 def functions(state: State) -> dict[str, str]:
     """Name to function line, with types, in alphabetical order."""
 
@@ -89,7 +104,8 @@ def functions(state: State) -> dict[str, str]:
         types = {} if signature is None else dict(signature.params)
         params = ", ".join(_name(param) + typed(": ", types.get(param)) for param in code.params)
         result = "" if signature is None else typed(" -> ", signature.result)
-        found[entity.value] = f"fn {entity.value}({params}){result}"
+        name = entity.value if entity.value.isprintable() else _name(entity.value)
+        found[entity.value] = f"fn {name}({params}){result}"
 
     return found
 
@@ -98,26 +114,38 @@ def main(arguments: list[str]) -> int:
     """Run the command and return its exit status, without a traceback for anything expected."""
 
     try:
-        status = _main(arguments)
-        sys.stdout.flush()
-        return status
-    except KeyboardInterrupt:
-        print("stopped", file=sys.stderr)
-        return STOPPED
-    except BrokenPipeError:  # whoever read the output is gone; nothing is left to write at the end
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        try:
+            status = _main(arguments)
+            if sys.stdout is not None:
+                sys.stdout.flush()
+            return status
+        except KeyboardInterrupt:
+            _tell("stopped")
+            return STOPPED
+    except BrokenPipeError:  # whoever read the output is gone
+        _discard(sys.stdout)
+        _discard(sys.stderr)
         return UNREAD
+    except (OSError, UnicodeEncodeError) as error:  # a full disk, or a character the output cannot hold
+        _discard(sys.stdout)
+        try:
+            _tell(f"the output cannot be written: {getattr(error, 'strerror', None) or error}")
+        except OSError:
+            _discard(sys.stderr)
+        return FAILED
 
 
 def _main(arguments: list[str]) -> int:
     def say(status: int, message: object) -> int:
-        print(message, file=sys.stderr)
+        _tell(message)
         return status
 
     if not arguments or arguments[0].startswith("-"):
-        asked = arguments in (["-h"], ["--help"])
-        print(__doc__, file=sys.stdout if asked else sys.stderr)
-        return DONE if asked else UNUSABLE
+        if arguments not in (["-h"], ["--help"]):
+            return say(UNUSABLE, __doc__)
+
+        print(__doc__)
+        return DONE
 
     path, *rest = arguments
 

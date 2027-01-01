@@ -213,6 +213,54 @@ class Command(unittest.TestCase):
                 )
             self.assertEqual((141, ""), (done.returncode, done.stderr))
 
+    def shell(self, line, **env):
+        """Exit status, standard output and standard error of a shell line, where S is the command."""
+
+        line = line.replace("FILE", f"'{self.path}'").replace("S ", f"'{sys.executable}' -B -m shear ")
+        done = subprocess.run(
+            ["bash", "-c", line], cwd=ROOT, capture_output=True, text=True, timeout=60, env={**os.environ, **env},
+        )
+        return done.returncode, done.stdout, done.stderr
+
+    def test_closed_output(self):
+        self.assertEqual((0, "", ""), self.shell("S FILE same 1 >&-"))
+        self.assertEqual((2, "", "nowhere.sr: No such file or directory\n"), self.shell("S nowhere.sr >&-"))
+        self.assertEqual((2, "", ""), self.shell("S nowhere.sr 2>&-"))  # not on the standard output
+        self.assertEqual((2, "", ""), self.shell("S --wrong 2>&-"))
+
+    def test_nobody_reads_the_errors(self):
+        read, write = os.pipe()
+        os.close(read)
+        with os.fdopen(write, "w") as closed:
+            done = subprocess.run(
+                [sys.executable, "-B", "-m", "shear", "nowhere.sr"], cwd=ROOT, stdout=closed, stderr=closed, timeout=60,
+            )
+        self.assertEqual(141, done.returncode)
+
+    @unittest.skipUnless(os.path.exists("/dev/full"), "needs /dev/full")
+    def test_a_full_disk(self):
+        problem = "the output cannot be written: No space left on device\n"
+        for arguments in ("FILE same 1", "FILE", "--help"):
+            self.assertEqual((3, "", problem), self.shell(f"S {arguments} >/dev/full"))
+        self.assertEqual((3, "", ""), self.shell("S FILE same 1 >/dev/full 2>/dev/full"))
+
+    def test_an_output_that_cannot_hold_a_character(self):
+        self.path.write_text('fn fé():\n    "é"\n', encoding="utf-8")
+        ascii_only = {"PYTHONIOENCODING": "ascii"}
+        status, out, err = self.shell("S FILE", **ascii_only)
+        self.assertEqual((3, ""), (status, out))
+        self.assertTrue(err.startswith("the output cannot be written: 'ascii' codec can't encode"), err)
+        self.assertEqual(1, err.count("\n"), err)
+
+    def test_names_that_would_disturb_the_terminal(self):
+        self.path.write_text('fn `a\\u001b[31m\\n`():\n    [1][5]\n', encoding="utf-8")
+        for arguments in ((), ("other",), ("a\x1b[31m\n", "1"), ("a\x1b[31m\n",), ("b\x1b",)):
+            with self.subTest(arguments=arguments):
+                _, out, err = self.mine(*arguments)
+                self.assertNotIn("\x1b", out + err)
+                self.assertIn("\\x1b" if err else "\\u001b", out + err)
+        self.assertEqual((0, "fn `a\\u001b[31m\\n`()\n", ""), self.mine())
+
     def test_names_and_types_as_they_are(self):
         self.path.write_text(
             'record Pair(a: int, b: int)\n\nfn `my.sum`(p: Pair, mark: "(") -> int:\n    let é = p.a\n    é + p.b\n\n'

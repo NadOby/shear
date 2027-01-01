@@ -571,7 +571,8 @@ python3 -m shear programs/basic.sr sum_from '[1, 2, 3]' 0 0
 
 An argument is a data literal (section 3). The shell removes quotes, so write `'"text"'` and
 `'[1, 2]'`. The result is printed as a literal too. What has none, such as a function, is shown in
-angle brackets. A list nested several hundred levels deep can be neither given nor printed.
+angle brackets. A list that is nested too deeply cannot be used. The limit is a few hundred levels for
+an argument and about a thousand for a result.
 
 Before a function runs, the contracts are proven, and the arguments are checked when it is called.
 The list of functions does not check contracts.
@@ -582,7 +583,7 @@ The list of functions does not check contracts.
 | 0 | there is a result |
 | 1 | the program is refused, so nothing ran |
 | 2 | the file, the function or an argument cannot be used |
-| 3 | the run failed, or its result cannot be printed |
+| 3 | the run failed, or the output cannot be written |
 | 130 | stopped with Ctrl-C |
 | 141 | nobody reads the output any more, as after `\| head` |
 
