@@ -126,8 +126,52 @@ def _rows(forms: Iterable[Form]) -> dict[tuple, int] | None:
     return held
 
 
-def _point(forms: Iterable[Form], work: _Work) -> dict[int, Fraction] | None:
-    """Numbers, maybe fractions, that make each form at most 0. None if there are none.
+def _solved(forms: Iterable[Form], apart: list[Form], work: _Work) -> tuple[dict[tuple, int], list[Form]] | None:
+    """Both without the equalities between ``forms``, or None if no integers satisfy one.
+
+    Fractions can satisfy ``a + b = 2*c`` with ``a - b = 2*d + 1``, integers cannot. So an
+    equality is solved in integers. The name with the smallest factor takes over what the
+    factors of the others have in common with it, as in Euclid's algorithm. Once its factor
+    is 1 the others say what it is, and it is replaced everywhere.
+    """
+
+    while True:
+        held = _rows(forms)
+
+        if held is None:
+            return None
+
+        for terms, constant in held.items():
+            if held.get(tuple((name, -factor) for name, factor in terms)) == -constant:
+                break
+        else:
+            return held, apart
+
+        name, least = min(terms, key=lambda term: abs(term[1]))
+        instead = number(-(constant // least))
+
+        for one, factor in terms:
+            if one != name:
+                instead -= atom(one).times(factor // least)
+
+        if abs(least) != 1:
+            instead += atom(name)  # what is left of it
+
+        def put(form: Form) -> Form:
+            factor = dict(form.terms).get(name, 0)
+
+            if not factor:
+                return form
+
+            work.spend(len(form.terms) + len(instead.terms), form.constant.bit_length() + instead.constant.bit_length())
+            return (form - atom(name).times(factor)).plus(instead, factor)
+
+        forms = [put(Form(frozenset(row), at_least)) for row, at_least in held.items()]
+        apart = [put(form) for form in apart]
+
+
+def _point(held: dict[tuple, int], work: _Work) -> dict[int, Fraction] | None:
+    """Numbers, maybe fractions, that make each row at most 0. None if there are none.
 
     Each row gets a name for its distance from 0, which may not be negative. A row says what
     one name is, as ``(factors, constant, divisor)``: the sum of the others, divided. All names
@@ -135,11 +179,6 @@ def _point(forms: Iterable[Form], work: _Work) -> dict[int, Fraction] | None:
     place with a name in its row that can raise it. If there is none, nothing satisfies the
     row. Taking the first of several always ends.
     """
-
-    held = _rows(forms)
-
-    if held is None:
-        return None
 
     atoms = {atom for terms in held for atom, _ in terms}
     first = max(atoms, default=-1) + 1  # the names from here on are distances
@@ -186,7 +225,13 @@ def _impossible(forms: list[Form], apart: list[Form], work: _Work, splits: int) 
     """Whether no integers make each of ``forms`` at most 0 and none of ``apart`` 0."""
 
     work.spend(sum(len(form.terms) for form in forms))  # also if nothing has to be exchanged
-    point = _point(forms, work)
+    solved = _solved(forms, apart, work)
+
+    if solved is None:
+        return True
+
+    held, apart = solved
+    point = _point(held, work)
 
     if point is None:
         return True
@@ -210,7 +255,7 @@ def _impossible(forms: list[Form], apart: list[Form], work: _Work, splits: int) 
         raise _Spent
 
     return all(
-        _impossible([*forms, side], apart, work, splits - 1) for side in sides)
+        _impossible([*(Form(frozenset(terms), constant) for terms, constant in held.items()), side], apart, work, splits - 1) for side in sides)
 
 
 def _numbered(relations: Iterable[Relation]) -> list[Relation]:
