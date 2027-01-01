@@ -2,8 +2,10 @@
 
 This document defines the current semantic model for contracts in SHEAR.
 
-The contract system is not yet fully implemented. This document records the
-current semantic design rather than claiming a completed implementation.
+The contracts of functions are implemented: types, `requires`, `guarantees` and
+`on_unknown`. [checked_types.md](checked_types.md) says how they are written,
+proven and reported. Contracts of other values are a design that is not
+implemented. Section 30 draws the line.
 
 ## 1. Contracts as semantic values
 
@@ -190,8 +192,10 @@ Evaluation may require evaluation of the contract's constraints.
 
 The contract itself remains immutable.
 
-The exact representation of the contract evaluation result is not yet
-specified.
+For functions the result of each claim is Satisfied, Violated or Unknown. A
+claim that is not Satisfied is reported with the clause, the part that failed
+and who must fix it ([checked_types.md](checked_types.md#5-errors)). The result
+for other subjects is not specified.
 
 The result must preserve the distinction between:
 
@@ -219,8 +223,9 @@ does not establish:
 Consequently, a contract evaluator must not silently execute or validate a
 contract merely because it cannot establish that a requirement is violated.
 
-The precise operational response to unknown requirements remains dependent on
-the contract's execution and effect semantics.
+For a function the caller's program is refused by default. With
+`on_unknown: check` the requirement is checked when the call happens. The
+response for other subjects is not specified.
 
 ## 10. Guarantee establishment
 
@@ -506,7 +511,9 @@ In particular, the following must not change contract identity:
 - resource consumption;
 - provenance metadata unless explicitly defined as semantic content.
 
-The exact canonical contract representation remains implementation work.
+The contract of a function is a `signature` relation beside it, which has a
+canonical identity like any other relation. The representation of other
+contracts is not specified.
 
 ## 24. Contract provenance
 
@@ -564,10 +571,10 @@ not:
         ->
     ContractViolation
 
-The eventual runtime and tooling semantics may distinguish contract
-violation from ordinary constraint violation.
-
-That distinction is not yet formally specified.
+For functions the two are distinct. A program that breaks a contract is not
+activated (`ContractRejected`). A call that is checked while the program runs
+fails with `contract_rejected`, which `catch` can handle. The distinction for
+other subjects is not specified.
 
 ## 27. Contract checking and execution
 
@@ -582,7 +589,9 @@ A system may:
 - defer checking;
 - use certificates or other evidence.
 
-The contract model does not mandate one execution strategy.
+The contract model does not mandate one execution strategy. For functions SHEAR
+proves what it can before the program runs. It checks arguments that come from
+outside the proven code when the call happens.
 
 An implementation may optimize or reorder checking where the observable
 semantic result remains valid.
@@ -624,58 +633,43 @@ from defining the contract.
 
 ## 30. Current implementation status
 
-The Python reference model implements the first part: requirements and
-guarantees of a function's calls. They are the types of its parameters and
-result, which are constraints, and conditions between them in a `with` block.
-Both are kept in a `signature` relation, and a program is activated only if they
-are Satisfied for every call and result ([checked_types.md](checked_types.md)).
-A function may ask for a check at run time where the result is Unknown.
+Implemented for functions ([checked_types.md](checked_types.md)):
 
-The following remain future work beyond that part:
+| Concept | Form |
+| --- | --- |
+| representation and identity | a `signature` relation beside the function |
+| requirements | the types of the parameters, and `requires` in a `with` block |
+| guarantees | the type of the result, and `guarantees` in a `with` block |
+| defaults | a clause that is left out has its default |
+| evaluation | claims are proven before the program is activated. Calls that cannot be seen are checked when they happen |
+| unknown requirements | `on_unknown`: `refuse` by default, or `check` |
+| result | structured errors, and [`shear.explain`](checked_types.md#8-explaining-a-program), which prints every claim |
+| updates | a new version is refused if running code could break a contract |
 
-- concrete contract representation;
-- contract identity;
-- requirement representation;
-- guarantee representation;
-- contract evaluation;
-- contract result representation;
-- contract validation;
-- contract composition;
-- contract refinement;
-- contract-to-transformation interaction;
-- contract evidence;
-- contract provenance;
-- contract interaction with effects;
-- contract interaction with capabilities;
-- contract execution semantics.
+A type is a constraint. A condition in a `with` block is a pure expression,
+since it relates several values. It holds only if it is true. Cells have a type
+too, which the runtime checks whenever they are written.
 
-This document therefore defines architecture and semantic boundaries rather
-than an implementation API.
+Not implemented:
+
+- contracts of anything but functions, including closures;
+- composition and refinement (sections 11 and 12);
+- evidence, certificates and provenance;
+- interaction with effects, capabilities and transformations.
 
 ## 31. Unresolved areas
 
-Open questions include:
+**Open:**
 
-- exact contract representation;
-- canonical contract serialization;
-- formal contract equality;
-- requirement/guarantee ordering;
-- contract evaluation result;
-- contract composition;
-- contract refinement;
-- implication between constraints;
-- static versus dynamic checking;
+- the policies for a violation and for an update that breaks running code.
+  Today they have only their defaults;
+- contract composition and refinement;
+- implication between contracts;
 - evidence and certificates;
-- guarantee establishment;
-- contract violation semantics;
-- interaction with effects;
-- interaction with capabilities;
-- interaction with ownership;
-- interaction with transformations;
-- interaction with representations;
-- contract inheritance or reuse mechanisms;
-- contract versioning;
-- contract persistence.
+- interaction with effects, capabilities and ownership;
+- interaction with transformations and representations;
+- inheritance or reuse of contracts;
+- contract versioning.
 
 These questions must be resolved explicitly before the corresponding
 mechanisms become normative.
