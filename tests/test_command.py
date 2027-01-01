@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import unittest
@@ -50,7 +51,7 @@ fn past_the_end():
     [1][5]
 
 fn change():
-    activate(same = quote(0))
+    activate(same = fn(x): x)
 
 fn long({LONG}_1: int in 0..100, {LONG}_2: int in 0..100, {LONG}_3: int in 0..100) -> none | int in 0..100:
     none
@@ -150,7 +151,7 @@ class Command(unittest.TestCase):
             (("give_up", "7"), "give_up failed: give_up: no_luck 7\n"),
             (("give_up", '["x", [1]]'), 'give_up failed: give_up: no_luck ["x", [1]]\n'),
             (("past_the_end",), "past_the_end failed: past_the_end: item: index outside semantic sequence\n"),
-            (("change",), "change failed: "),
+            (("change",), "change failed: activation capability not granted\n"),
         ):
             with self.subTest(arguments=arguments):
                 status, out, err = self.mine(*arguments)
@@ -179,9 +180,57 @@ class Command(unittest.TestCase):
         with mock.patch.object(command, "_raw_text", side_effect=RecursionError):
             self.assertEqual((3, "", "give_up failed: give_up: no_luck <cannot be printed>\n"), self.mine("give_up", "7"))
 
+    def test_a_result_nested_too_deeply_to_print(self):
+        with mock.patch.object(command, "_raw_text", side_effect=RecursionError("deep")):
+            self.assertEqual(
+                (3, "", "same has a result that cannot be printed: deep\n"), self.mine("same", "1"),
+            )
+
     def test_stopped(self):
-        with mock.patch.object(command, "run", side_effect=KeyboardInterrupt):
-            self.assertEqual((130, "", "stopped\n"), self.mine("same", "1"))
+        for step in ("load", "Runtime", "run", "_raw_text"):  # whatever it was doing
+            with self.subTest(step=step), mock.patch.object(command, step, side_effect=KeyboardInterrupt):
+                self.assertEqual((130, "", "stopped\n"), self.mine("same", "1"))
+
+    def test_arguments_that_the_host_cannot_take(self):
+        deep = "[" * 3000 + "]" * 3000
+        self.assertEqual((2, "", "an argument is nested too deeply\n"), self.mine("same", deep))
+        status, out, err = self.mine("same", "1" * (sys.get_int_max_str_digits() + 1))
+        self.assertEqual((2, ""), (status, out))
+        self.assertTrue(err.startswith("an argument cannot be used: Exceeds the limit"), err)
+        status, out, err = self.mine("same", '"\\ud800"')
+        self.assertEqual((2, ""), (status, out))
+        self.assertTrue(err.startswith("an argument cannot be used: "), err)
+
+    def test_a_closed_pipe(self):
+        self.path.write_text('fn many() -> str:\n    "' + "x" * 200_000 + '"\n', encoding="utf-8")
+        for arguments in ((BASIC,), (str(self.path), "many")):  # little output and a lot of it
+            read, write = os.pipe()
+            os.close(read)
+            with os.fdopen(write, "w") as closed:
+                done = subprocess.run(
+                    [sys.executable, "-B", "-m", "shear", *arguments],
+                    cwd=ROOT, stdout=closed, stderr=subprocess.PIPE, text=True, timeout=60,
+                )
+            self.assertEqual((141, ""), (done.returncode, done.stderr))
+
+    def test_names_and_types_as_they_are(self):
+        self.path.write_text(
+            'record Pair(a: int, b: int)\n\nfn `my.sum`(p: Pair, mark: "(") -> int:\n    let é = p.a\n    é + p.b\n\n'
+            'fn text():\n    "é"\n', encoding="utf-8",
+        )
+        self.assertEqual((0, 'fn my.sum(p: Pair, mark: "(") -> int\nfn text()\n', ""), self.mine())
+        self.assertEqual((0, "3\n", ""), self.mine("my.sum", "[1, 2]", '"("'))
+        self.assertEqual((0, '"é"\n', ""), self.mine("text"))
+
+    def test_the_list_does_not_check_contracts(self):
+        self.path.write_text('fn f() -> int:\n    "a"\n', encoding="utf-8")
+        self.assertEqual((0, "fn f() -> int\n", ""), self.mine())
+
+    def test_a_file_without_functions(self):
+        for text in ("", "cell c: int = 0\n"):
+            self.path.write_text(text, encoding="utf-8")
+            for name in ((), ("f",)):
+                self.assertEqual((2, "", "FILE has no functions\n"), self.mine(*name))
 
     def test_help(self):
         status, out, err = self.run_("--help")
