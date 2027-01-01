@@ -5,13 +5,16 @@
 #     python3 -m shear docs/learn.sr                  lists the functions
 #     python3 -m shear docs/learn.sr larger 3 8       runs one
 #
+# A program can be in several files: name them all on that line.
+#
 # A comment with an arrow says what a call gives. tests/test_learn.py runs every one of them.
 # docs/guide.md explains the same things step by step.
 
 
 # ---- 1. Values ----------------------------------------------------------------------------------
 
-# A comment starts with `#`. There are numbers of any size, truth values, `none`, texts and lists.
+# A comment starts with `#`. There are whole numbers of any size, truth values, `none`, texts
+# and lists. Nothing can be printed yet: a program returns what it has to say.
 fn values():
     [42, -7, true, false, none, "text", [1, [2, 3]]]
 
@@ -22,6 +25,11 @@ fn values():
 # 2 < 3 and not 3 <= 2 -> true
 # "a" == "a" or 1 != 1 -> true
 # 1 == true -> false
+
+# A text has a length and items, but texts cannot be joined or ordered yet.
+# len("abc") -> 3
+# "abc"[0] -> "a"
+
 # There is no division. `quotient` and `remainder` are functions in programs/numbers.sr.
 
 
@@ -71,7 +79,7 @@ fn framed(items):
 # framed([1, 2]) -> ["first", 1, 2, "last"]
 
 # There is no `for` and no `while`. A function that calls itself as its last step is a loop.
-# What changes from round to round is a parameter.
+# What changes from round to round is a parameter. Two functions may also call each other this way.
 fn squares(n, i, done):
     if i < n:
         squares(n, i + 1, [...done, i * i])
@@ -89,16 +97,20 @@ fn factorial(n):
 
 # ---- 4. Types and contracts ---------------------------------------------------------------------
 
-# A type is a condition on a value. It can have a name.
+# The simple types are `int`, `bool`, `str` and `tuple`, which is the type of every list.
+# A range is a type too, and its last number is included. A type can have a name.
 type UInt = int in 0..
 type Percent = int in 0..100
 
-# Types are optional. They are proven before anything runs, so a wrong program does not start.
-fn part_of(whole: UInt, percent: Percent) -> UInt:
-    whole * percent
+# Types are optional. Where a function has them, they are proven for each call of it before anything
+# runs. Other mistakes, such as an index that is too large, still fail when they happen.
+fn cents(euros: UInt, percent: Percent) -> UInt:
+    euros * percent
 
-# part_of(3, 50) -> 150
-# part_of(3, 101) -> refused
+# `refused` means that a program with this call does not start. Arguments from the command line
+# cannot be proven. They are checked when the function is called.
+# cents(3, 50) -> 150
+# cents(3, 101) -> refused
 
 # What a type cannot say goes into `with`. `requires` is for the caller to ensure, and
 # `guarantees` is what the function promises. `result` is the value it gives.
@@ -158,7 +170,7 @@ fn value_of(e: Expr) -> int:
 # A shape is an ordinary list with its name in front.
 # Add(Num(1), Num(2)) -> ["add", ["num", 1], ["num", 2]]
 
-# `...` after a type means any number of items. This is a list of numbers and nothing else.
+# `...` after the type of a field means any number of items. This is a list of numbers and nothing else.
 record Numbers(items: int...)
 
 fn sum(numbers: Numbers, i: UInt, total: int) -> int:
@@ -188,7 +200,7 @@ fn twice(f, x):
 
 # ---- 7. Errors ----------------------------------------------------------------------------------
 
-# `raise` takes a kind and any value that explains it. `catch` gives a list that says what happened.
+# `raise` fails with a kind and any value that explains it.
 fn half(n: UInt) -> int:
     if n == 0:
         0
@@ -200,6 +212,8 @@ fn half(n: UInt) -> int:
 # half(8) -> 4
 # half(7) -> fails: half: odd
 
+# `catch` gives ["ok", value] or ["failed", error]. With kinds after the call, it catches only those.
+# catch(half(8)) -> ["ok", 4]
 fn half_or(n: UInt, other):
     let r = catch(half(n), "odd")
     r[1] if r[0] == "ok" else other
@@ -209,7 +223,8 @@ fn half_or(n: UInt, other):
 
 # ---- 8. Cells -----------------------------------------------------------------------------------
 
-# A cell is the only thing that changes. Each write is checked against its type.
+# A cell is the only data that changes. Each write is checked against its type when it happens.
+# Each run of a program starts with the first value.
 cell counter: int in 0..3 = 0
 
 fn count_to(n: UInt):
@@ -234,7 +249,8 @@ fn scale_by(factor):
     function(["n"], quote(n * literal(factor)))
 
 # `activate` replaces a function while the program runs. The new program is checked first. If it is
-# refused, the old one goes on. Only a host that allows it can run this, and the command does not.
+# refused, `activate` fails and the old function stays. Only a host that allows it can run this, and
+# the command does not.
 fn change_scale(factor):
     activate(scaled = scale_by(factor))
     scaled(10)

@@ -314,7 +314,7 @@ count_to failed: write of cell count rejected: constraint is violated
   `captures(...)` it lists the names from around it that it uses. Here it uses none.
 - **Errors.** `raise` fails with a kind and a detail. `catch` gives `["ok", value]` or
   `["failed", error]`. With kinds after the expression it catches only those.
-- **Cells.** A `cell` is the only thing that changes. Each write is checked against the type of
+- **Cells.** A `cell` is the only data that changes. Each write is checked against the type of
   the cell, so `count` never gets above 3. Each run of the command starts with the first value.
 
 ## 5. Common mistakes

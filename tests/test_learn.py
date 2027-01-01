@@ -16,6 +16,7 @@ from shear.syntax.printer import _raw_text
 
 LEARN = Path(__file__).resolve().parents[1] / "docs" / "learn.sr"
 CALL = re.compile(r"^# (.+?) -> (.+)$", re.M)
+FUNCTION = re.compile(r"^fn (\w+)(.*\n(?:(?: .*)?\n)*)", re.M)
 
 
 def with_calls(text, calls):
@@ -54,10 +55,16 @@ class Learn(unittest.TestCase):
                 self.assertIn(f"example_{at}", str(failure))
 
     def test_every_function_is_used(self):
-        """Each comment with an arrow is a call, and each function is in one or is used by another."""
-        self.assertEqual(self.text.count(" -> ") - len(re.findall(r"^fn .* -> ", self.text, re.M)), len(self.calls))
-        for name in functions(load(parse(self.text))):
-            self.assertGreater(len(re.findall(rf"\b{name}\b", self.text)), 1, name)
+        """Each comment with an arrow is a call, and the calls reach every function."""
+        self.assertEqual(self.text.count("->") - len(re.findall(r"^fn .* -> ", self.text, re.M)), len(self.calls))
+        bodies = {name: set(re.findall(r"\w+", re.sub("#.*", "", body))) for name, body in FUNCTION.findall(self.text)}
+        self.assertEqual(set(functions(load(parse(self.text)))), set(bodies))
+        left, reached = [{word for _, (call, _) in self.calls for word in re.findall(r"\w+", call)}], set()
+        while left:
+            new = left.pop() & set(bodies) - reached
+            reached |= new
+            left += [bodies[name] for name in new]
+        self.assertEqual(set(bodies), reached)
 
 
 if __name__ == "__main__":
