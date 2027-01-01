@@ -6,13 +6,13 @@
 An argument is written as in program text: 5, -3, true, none, "text", [1, [2, 3]].
 Quote it for the shell, as in '"text"' and '[1, 2]'.
 
-The program is loaded as by any other host: its contracts are proven first, and the arguments
-are checked at the entrance. Exit status: 0 for a result, 1 if the program is refused, 2 if the
-file, the function or an argument cannot be used, 3 if the run fails.
+Before a function runs, the contracts of the program are proven. The arguments are checked at the
+entrance. The list of functions does not check them.
 """
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -23,10 +23,12 @@ from .identity import EntityID
 from .lang import _decode, function_at, load, run
 from .runtime import Runtime
 from .state import State
-from .syntax import SourceError, parse, render
-from .syntax.printer import _raw_text
+from .syntax import SourceError, parse
+from .syntax.printer import _name, _raw_text
+from .syntax.types import read, type_text
 
-DONE, REFUSED, UNUSABLE, FAILED, STOPPED = 0, 1, 2, 3, 130
+DONE, REFUSED, UNUSABLE, FAILED = 0, 1, 2, 3
+STOPPED, UNREAD = 130, 141  # as a shell reports a program that Ctrl-C or a closed pipe ended
 
 
 def argument(text: str) -> Any:
@@ -41,6 +43,10 @@ def argument(text: str) -> Any:
         cell = parse(f"cell argument: int = {text}").values[EntityID("argument")]
     except SourceError:
         raise ValueError(problem) from None
+    except RecursionError:
+        raise ValueError("an argument is nested too deeply") from None
+    except ValueError as error:  # a limit of the host, such as the number of digits
+        raise ValueError(f"an argument cannot be used: {error}") from None
 
     return plain(cell_declaration(cell).initial)
 
@@ -65,38 +71,81 @@ def _detail(error: ValueError) -> str:
         return " <cannot be printed>"
 
 
+def _tell(message: object) -> None:
+    """Write to the standard error. A name in a message may hold what would control a terminal."""
+
+    if sys.stderr is not None:  # else ``print`` would take the standard output
+        text = str(message)
+        print("".join(c if c.isprintable() or c == "\n" else ascii(c)[1:-1] for c in text), file=sys.stderr)
+
+
+def _discard(stream: Any) -> None:
+    """Send what is still to be written there nowhere, so that Python does not fail at its end."""
+
+    if stream is not None:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), stream.fileno())
+
+
 def functions(state: State) -> dict[str, str]:
     """Name to function line, with types, in alphabetical order."""
 
-    found = {}
+    described, found = read(state), {}
+
+    def typed(mark: str, constraint: Any) -> str:
+        return "" if constraint is None else mark + type_text(constraint, described.types, _name)
 
     for entity in sorted(state.values, key=lambda one: one.value):
-        if function_at(state, entity) is None:
+        code = function_at(state, entity)
+
+        if code is None:
             continue
 
-        line = ""
-
-        # A long function line is broken inside its parentheses.
-        for part in render(state, entity).splitlines():
-            line += part.strip() if line.endswith("(") or not line or part.strip().startswith(")") else f" {part.strip()}"
-
-            if line.count("(") == line.count(")"):
-                break
-
-        found[entity.value] = line.removesuffix(":").replace(",)", ")")
+        signature = described.signatures.get(entity)
+        types = {} if signature is None else dict(signature.params)
+        params = ", ".join(_name(param) + typed(": ", types.get(param)) for param in code.params)
+        result = "" if signature is None else typed(" -> ", signature.result)
+        name = entity.value if entity.value.isprintable() else _name(entity.value)
+        found[entity.value] = f"fn {name}({params}){result}"
 
     return found
 
 
 def main(arguments: list[str]) -> int:
+    """Run the command and return its exit status, without a traceback for anything expected."""
+
+    try:
+        try:
+            status = _main(arguments)
+            if sys.stdout is not None:
+                sys.stdout.flush()
+            return status
+        except KeyboardInterrupt:
+            _tell("stopped")
+            return STOPPED
+    except BrokenPipeError:  # whoever read the output is gone
+        _discard(sys.stdout)
+        _discard(sys.stderr)
+        return UNREAD
+    except (OSError, UnicodeEncodeError) as error:  # a full disk, or a character the output cannot hold
+        _discard(sys.stdout)
+        try:
+            _tell(f"the output cannot be written: {getattr(error, 'strerror', None) or error}")
+        except OSError:
+            _discard(sys.stderr)
+        return FAILED
+
+
+def _main(arguments: list[str]) -> int:
     def say(status: int, message: object) -> int:
-        print(message, file=sys.stderr)
+        _tell(message)
         return status
 
     if not arguments or arguments[0].startswith("-"):
-        asked = arguments in (["-h"], ["--help"])
-        print(__doc__, file=sys.stdout if asked else sys.stderr)
-        return DONE if asked else UNUSABLE
+        if arguments not in (["-h"], ["--help"]):
+            return say(UNUSABLE, __doc__)
+
+        print(__doc__)
+        return DONE
 
     path, *rest = arguments
 
@@ -109,6 +158,9 @@ def main(arguments: list[str]) -> int:
         return say(UNUSABLE, f"{path}: {error.strerror}")
     except ValueError as error:
         return say(UNUSABLE, f"{path}: {error}")
+
+    if not known:
+        return say(UNUSABLE, f"{path} has no functions")
 
     if not rest:
         print("\n".join(known.values()))
@@ -134,8 +186,6 @@ def main(arguments: list[str]) -> int:
 
     try:
         result = plain(run(runtime, EntityID(name), *values))
-    except KeyboardInterrupt:
-        return say(STOPPED, "stopped")
     except RecursionError:
         return say(FAILED, f"{name} failed: a value is nested too deeply")
     except ValueError as error:

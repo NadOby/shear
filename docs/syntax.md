@@ -571,9 +571,11 @@ python3 -m shear programs/basic.sr sum_from '[1, 2, 3]' 0 0
 
 An argument is a data literal (section 3). The shell removes quotes, so write `'"text"'` and
 `'[1, 2]'`. The result is printed as a literal too. What has none, such as a function, is shown in
-angle brackets.
+angle brackets. A list that is nested too deeply cannot be used. The limit is a few hundred levels for
+an argument and about a thousand for a result.
 
-The contracts are proven first, and the arguments are checked when the function is called.
+Before a function runs, the contracts are proven, and the arguments are checked when it is called.
+The list of functions does not check contracts.
 `python3 -m shear.explain` shows [how each claim is established](checked_types.md#8-explaining-a-program).
 
 | Exit status | Meaning |
@@ -581,8 +583,9 @@ The contracts are proven first, and the arguments are checked when the function 
 | 0 | there is a result |
 | 1 | the program is refused, so nothing ran |
 | 2 | the file, the function or an argument cannot be used |
-| 3 | the run failed, or its result cannot be printed |
+| 3 | the run failed, or the output cannot be written |
 | 130 | stopped with Ctrl-C |
+| 141 | nobody reads the output any more, as after `\| head` |
 
 **Provisional:**
 
