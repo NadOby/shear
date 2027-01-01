@@ -1,6 +1,6 @@
 """Show the contracts of a program and how each claim is established (docs/checked_types.md).
 
-    python3 -m shear.explain FILE.sr [FUNCTION ...]
+    python3 -m shear.explain FILE.sr ... [FUNCTION ...]
 
 ``explain`` follows the same walk as ``shear/contracts.py`` and writes down what the walk
 claims. It changes no answer: the checker does not know that it is observed. ``text`` is only
@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import Any, Iterable
 
 from .. import conditions, contracts, facts
@@ -355,22 +354,19 @@ def text(explanation: Explanation) -> str:
 def main(arguments: list[str]) -> int:
     """0 if the program is accepted, 1 if it is refused, 2 if there is nothing to explain."""
 
-    from ..syntax import parse
+    from ..syntax.files import problem, read_files, split_files
 
     if not arguments or arguments[0].startswith("-"):
         print(__doc__, file=sys.stderr)
         return 2
 
-    path, *names = arguments
+    paths, names = split_files(arguments)
 
     try:
-        state = load(parse(Path(path).read_text(encoding="utf-8")))
+        state = load(read_files(paths))
         explanation = explain(state, [EntityID(name) for name in names] or None)
-    except RecursionError:
-        print(f"{path}: the program is nested too deeply", file=sys.stderr)
-        return 2
-    except (OSError, ValueError) as error:
-        print(f"{path}: {error}", file=sys.stderr)
+    except (OSError, RecursionError, ValueError) as error:
+        print(problem(paths, error), file=sys.stderr)
         return 2
 
     print(text(explanation), end="")

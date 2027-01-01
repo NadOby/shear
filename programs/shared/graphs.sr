@@ -1,0 +1,7 @@
+# What a graph is, for the programs that work on one.
+
+# The numbers of some nodes.
+record Nodes(items: int in 0.. ...)
+
+# Node n is at place n and holds the nodes that its edges lead to.
+record Graph(nodes: Nodes...)

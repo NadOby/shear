@@ -1,7 +1,9 @@
 """Run a program from the command line (docs/syntax.md section 9).
 
-    python3 -m shear FILE.sr                           list its functions
-    python3 -m shear FILE.sr FUNCTION [ARGUMENT ...]   run one and print its result
+    python3 -m shear FILE.sr ...                           list the functions
+    python3 -m shear FILE.sr ... FUNCTION [ARGUMENT ...]   run one and print its result
+
+A program can be in several files, in any order. Together they are one program.
 
 An argument is written as in program text: 5, -3, true, none, "text", [1, [2, 3]].
 Quote it for the shell, as in '"text"' and '[1, 2]'.
@@ -14,7 +16,6 @@ from __future__ import annotations
 
 import os
 import sys
-from pathlib import Path
 from typing import Any
 
 from .canonical import CanonicalNode
@@ -24,6 +25,7 @@ from .lang import _decode, function_at, load, run
 from .runtime import Runtime
 from .state import State
 from .syntax import SourceError, parse
+from .syntax.files import problem, read_files, split_files
 from .syntax.printer import _name, _raw_text
 from .syntax.types import read, type_text
 
@@ -147,17 +149,14 @@ def _main(arguments: list[str]) -> int:
         print(__doc__)
         return DONE
 
-    path, *rest = arguments
+    paths, rest = split_files(arguments)
+    path = " + ".join(paths)
 
     try:
-        state = load(parse(Path(path).read_text(encoding="utf-8")))
+        state = load(read_files(paths))
         known = functions(state)
-    except RecursionError:
-        return say(UNUSABLE, f"{path}: the program is nested too deeply")
-    except OSError as error:
-        return say(UNUSABLE, f"{path}: {error.strerror}")
-    except ValueError as error:
-        return say(UNUSABLE, f"{path}: {error}")
+    except (OSError, RecursionError, ValueError) as error:
+        return say(UNUSABLE, problem(paths, error))
 
     if not known:
         return say(UNUSABLE, f"{path} has no functions")

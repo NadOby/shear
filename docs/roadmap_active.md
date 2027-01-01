@@ -23,7 +23,7 @@ Each step makes the next one possible or cheaper.
 |---|---|---|
 | 1 | List which instruction runs on which route, with a test ([#213](https://github.com/NadOby/shear/issues/213)) | The list shows the gaps between the routes |
 | 2 | Revise the whole documentation ([#339](https://github.com/NadOby/shear/issues/339)) | Some decisions and additions are hardly documented, and some old text misleads. Every later step starts from it |
-| 3 | Share functions and types between files. The loader joins the files, without new syntax | Every new program now copies its types from the last one |
+| 3 | Share functions and types between files ([#356](https://github.com/NadOby/shear/issues/356)). The loader joins the files, without new syntax | Every new program now copies its types from the last one |
 | 4 | Recursion with a limited depth and nested data in native code, designed together. The Python machine gets rid of its own limit for deep data ([#295](https://github.com/NadOby/shear/issues/295)) | The safe depth usually comes from the depth of the data. All later steps walk trees |
 | 5 | First usability trial: an agent gets only the command, its help and its errors, and writes a program | It finds unclear errors while they are cheap to change. It does not need a native compiler |
 | 6 | Proof checker in SHEAR. The Python search writes down its steps, the checker confirms them | It is small, and a mistake in the search can no longer make a false claim pass |

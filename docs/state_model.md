@@ -147,9 +147,10 @@ Activation selects a state for subsequent execution or observation.
 
 It does not mutate the selected state and does not invalidate previous states.
 
-Because every program carries its compiler and may modify itself, activation
-can happen while the program is running. Runtime activation must carry live
-runtime state, such as the content of mutable cells, across the change along
+A program that is not
+[stripped](language_principles.md#a-program-can-understand-and-change-itself)
+carries its compiler and may modify itself. So activation can happen while
+the program is running. Runtime activation must carry live runtime state, such as the content of mutable cells, across the change along
 explicit continuity mappings. See
 [`activation_model.md`](activation_model.md).
 
