@@ -2,7 +2,8 @@
 
 This guide goes from a first function to contracts, shapes, errors and cells. Every program and
 every command in it is run by `tests/test_guide.py`, so what you read is what you get. You need
-Python 3.14 and this repository. Run the commands from its root.
+Python 3.14 and this repository. Run the commands from its root. If you already know how to program,
+[learn.sr](learn.sr) shows the same in one commented file.
 
 ## 1. Run a program
 
@@ -92,7 +93,7 @@ fn first_two(items: tuple) -> tuple:
 - The simple types are `int`, `bool`, `str` and `tuple`. `tuple` is the type of every list, whatever
   is in it. Section 3 says more about the items.
 - `int in 0..` is a number that is 0 or more. `int in 1..5` is a number from 1 to 5, and 5 is
-  included.
+  included. A type can have a name: after the line `type UInt = int in 0..` you can write `count: UInt`.
 - `requires` is what the caller must ensure. `guarantees` is what the function promises, and
   `result` is what it returns.
 
@@ -313,7 +314,7 @@ count_to failed: write of cell count rejected: constraint is violated
   `captures(...)` it lists the names from around it that it uses. Here it uses none.
 - **Errors.** `raise` fails with a kind and a detail. `catch` gives `["ok", value]` or
   `["failed", error]`. With kinds after the expression it catches only those.
-- **Cells.** A `cell` is the only thing that changes. Each write is checked against the type of
+- **Cells.** A `cell` is the only data that changes. Each write is checked against the type of
   the cell, so `count` never gets above 3. Each run of the command starts with the first value.
 
 ## 5. Common mistakes
