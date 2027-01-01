@@ -235,7 +235,7 @@ class _Evaluation:
         waiting: list[_Parts] = []
 
         while True:
-            found = constraint._check(subject, self) if self.step() else ConstraintResult.UNKNOWN
+            found = constraint._evaluate(subject, self)
             result = None
 
             if isinstance(found, ConstraintResult):
@@ -317,6 +317,16 @@ class Constraint(SemanticRecord):
             self,
             canonicalize(subject),
         )
+
+    def _evaluate(
+        self,
+        subject: Any,
+        evaluation: _Evaluation,
+    ) -> ConstraintResult | _Parts:
+        if not evaluation.step():
+            return ConstraintResult.UNKNOWN
+
+        return self._check(subject, evaluation)
 
     def _check(
         self,
