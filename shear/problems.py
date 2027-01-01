@@ -44,7 +44,8 @@ def _at(token: Token | None, paths: Sequence[str], message: str, hint: str | Non
     return Problem(message, token.file, token.line, token.column, hint)
 
 
-def of_error(paths: Sequence[str], error: Exception, source: Source | None = None) -> list[Problem]:
+def of_error(paths: Sequence[str], error: Exception, source: Source | None = None,
+             state: State | None = None) -> list[Problem]:
     """The problems of a program that cannot be used."""
 
     if isinstance(error, SourceError):
@@ -52,7 +53,7 @@ def of_error(paths: Sequence[str], error: Exception, source: Source | None = Non
 
     if isinstance(error, ContractRejected) and source is not None:
         found = [
-            _at(source.token(*one.where), paths, one.text(), _advice(one, source.state)) for one in error.failures
+            _at(source.token(*one.where), paths, one.text(), _advice(one, state or source.state)) for one in error.failures
         ]
         return sorted(dict.fromkeys(found), key=_order)
 
@@ -82,7 +83,7 @@ def of_program(paths: Sequence[str], source: Source, state: State) -> list[Probl
     except ValueError as error:
         # A call with a wrong number of arguments can be in both lists.
         known = {(one.file, one.line, one.column) for one in found}
-        found += [one for one in of_error(paths, error, source) if (one.file, one.line, one.column) not in known]
+        found += [one for one in of_error(paths, error, source, state) if (one.file, one.line, one.column) not in known]
 
     return sorted(found, key=_order)
 
@@ -118,7 +119,7 @@ def certain_failures(paths: Sequence[str], source: Source, state: State) -> list
                 found.append(_at(
                     source.token(caller, node), paths,
                     f"{target.value} takes {len(code.params)} argument(s) and gets {given} in {caller.value}",
-                    _parameters(code)))
+                    f"{_parameters(code)}. This fails if it runs, unless the program replaces {target.value} before"))
 
     return sorted(found, key=_order)
 
@@ -136,6 +137,13 @@ def _advice(failure: Failure, state: State) -> str | None:
 
     if failure.result is not UNKNOWN:
         return None
+
+    held = state.values.get(failure.where[1])
+    relation = None if held is None else relation_of(held)
+
+    if failure.clause == "requires" and relation is not None and relation.kind == "if":
+        return ("this is not proven, but it may still be true. The checker knows less about an 'if' inside an argument. "
+                "Put the 'if' around the whole call")
 
     return ("this is not proven, but it may still be true. Say what is missing with an 'if' before this place, "
             "a 'requires' of this function or a 'guarantees' of one that it calls")

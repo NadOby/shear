@@ -213,7 +213,7 @@ def _main(arguments: list[str]) -> int:
     try:
         runtime = Runtime(state)
     except ValueError as error:
-        return tell(REFUSED, of_error(paths, error, source))
+        return tell(REFUSED, of_error(paths, error, source, state))
 
     try:
         result = plain(run(runtime, EntityID(name), *values))
