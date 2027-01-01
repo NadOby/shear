@@ -124,6 +124,13 @@ def certain_failures(paths: Sequence[str], source: Source, state: State) -> list
     return sorted(found, key=_order)
 
 
+def _truth(state: State, node: EntityID) -> bool:
+    """Whether a node is ``true`` or ``false``, as in the ``if`` that ``and``, ``not`` and ``!=`` stand for."""
+
+    relation = relation_of(state.values[node])
+    return relation is not None and relation.kind == "lit" and isinstance(relation.payload, bool)
+
+
 def _advice(failure: Failure, state: State) -> str | None:
     """Where to look for what is missing, for a claim that is not proven."""
 
@@ -140,9 +147,11 @@ def _advice(failure: Failure, state: State) -> str | None:
     held = state.values.get(failure.where[1])
     relation = None if held is None else relation_of(held)
 
-    if failure.clause == "requires" and relation is not None and relation.kind == "if":
-        return ("this is not proven, but it may still be true. The checker knows less about an 'if' inside an argument. "
-                "Put the 'if' around the whole call")
+    advice = ("this is not proven, but it may still be true. Say what is missing with an 'if' before this place, "
+              "a 'requires' of this function or a 'guarantees' of one that it calls")
 
-    return ("this is not proven, but it may still be true. Say what is missing with an 'if' before this place, "
-            "a 'requires' of this function or a 'guarantees' of one that it calls")
+    if failure.clause == "requires" and relation is not None and relation.kind == "if" and not any(
+            _truth(state, relation.roles[way]) for way in ("then", "else")):
+        advice += ". The checker knows less about an 'if' inside an argument: it can help to put it around the whole call"
+
+    return advice

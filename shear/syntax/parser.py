@@ -164,11 +164,12 @@ class _Parser:
         self.accept_op(",")
         self.expect_op(")")
 
-    def expect_op(self, value: str) -> Token:
+    def expect_op(self, value: str, **instead: str) -> Token:
+        """Read ``value``. ``instead`` is a hint for a sign that often stands there, by its name in ``hints.SIGNS``."""
+
         if not self.is_op(value):
-            token = self.peek()
-            found = token.value if token.kind == "op" else None
-            raise self.error(f"expected {value!r}", hint=hints.INSTEAD.get((value, found)))
+            hint = next((text for name, text in instead.items() if self.is_op(hints.SIGNS[name])), None)
+            raise self.error(f"expected {value!r}", hint=hint)
 
         return self.next()
 
@@ -546,7 +547,7 @@ class _Parser:
         types: dict[str, Constraint] = {}
         params = self.params(types)
         result = self.type_expr() if self.accept_op("->") else None
-        self.expect_op(":")
+        self.expect_op(":", brace=hints.BLOCK)
         self.env = Known(self.types, self.results.get)
 
         for param in params:
@@ -683,7 +684,7 @@ class _Parser:
             if self.more():
                 continue
 
-            self.expect_op(")")
+            self.expect_op(")", equals="a parameter has no default value. The caller gives every one")
             return names
 
     def check_local(self, token: Token) -> None:
@@ -789,7 +790,7 @@ class _Parser:
                 f"let name {name.value!r} is already in scope", name,
                 "a name keeps its value to the end of its block. Use another name, also if it is a parameter"))
 
-        self.expect_op("=")
+        self.expect_op("=", colon="a let has no type. Types belong to function lines, cells and fields")
         value = (
             self.write()
             if self.at_write()
@@ -807,7 +808,7 @@ class _Parser:
         while not branches or self.is_word("elif"):
             self.next()
             condition = self.expr()
-            self.expect_op(":")
+            self.expect_op(":", brace=hints.BLOCK, equals="compare with '=='")
             branches.append((condition, self.suite_knowing(self.env.narrow(condition))))
 
         if not self.is_word("else"):
@@ -818,7 +819,7 @@ class _Parser:
         if self.is_word("if"):
             raise self.error("expected ':'", hint="write 'elif' instead of 'else if'")
 
-        self.expect_op(":")
+        self.expect_op(":", brace=hints.BLOCK)
         node = self.suite()
 
         for condition, then in reversed(branches):
@@ -1093,11 +1094,15 @@ class _Parser:
             raise self.error("expected a field name", token)
 
         subject = repr(node[1]) if node[:1] == ("arg",) else "this value"
-        method = hints.METHODS.get(token.value) or (hints.METHOD if self.is_op("(") else None)
+        method = hints.METHODS.get(token.value, hints.METHOD) if self.is_op("(") else None
         info = self.env.type_of(node) if self.mode == _ORDINARY else None
 
         if info is None:
             hint = "give it a type where it comes from, such as a record on the function line"
+
+            if token.value in ("length", "size"):
+                hint += ". The length of a list or a text is len(VALUE)"
+
             raise self.error(f"the type of {subject} is not known here", token, method or hint)
 
         type_name, shape = info
@@ -1244,7 +1249,7 @@ class _Parser:
             if self.more():
                 continue
 
-            self.expect_op(")")
+            self.expect_op(")", equals="arguments have no names. They go by their order")
             return args
 
     def in_mode(self, mode: int, parse: Callable[[], Any]) -> Any:
