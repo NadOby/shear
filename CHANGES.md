@@ -8,6 +8,7 @@ semantic decisions and milestones rather than individual commits.
 - GH-344. [Run a program from the command line](docs/syntax.md#9-running-a-program): `python3 -m shear FILE.sr FUNCTION ARGUMENT ...` proves its contracts, runs the function and prints the result. Without a function it lists what the file has.
 - GH-339. Bring the [constraint model](docs/constraint_model.md) and the [contract model](docs/contract_model.md) up to date: what is implemented, which questions are decided and which are still open.
 - GH-347. CI runs the full suite, now with the acceptances and random programs outside the lanes. Locally only the affected checks run before a push.
+- GH-351. Compare the two native translators correctly for a loop whose step always stops at a function that native code does not know.
 - GH-339. Write down the owner's decisions since 2026-12-27 in the [language principles](docs/language_principles.md): text as a view of the graph, contracts that are proven before a program runs, native code without a heap. The README describes the present state.
 - GH-213. Show [which machine runs which instruction](docs/bytecode.md#9-where-each-instruction-runs): the Python machine all 40, the machine written in SHEAR 29, native code 21. A test keeps the table right.
 - GH-275. Write the [second realistic program](docs/experimental/GH-275.md#connected-components): connected components by union-find. The sizes of its tables are proven, and the whole program runs natively. For that, native code can now take a part of a list, as in `t[a:b]`.
