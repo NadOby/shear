@@ -285,5 +285,97 @@ class ExpressionTests(Programs, unittest.TestCase):
         self.assertEqual(3001, self.run_("value_of", e, ()))
 
 
+def in_order(tree):
+    return in_order(tree[1]) + [tree[2]] + in_order(tree[3]) if tree[0] == "branch" else []
+
+
+def levels(tree):
+    return 1 + max(levels(tree[1]), levels(tree[3])) if tree[0] == "branch" else 0
+
+
+class SortedTreeTests(Programs, unittest.TestCase):
+    name = "sorted_tree"
+
+    def test_random_numbers(self):
+        rng, full = random.Random(359), 0
+        for _ in range(50):
+            items = tuple(rng.randint(-9, 9) for _ in range(rng.randrange(12)))
+            limit = rng.randint(0, 9)
+            tree = self.run_("tree_of", items, limit)
+            whole = self.run_("tree_of", items, len(items))
+            self.assertEqual(sorted(items), in_order(whole))
+            full += tree == "full"
+            self.assertEqual("full" if levels(whole) > limit else whole, tree, (items, limit))
+            for value in range(-3, 4):
+                self.assertIs(value in items, self.run_("contains", whole, value))
+            low, high = rng.randint(-9, 9), rng.randint(-9, 9)
+            self.assertEqual(sum(n for n in items if low <= n < high), self.run_("sum_between", whole, low, high))
+        self.assertGreater(full, 9)
+
+    def test_one_more_number(self):
+        old = self.run_("tree_of", (5, 3, 8), 4)
+        self.gives(self.run_("tree_of", (5, 3, 8, 9), 4), "insert", old, 9, 4)
+        self.gives("full", "insert", old, 9, 2)
+
+
+def formula(rng, most):
+    """A random formula for programs/derivative.sr."""
+    kind = rng.choice(("plus", "times", "power")) if most else rng.choice(("number", "unknown"))
+    if kind == "number":
+        return kind, rng.randint(-2, 3)
+    if kind == "unknown":
+        return kind,
+    if kind == "power":
+        return kind, formula(rng, rng.randrange(most)), rng.randint(1, 3)
+    return kind, formula(rng, rng.randrange(most)), formula(rng, rng.randrange(most))
+
+
+def factors(f):
+    """A formula as the factors of 1, x, x * x and so on."""
+    def times(a, b):
+        found = [0] * (len(a) + len(b) - 1)
+        for i, one in enumerate(a):
+            for j, other in enumerate(b):
+                found[i + j] += one * other
+        return found
+
+    kind, *parts = f
+    if kind == "number":
+        return [parts[0]]
+    if kind == "unknown":
+        return [0, 1]
+    a = factors(parts[0])
+    if kind == "power":
+        found = [1]
+        for _ in range(parts[1]):
+            found = times(found, a)
+        return found
+    b = factors(parts[1])
+    if kind == "times":
+        return times(a, b)
+    return [x + y for x, y in zip(a + [0] * len(b), b + [0] * len(a))]
+
+
+class DerivativeTests(Programs, unittest.TestCase):
+    name = "derivative"
+
+    def test_small_formulas(self):
+        x, three = ("unknown",), ("number", 3)
+        for f, expected in ((three, ("number", 0)), (x, ("number", 1)), (("plus", x, three), ("number", 1)),
+                            (("times", three, x), three), (("power", x, 1), ("number", 1)),
+                            (("power", x, 2), ("times", ("number", 2), x)), (("times", three, three), ("number", 0))):
+            self.gives(expected, "derivative", f)
+
+    def test_random_formulas(self):
+        rng = random.Random(359)
+        for _ in range(60):
+            f = formula(rng, 4)
+            expected = [place * one for place, one in enumerate(factors(f))][1:]
+            found = self.run_("derivative", f)
+            for x in range(-2, 3):
+                self.assertEqual(sum(one * x**place for place, one in enumerate(factors(f))), self.run_("value_at", f, x))
+                self.assertEqual(sum(one * x**place for place, one in enumerate(expected)), self.run_("value_at", found, x), f)
+
+
 if __name__ == "__main__":
     unittest.main()

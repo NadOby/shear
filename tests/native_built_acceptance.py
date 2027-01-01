@@ -21,7 +21,8 @@ from shear.syntax import parse
 from tests import native_contracts_acceptance as contracts
 from tests import native_functions_harness as native
 from tests.native_recursion_acceptance import (
-    PROGRAMS, TREES, few, frame, height, links, nest, pairs, tree, trees, unsupported)
+    PROGRAMS, TREES, few, frame, height, links, nest, numbers, pairs, tree, trees, unsupported)
+from tests.test_programs import formula
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "shear" / "examples"
 SORT = (EXAMPLES / "insertion_sort.sr").read_text(encoding="utf-8")
@@ -286,6 +287,48 @@ def refusals(directory):
     print(f"refused: {len(REFUSED)}", flush=True)
 
 
+def compare_programs(rng, count, directory):
+    """Ordinary programs that build lists and trees."""
+    draws = {
+        "sorted_tree": {
+            "tree_of": lambda: (numbers(rng, 12), rng.randrange(9)),
+            "insert": lambda: (sorted_tree(rng), rng.randint(-9, 9), rng.randrange(9)),
+            "insert_all": lambda: (sorted_tree(rng), numbers(rng, 9), rng.randrange(4), rng.randrange(9)),
+            "contains": lambda: (sorted_tree(rng), rng.randint(-9, 9)),
+            "sum_between": lambda: (sorted_tree(rng), rng.randint(-9, 9), rng.randint(-9, 9)),
+            "joined": lambda: (rng.choice(("full", sorted_tree(rng))), 1, rng.choice(("full", sorted_tree(rng)))),
+        },
+        "derivative": {
+            "derivative": lambda: (formula(rng, 5),),
+            "value_at": lambda: (formula(rng, 5), rng.randint(-3, 3)),
+            "plus": lambda: (formula(rng, 1), formula(rng, 1)),
+            "times": lambda: (formula(rng, 1), formula(rng, 1)),
+            "power": lambda: (formula(rng, 1), rng.randrange(4)),
+            "raised": lambda: (rng.randint(-3, 3), rng.randrange(9), 1),
+        },
+        "insertion_sort": {
+            "insert": lambda: (rng.randint(-9, 9), tuple(sorted(numbers(rng, 20)))),
+            "insertion_sort": lambda: (numbers(rng, 20),),
+        },
+    }
+    for program, functions in draws.items():
+        text = SORT if program == "insertion_sort" else (PROGRAMS / f"{program}.sr").read_text(encoding="utf-8")
+        assert set(names_of(text)) == {*functions}, f"{program}: a function without a test"
+        _, made, image = made_of(text, directory / program)
+        cases = [(name, draw()) for name, draw in functions.items() for _ in range(count)]
+        print(f"{program}: {compare_calls(made, image, cases, None)}", flush=True)
+
+
+def sorted_tree(rng):
+    def add(tree, value):
+        if tree[0] == "empty":
+            return "branch", tree, value, tree
+        _, left, held, right = tree
+        return ("branch", add(left, value), held, right) if value < held else ("branch", left, held, add(right, value))
+
+    return functools.reduce(add, numbers(rng, 12), ("empty",))
+
+
 def deep(directory):
     """Long lists and many steps, and arguments that the hosted machine would refuse too."""
     _, made, image = made_of(BUILT, directory)
@@ -429,6 +472,7 @@ def main():
     with TemporaryDirectory() as directory:
         refusals(Path(directory))
         compare(rng, 30, Path(directory) / "built")
+        compare_programs(rng, 30, Path(directory))
         deep(Path(directory) / "deep")
         broken(rng, Path(directory) / "broken")
         generated(options.seed, options.programs, Path(directory) / "random")
