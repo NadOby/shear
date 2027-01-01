@@ -48,6 +48,7 @@ TARGETS = (
     "shear/contracts.py",
     "shear/equality.py",
     "shear/errors.py",
+    "shear/explain/__init__.py",
     "shear/facts.py",
     "shear/fold.py",
     "shear/identity.py",
@@ -108,6 +109,8 @@ OMITTED = {
         "re-export surface of the syntax package; behaviour lives in its modules",
     "shear/__init__.py":
         "public re-export surface; semantic behaviour lives in its modules",
+    "shear/explain/__main__.py":
+        "command-line entry shim that calls explain.main",
     "shear/hosted_bootstrap/__init__.py":
         "public re-export surface of the hosted pipeline; behaviour lives in its modules",
     "shear/hosted_bootstrap/__main__.py":

@@ -231,3 +231,57 @@ cell. [syntax.md](syntax.md) lists what it may contain.
 
 Which form the policies for a violation and for an update that breaks running code get. They have their defaults: a structured error, and the update is refused and can be
 tried again.
+
+## 8. Explaining a program
+
+This prints the contract of every function and what the checker did with each claim. Names of
+functions may follow the file, to see only those.
+
+```sh
+python3 -m shear.explain programs/graph.sr reachable
+```
+
+```text
+    relies on
+        reach_from  returns "full" | Nodes; result == "full" or len(found) <= len(result) and ...
+    call reach_from(graph, [start], 0, 1, steps - 1, limit)  (at reachable/0.4)
+        graph: Graph       gets Graph       proven by its type
+        steps: int in 0..  gets int in 0..  proven by its type
+        i <= end             proven
+```
+
+**Decided:**
+
+- A contract is printed in full. Each clause is `written` in the program or a `default`.
+- `relies on` lists the promises of other functions and the types of cells that the proofs may use. A
+  function without a result type `returns anything`.
+- Each part of a condition joined with `and` has its own answer. A part may rely on the parts before it,
+  as if they held, except one that contradicts what is known. So look at the first refused part first.
+- It also works for a program that is refused, and says which claims are the reason. The verdict is
+  always about the whole program.
+- Explaining never changes what is accepted. `shear/explain/` follows the same walk as the checker and
+  writes down its claims.
+
+| Answer | Meaning |
+| --- | --- |
+| `proven by its type` | everything that can arrive has the type |
+| `proven by what is known about integers` | the relations between integers show it |
+| `proven since this place is never reached` | the conditions before it contradict each other |
+| `proven` | a part of a condition that holds here |
+| `checked when it happens` | a call in a closure, or one that `on_unknown: check` allows |
+| `refused` | not established, with the reason at the end of the function |
+
+`explain(state)` gives the same as data, and the text is a view of it. The command ends with status 0 for
+an accepted program, 1 for a refused one and 2 if there is nothing to explain.
+
+**Provisional:**
+
+- The wording and the layout.
+
+A call of a function that is a value (`apply`) or with other definitions (`trial`) is listed without
+claims, since the checker does not know what will run. If what is called has a contract, its arguments are checked
+when it happens. Code that the types rule out is not listed at all.
+
+It does not list what can go wrong inside a body, such as an `e[i]` that is out of range, since the
+checker makes no claim about that (section 7). It names the promises that a proof may use, not
+those that one proof did use.

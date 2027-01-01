@@ -53,6 +53,7 @@ LANES: dict[str, tuple[str, ...]] = {
         "test_checked_types",
         "test_contract_facts",
         "test_with_block",
+        "test_explain",
         "test_programs",
         "test_evaluator_contracts",
         "test_machine_contracts",
