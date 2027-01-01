@@ -39,6 +39,21 @@ fn `a.b.c`(p: Pair, n):
         label(here, [a, ...n,
                      closure(x) captures(n): x < n])
 """
+LATER = """\
+type T =
+    A(x: int)
+    B
+fn g(x):
+    x
+fn f(t: T, y: int):
+    let c = y == 1 and 3 < y + 2
+    let d = y
+    match t:
+        A:
+            1 + t.x
+        B:
+            g(0)
+"""
 PLACES = (
     "let 5:5, sub 5:13, add 5:13, item 5:13, arg 5:13, lit 5:13, mul 5:22, call 5:22, arg 5:24, item 5:29, "
     "arg 5:29, lit 5:31, lit 5:36, if 6:5, if 6:8, eq 6:8, arg 6:8, arg 6:13, if 6:8, if 7:13, eq 7:13, call "
@@ -95,12 +110,20 @@ class Hints(unittest.TestCase):
             ("fn f(a):\n    1 if a\n", 2, 11, "expected 'else'", "A if CONDITION else B"),
             ("fn f(a):\n    let b = match a:\n        1\n", 2, 13, "unknown name 'match'", "not after '='"),
             ("fn f(a):\n    a.append(1)\n", 2, 7, "the type of 'a' is not known here", "[...LIST, ITEM]"),
-            ("fn f(a):\n    a.length\n", 2, 7, "the type of 'a' is not known here", "len(VALUE)"),
+            ("fn f(a):\n    a.length\n", 2, 7, "the type of 'a' is not known here",
+             "give it a type where it comes from, such as a record on the function line. The length of"),
+            ("fn f(a):\n    a.count + 1\n", 2, 7, "the type of 'a' is not known here", "give it a type"),
+            ("fn f(a, b):\n    f(a, b=1)\n", 2, 11, "expected ')'", "go by their order"),
             ("fn f(a):\n    a.sorted()\n", 2, 7, "the type of 'a' is not known here", "no methods"),
             ("record R(x)\nfn f(a: R):\n    a.len()\n", 3, 7, "'R' has no field 'len'", "len(VALUE)"),
             ("record R(x)\nfn f(a: R):\n    a.y\n", 3, 7, "'R' has no field 'y'", ""),
         ):
             self.assertSays(text, line, column, message, hint)
+        for text in ("cell c = 1\n", "fn f(a) = a\n", "cell c: int: 5\n", "record P(x: int = 1)\n",
+                     "fn f(a):\n    with { requires = 1 }\n    a\n", "fn f(a):\n    closure(x) captures() = x\n",
+                     "type T =\n    A(x)\nfn f(a: T):\n    match a:\n        A = 1\n"):
+            with self.subTest(text=text):  # no hint is better than a wrong one
+                self.assertIsNone(refused(text)[0][3])
         self.assertIsNone(refused("record R(x)\nfn f(a: R):\n    a.y\n")[0][3])
         self.assertIsNone(refused("fn f(a):\n    a b\n")[0][3])
 
@@ -244,6 +267,22 @@ class Places(unittest.TestCase):
             found.append(f"{relation_of(state.values[node]).kind} {token.line}:{token.column}")
         self.assertEqual(PLACES.split(", "), found)
 
+    def test_a_part_that_starts_later_than_what_it_is_in(self):
+        source = parse_source([("one.sr", LATER)])
+        state, f, found = load(source.state), EntityID("f"), {}
+        for node in state.owned_children(f):
+            token, relation = source.token(f, node), relation_of(state.values[node])
+            found.setdefault((token.line, token.column), set()).add(relation.kind)
+        for place, kind in {(7, 5): "let", (7, 24): "lt", (7, 28): "add", (8, 5): "let", (9, 5): "if",
+                            (11, 13): "add", (11, 17): "item", (13, 13): "call"}.items():
+            self.assertIn(kind, found.get(place, ()), place)
+
+    def test_problems_come_in_the_order_of_the_text(self):
+        text = "fn z(n: int) -> str:\n    n\n\nfn a(n: int) -> str:\n    n\n"
+        source = parse_source([("a.sr", text + "\nfn y(n):\n    z()\n\nfn b(n):\n    a()\n")])
+        self.assertEqual([2, 5, 8, 11], [one.line for one in of_program(["a.sr"], source, load(source.state))])
+        self.assertEqual([8, 11], [one.line for one in certain_failures(["a.sr"], source, load(source.state))])
+
     def test_many_problems_in_one_function(self):
         # The places of a function are found once, and not for each problem: 19 seconds for 800.
         text = "fn g(x):\n    x\n\nfn f(a):\n" + "    g()\n" * 800
@@ -330,8 +369,12 @@ class Check(unittest.TestCase):
     def test_an_if_inside_an_argument(self):
         text = ("fn g(n: int in 0..) -> int:\n    n\n\nfn f(a: int in 0.., b: int in 0..) -> int:\n"
                 "    g(a - b if b <= a else 0)\n")
-        self.assertIn("Put the 'if' around the whole call", self.run_("--check", a=text)[2])
-        self.assertIn("Put the 'if' around the whole call", self.run_("f", "1", "2", a=text)[2])
+        self.assertIn("it can help to put it around the whole call", self.run_("--check", a=text)[2])
+        self.assertIn("it can help to put it around the whole call", self.run_("f", "1", "2", a=text)[2])
+        for other in ("a != b", "a >= b", "not a < b", "a < b and b < 3", "a < b or b < 3"):  # are an if in the graph
+            _, _, err = self.run_("--check", a=text.replace("a - b if b <= a else 0", other))
+            self.assertIn("gets", err)
+            self.assertNotIn("around the whole call", err)
 
     def test_which_item_breaks_the_type(self):
         head = "record Run(value: str, count: int in 1..)\nrecord Runs(items: Run...)\n\nfn f(a: int) -> Runs:\n    "

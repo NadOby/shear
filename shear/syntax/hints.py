@@ -65,18 +65,12 @@ CHARACTERS = {
 OUTSIDE = dict.fromkeys(("let", "var", "const"), "outside functions, a fixed value is a function: 'fn NAME(): VALUE', "
                         "with VALUE on its own line")
 
-# What was expected, and what is there.
-INSTEAD = {
-    (":", "{"): "a block starts after ':' on the next line, 4 spaces further right, without '{' and '}'",
-    (":", "="): "compare with '=='",
-    ("=", ":"): "a let has no type. Types belong to function lines, cells and fields",
-    (")", "="): "a parameter has no default value. The caller gives every one",
-}
+SIGNS = {"brace": "{", "equals": "=", "colon": ":"}
+BLOCK = "a block starts after ':' on the next line, 4 spaces further right, without '{' and '}'"
 
 OPERATORS = {
     "|": "write 'or'",
     "=": "'=' changes a cell only. A list with another item is a new one: [...LIST[:i], ITEM, ...LIST[i + 1:]]",
-    "{": INSTEAD[":", "{"],
 }
 
 CASES = {
@@ -88,7 +82,7 @@ CASES = {
 METHOD = "SHEAR has no methods. A function takes the value: f(VALUE)"
 METHODS = {
     **dict.fromkeys(("append", "push", "add"), _APPEND),
-    **dict.fromkeys(("length", "len", "size", "count"), _LENGTH),
+    **dict.fromkeys(("length", "len", "size"), _LENGTH),
 }
 
 _LIST = "the type of a list is 'tuple'. Items with one type need a record: 'record NAME(items: TYPE...)'"
