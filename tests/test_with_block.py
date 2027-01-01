@@ -319,13 +319,18 @@ class KnowledgeTests(Case):
     def test_many_guards_do_not_hide_a_plain_claim(self):
         """``m == 0`` is excluded for many numbers that the claim does not speak of."""
         names = [f"m{at:02}" for at in range(20)]
-        params = ", ".join(f"{name}: int" for name in (*names[:8], "x", "y", *names[8:]))
-        text, inside = f"fn main({params}):\n", "    "
-        for guard in (*(f"{name} == 0" for name in names), "x < y", "y < x"):
-            text += f"{inside}if {guard}:\n{inside}    0\n{inside}else:\n"
-            inside += "    "
-        self.accept(block("need(x, y)", "requires: x == y") + text + f"{inside}need(x, y)\n")
-        self.refuse(block("need(x, y)", "requires: x < y") + text + f"{inside}need(x, y)\n", gave_up=None)
+        for kind, guards, claim, wrong in (
+            ("int", ("x < y", "y < x"), "x == y", "x < y"),
+            # With limits each guard could matter. Of 8 distances one is left.
+            ("int in -5..5", ("x < y", "y + 7 < x", *(f"x == y + {at}" for at in range(7))), "x == y + 7", "x == y + 6"),
+        ):
+            params = ", ".join(f"{name}: {kind}" for name in names)
+            text, inside = f"fn main({params}, x: int, y: int):\n", "    "
+            for guard in (*(f"{name} == 0" for name in names), *guards):
+                text += f"{inside}if {guard}:\n{inside}    0\n{inside}else:\n"
+                inside += "    "
+            self.accept(block("need(x, y)", f"requires: {claim}") + text + f"{inside}need(x, y)\n")
+            self.refuse(block("need(x, y)", f"requires: {wrong}") + text + f"{inside}need(x, y)\n")
 
     def test_an_error_says_if_the_search_gave_up(self):
         need, typed = block("need(x, y)", "requires: x < y"), "fn need(x: int in 1.., y):\n    x\n"

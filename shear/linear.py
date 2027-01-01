@@ -256,23 +256,27 @@ def _impossible(forms: list[Form], apart: list[Form], work: _Work) -> bool:
             continue
 
         forms, apart, point = found
-        splits = [(at, form + 1, NOTHING - form + 1) for at, form in enumerate(apart)
+        splits = [(form, form + 1, NOTHING - form + 1) for form in apart
                   if form.constant + sum(factor * point[atom] for atom, factor in form.terms) == 0]
-        splits += [(0, atom(name) - floor(value), number(floor(value) + 1) - atom(name))
+        splits += [(None, atom(name) - floor(value), number(floor(value) + 1) - atom(name))
                    for name, value in point.items() if value.denominator > 1]
 
         if not splits:
             return False
 
         # If one half is impossible the search does not grow. Most forms that must not be 0 have
-        # nothing to do with the question, so both their halves are open, and those go last.
-        for at, *sides in splits:
+        # nothing to do with the question, so both their halves are open. They go last from then on.
+        tried = set()
+
+        for form, *sides in splits:
             halves = [_look([*forms, side], apart, work) for side in sides]
 
             if None in halves:
                 break
 
-        todo += [half and (half[0], half[1][at:] + half[1][:at], half[2]) for half in halves]
+            tried.add(form)
+
+        todo += [half and (half[0], sorted(half[1], key=tried.__contains__), half[2]) for half in halves]
 
     return True
 
