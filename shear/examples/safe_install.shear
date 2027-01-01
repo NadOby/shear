@@ -1,0 +1,36 @@
+# Each install_* trials a candidate for power under catch and installs it only if it returns the
+# expected value. A candidate that indexes an empty tuple and one that recurses without end are
+# reported by the kind of their failure and never installed; a wrong answer is reported as wrong.
+
+fn install_crash(x, expected):
+    install_if(verdict(catch(trial(power(x), power = fn(y): [][y])), expected), fn(y): [][y])
+
+fn install_double(x, expected):
+    install_if(verdict(catch(trial(power(x), power = fn(y): y + y)), expected), fn(y): y + y)
+
+fn install_if(v, f):
+    if v == "passed":
+        activate(power = f)
+        "installed"
+    else:
+        v
+
+fn install_runaway(x, expected):
+    install_if(
+        verdict(catch(trial(power(x), power = fn(y): 1 + power(y))), expected), fn(y): 1 + power(y)
+    )
+
+fn install_square(x, expected):
+    install_if(verdict(catch(trial(power(x), power = fn(y): y * y)), expected), fn(y): y * y)
+
+fn power(x):
+    1
+
+fn verdict(r, expected):
+    if r[0] == "ok":
+        if r[1] == expected:
+            "passed"
+        else:
+            "wrong"
+    else:
+        r[1][1]

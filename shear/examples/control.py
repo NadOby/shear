@@ -3,29 +3,17 @@
 from __future__ import annotations
 
 from .. import EntityID
-from ..lang import Function
 from . import Example, Step
-from ._support import program
+from ._support import from_file
 
 
 def _abs_value() -> Example:
     entry = EntityID("abs_value")
-    entities = {
-        entry: Function(
-            ("x",),
-            (
-                "if",
-                ("lt", ("arg", "x"), ("lit", 0)),
-                ("sub", ("lit", 0), ("arg", "x")),
-                ("arg", "x"),
-            ),
-        ),
-    }
 
     return Example(
         name="abs_value",
         tags=frozenset({"control"}),
-        program=program(entities),
+        program=from_file("abs_value"),
         scenarios=(
             (
                 Step(entry, (5,), 5),
@@ -39,22 +27,11 @@ def _abs_value() -> Example:
 
 def _max_of_two() -> Example:
     entry = EntityID("max_of_two")
-    entities = {
-        entry: Function(
-            ("a", "b"),
-            (
-                "if",
-                ("lt", ("arg", "a"), ("arg", "b")),
-                ("arg", "b"),
-                ("arg", "a"),
-            ),
-        ),
-    }
 
     return Example(
         name="max_of_two",
         tags=frozenset({"control"}),
-        program=program(entities),
+        program=from_file("max_of_two"),
         scenarios=(
             (
                 Step(entry, (3, 5), 5),
@@ -68,27 +45,11 @@ def _max_of_two() -> Example:
 
 def _clamp() -> Example:
     entry = EntityID("clamp")
-    entities = {
-        entry: Function(
-            ("x", "lo", "hi"),
-            (
-                "if",
-                ("lt", ("arg", "x"), ("arg", "lo")),
-                ("arg", "lo"),
-                (
-                    "if",
-                    ("lt", ("arg", "hi"), ("arg", "x")),
-                    ("arg", "hi"),
-                    ("arg", "x"),
-                ),
-            ),
-        ),
-    }
 
     return Example(
         name="clamp",
         tags=frozenset({"control"}),
-        program=program(entities),
+        program=from_file("clamp"),
         scenarios=(
             (
                 Step(entry, (5, 0, 10), 5),

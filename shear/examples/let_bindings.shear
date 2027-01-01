@@ -1,0 +1,25 @@
+# let names an intermediate value: the discriminant of a quadratic is computed once and used twice,
+# and a side-effecting bound expression runs exactly once. A let that reuses a parameter's name is
+# rejected.
+
+cell counter: int in 0..100 = 0
+
+fn bump_twice():
+    let v = counter += 1
+    v + v
+
+# The number of real roots of a*x^2 + b*x + c.
+fn real_roots(a, b, c):
+    let ac = a * c
+    let d = b * b - 4 * ac
+    if d < 0:
+        0
+    elif d == 0:
+        1
+    else:
+        2
+
+# Fails when it runs: a name that is already in use would be ambiguous.
+fn shadow(x):
+    let x = 1
+    x

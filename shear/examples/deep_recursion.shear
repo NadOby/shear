@@ -1,0 +1,8 @@
+# 1 + 2 + ... + n by recursion that is not a tail call, thousands of calls deep: the pending
+# additions of every call wait on the stack, which is not the host's stack.
+
+fn deep_sum(n):
+    if n < 1:
+        0
+    else:
+        n + deep_sum(n - 1)

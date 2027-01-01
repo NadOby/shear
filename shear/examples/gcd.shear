@@ -1,0 +1,11 @@
+# Euclid's algorithm by repeated subtraction, since the language has no modulo operator.
+
+fn gcd(a, b):
+    if a == 0:
+        b
+    elif b == 0:
+        a
+    elif a < b:
+        gcd(a, b - a)
+    else:
+        gcd(a - b, b)

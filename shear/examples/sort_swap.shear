@@ -1,0 +1,29 @@
+# sort_data sorts the tuple in a cell with the function that order refers to. swap_order activates a
+# different order between two runs; the data stays in its cell, and the next sort_data uses the new
+# ordering.
+
+cell data: tuple = [3, 1, 4, 1, 5, 9, 2, 6]
+
+fn insert_by(before, x, s):
+    if len(s) == 0:
+        [x]
+    elif before(x, s[0]):
+        [x, ...s]
+    else:
+        [s[0], ...insert_by(before, x, s[1:])]
+
+fn order(a, b):
+    a < b
+
+fn sort_by(before, t):
+    if len(t) == 0:
+        t
+    else:
+        let rest = t[1:]
+        insert_by(before, t[0], sort_by(before, rest))
+
+fn sort_data():
+    data = sort_by(ref(order), data)
+
+fn swap_order():
+    activate(order = fn(a, b): b < a)

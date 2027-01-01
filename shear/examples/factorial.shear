@@ -1,0 +1,7 @@
+# n! by straightforward recursion on n.
+
+fn factorial(n):
+    if n == 0:
+        1
+    else:
+        n * factorial(n - 1)

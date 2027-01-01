@@ -1,0 +1,19 @@
+# withdraw counts the attempt, then writes the balance, whose IntRange(0, None) constraint refuses
+# an overdraft. withdraw_or_refuse catches only cell_rejected: an overdraft is reported as refused
+# with its constraint result and the count it wrote first stays (no rollback), while withdrawing a
+# string passes through as the language error it is.
+
+cell `account_report.attempts`: int in 0.. = 0
+cell `account_report.balance`: int in 0.. = 100
+
+fn `account_report.withdraw`(n):
+    `account_report.attempts` += 1
+    `account_report.balance` -= n
+
+fn `account_report.withdraw_or_refuse`(n):
+    let r = catch(`account_report.withdraw`(n), "cell_rejected")
+    if r[0] == "ok":
+        r[1]
+    else:
+        # r[1] is (origin, kind, detail, where). The second pair of the detail is the constraint result.
+        ["refused", r[1][2][1][1]]

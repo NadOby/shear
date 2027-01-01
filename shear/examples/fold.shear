@@ -1,0 +1,18 @@
+# fold(f, acc, t) combines the elements of t into acc from the left. minus shows the order: ((0 - 1)
+# - 2) - 3. The last step folds 1500 elements, deeper than the interpreter's stack allows without
+# tail calls.
+
+fn fold(f, acc, t):
+    if len(t) == 0:
+        acc
+    else:
+        fold(f, f(acc, t[0]), t[1:])
+
+fn minus(a, b):
+    a - b
+
+fn plus(a, b):
+    a + b
+
+fn times(a, b):
+    a * b

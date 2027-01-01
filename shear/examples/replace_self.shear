@@ -1,0 +1,6 @@
+# A function that installs a new version of itself but finishes its own running call with the old
+# body; the next call runs and returns from the new code.
+
+fn replace_self():
+    activate(replace_self = fn(): "new")
+    "old"

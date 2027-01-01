@@ -1,0 +1,6 @@
+# A cell that accumulates across calls.
+
+cell `counter.cell`: int in 0.. = 0
+
+fn `counter.increment`():
+    `counter.cell` += 1

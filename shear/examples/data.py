@@ -2,72 +2,20 @@
 
 from __future__ import annotations
 
-from .. import CellDeclaration, EntityID, IntRange
-from ..lang import Function, LanguageError, links
+from .. import EntityID
+from ..lang import LanguageError
 from . import Example, Raises, Step
-from ._support import program
+from ._support import from_file
 
 
 def _insertion_sort() -> Example:
     insert = EntityID("insert")
     sort = EntityID("insertion_sort")
-    t = ("arg", "t")
-    x = ("arg", "x")
-    sorted_ = ("arg", "sorted")
-    entities = {
-        insert: Function(
-            ("x", "sorted"),
-            (
-                "if",
-                ("eq", ("len", sorted_), ("lit", 0)),
-                ("tuple", x),
-                (
-                    "if",
-                    ("lt", x, ("item", sorted_, ("lit", 0))),
-                    ("concat", ("tuple", x), sorted_),
-                    (
-                        "concat",
-                        ("tuple", ("item", sorted_, ("lit", 0))),
-                        (
-                            "call",
-                            "insert",
-                            x,
-                            ("slice", sorted_, ("lit", 1), ("len", sorted_)),
-                        ),
-                    ),
-                ),
-            ),
-        ),
-        EntityID("insert.links"): links(insert, insert=insert),
-        sort: Function(
-            ("t",),
-            (
-                "if",
-                ("eq", ("len", t), ("lit", 0)),
-                t,
-                (
-                    "call",
-                    "insert",
-                    ("item", t, ("lit", 0)),
-                    (
-                        "call",
-                        "insertion_sort",
-                        ("slice", t, ("lit", 1), ("len", t)),
-                    ),
-                ),
-            ),
-        ),
-        EntityID("insertion_sort.links"): links(
-            sort,
-            insert=insert,
-            insertion_sort=sort,
-        ),
-    }
 
     return Example(
         name="insertion_sort",
         tags=frozenset({"data"}),
-        program=program(entities),
+        program=from_file("insertion_sort"),
         scenarios=(
             (
                 Step(insert, (3, (1, 2, 4, 5)), (1, 2, 3, 4, 5)),
@@ -93,54 +41,11 @@ def _let_bindings() -> Example:
     roots = EntityID("real_roots")
     bump_twice = EntityID("bump_twice")
     shadow = EntityID("shadow")
-    a, b, c, d = ("arg", "a"), ("arg", "b"), ("arg", "c"), ("arg", "d")
-    entities = {
-        counter: CellDeclaration(IntRange(0, 100), 0),
-        # The number of real roots of a*x^2 + b*x + c: the discriminant is
-        # named once and read three times.
-        roots: Function(
-            ("a", "b", "c"),
-            (
-                "let",
-                "ac",
-                ("mul", a, c),
-                (
-                    "let",
-                    "d",
-                    (
-                        "sub",
-                        ("mul", b, b),
-                        ("mul", ("lit", 4), ("arg", "ac")),
-                    ),
-                    (
-                        "if",
-                        ("lt", d, ("lit", 0)),
-                        ("lit", 0),
-                        ("if", ("eq", d, ("lit", 0)), ("lit", 1), ("lit", 2)),
-                    ),
-                ),
-            ),
-        ),
-        # The bound value is evaluated once: the write happens once, and
-        # both reads of v see what it returned.
-        bump_twice: Function(
-            (),
-            (
-                "let",
-                "v",
-                ("write", "counter", ("add", ("read", "counter"), ("lit", 1))),
-                ("add", ("arg", "v"), ("arg", "v")),
-            ),
-        ),
-        EntityID("bump_twice.links"): links(bump_twice, counter=counter),
-        # A name already in scope is an ambiguity, not a shadow.
-        shadow: Function(("x",), ("let", "x", ("lit", 1), ("arg", "x"))),
-    }
 
     return Example(
         name="let_bindings",
         tags=frozenset({"data", "side effects"}),
-        program=program(entities),
+        program=from_file("let_bindings"),
         scenarios=(
             (
                 Step(roots, (1, 0, 1), 0),
@@ -154,7 +59,7 @@ def _let_bindings() -> Example:
         ),
         description=(
             "let names an intermediate value: the discriminant of a "
-            "quadratic is computed once and used three times, and a "
+            "quadratic is computed once and used twice, and a "
             "side-effecting bound expression runs exactly once. A let that "
             "reuses a parameter's name is rejected."
         ),

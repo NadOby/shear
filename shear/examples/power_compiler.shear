@@ -1,0 +1,14 @@
+# compile(n) generates x^n by quote/unquote and installs it as power by activation; the later
+# power(3) call shows the new code.
+
+fn compile(n):
+    activate(power = function(["x"], emit(n)))
+
+fn emit(n):
+    if n == 0:
+        quote(1)
+    else:
+        quote(x * unquote(emit(n - 1)))
+
+fn power(x):
+    1
