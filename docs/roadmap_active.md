@@ -8,6 +8,45 @@ Use [language principles](language_principles.md) for owner decisions,
 and bootstrap boundaries. GitHub issues define individual tasks. This
 map records dependencies and intended outcomes, not approval of mechanisms.
 
+## Order of work
+
+**Decided:**
+
+Ordinary programs that run natively come first. Independence from Python comes later.
+The Python compiler and the SHEAR compiler on the Python machine stay as references.
+All routes should be able to do the same in the end.
+
+Each step makes the next one possible or cheaper.
+
+| Step | Work | Why here |
+|---|---|---|
+| 1 | Finish the second realistic program ([#275](https://github.com/NadOby/shear/issues/275)). Then list which instruction runs on which route, with a test ([#213](https://github.com/NadOby/shear/issues/213)) | The list shows the gaps between the routes |
+| 2 | Share functions and types between files. The loader joins the files, without new syntax | Every new program now copies its types from the last one |
+| 3 | Recursion with a limited depth and nested data in native code ([#295](https://github.com/NadOby/shear/issues/295)), designed together | The safe depth usually comes from the depth of the data. All later steps walk trees |
+| 4 | First usability trial: an agent gets only the command, its help and its errors, and writes a program | It finds unclear errors while they are cheap to change. It does not need a native compiler |
+| 5 | Proof checker in SHEAR. The Python search writes down its steps, the checker confirms them | It is small, and a mistake in the search can no longer make a false claim pass |
+| 6 | The source of the SHEAR compiler in `.sr` files ([#251](https://github.com/NadOby/shear/issues/251)) | It needs step 2. Steps 7 and 8 add more compiler parts beside it |
+| 7 | Collect the claims of a program in SHEAR | With step 5, all that must be trusted about contracts is in SHEAR |
+| 8 | Translator to native code in SHEAR | Needs steps 2 and 3. Python stays to compare with |
+| 9 | Build and cut strings in native code, then the parser in SHEAR | Native code can already hold and compare strings. Only text needs more |
+| 10 | Proof search in SHEAR, then programs that start by themselves | New programs need new proofs, so a compiler without Python needs the search |
+
+Write two or three small programs for each new native feature.
+
+There is no C program in between that starts native code. Programs that start by themselves
+wait until SHEAR makes them without Python. Until then the tests load the native code.
+
+Step 6 replaces a pinned source, and steps 7 to 10 replace parts of the compiler. Each
+needs a plan that the owner accepts first.
+
+**Open:**
+
+- Changing a table in place. Native code now copies the whole table for each update. Measure it
+  with step 3 and again before step 8, and do it only if a real program needs it.
+- Cells, functions as values and functions that replace themselves in native code. The compiler
+  may not need them, but programs that change while they run are a goal of SHEAR. Decide after
+  step 5 whether they come before step 8.
+
 ## Native execution
 
 - The [hosted bootstrap](hosted_bootstrap.md) rebuilds the SHEAR compiler

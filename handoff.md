@@ -32,8 +32,7 @@ GH-317 adds [proven division](docs/experimental/GH-317.md), and GH-322 gives the
 [first realistic program](docs/experimental/GH-275.md) searches a graph. Native code takes
 it with the help of its [proven contract](docs/experimental/GH-329.md). GH-331
 [explains a program](docs/checked_types.md#8-explaining-a-program): all contracts and how each claim is
-established. Next come a second realistic program, which changes a table many times, and recursion
-with a limited depth in native code. The
+established. What comes next is in the [order of work](docs/roadmap_active.md#order-of-work). The
 design of [comments in the graph](https://github.com/NadOby/shear/issues/307) is approved
 with low priority. The graph is the baseline: each text form has one meaning in it.
 
