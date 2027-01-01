@@ -14,7 +14,8 @@ map records dependencies and intended outcomes, not approval of mechanisms.
 
 Ordinary programs that run natively come first. Independence from Python comes later.
 The Python compiler and the SHEAR compiler on the Python machine stay as references.
-All routes should be able to do the same in the end.
+In the end native code should be able to do all that these two can. The machine written in
+SHEAR may stay behind, as in [D3](roadmap.md#decision-d3-hosted-execution-route).
 
 Each step makes the next one possible or cheaper.
 
@@ -22,30 +23,31 @@ Each step makes the next one possible or cheaper.
 |---|---|---|
 | 1 | Finish the second realistic program ([#275](https://github.com/NadOby/shear/issues/275)). Then list which instruction runs on which route, with a test ([#213](https://github.com/NadOby/shear/issues/213)) | The list shows the gaps between the routes |
 | 2 | Share functions and types between files. The loader joins the files, without new syntax | Every new program now copies its types from the last one |
-| 3 | Recursion with a limited depth and nested data in native code ([#295](https://github.com/NadOby/shear/issues/295)), designed together | The safe depth usually comes from the depth of the data. All later steps walk trees |
+| 3 | Recursion with a limited depth and nested data in native code, designed together. The Python machine gets rid of its own limit for deep data ([#295](https://github.com/NadOby/shear/issues/295)) | The safe depth usually comes from the depth of the data. All later steps walk trees |
 | 4 | First usability trial: an agent gets only the command, its help and its errors, and writes a program | It finds unclear errors while they are cheap to change. It does not need a native compiler |
 | 5 | Proof checker in SHEAR. The Python search writes down its steps, the checker confirms them | It is small, and a mistake in the search can no longer make a false claim pass |
-| 6 | The source of the SHEAR compiler in `.sr` files ([#251](https://github.com/NadOby/shear/issues/251)) | It needs step 2. Steps 7 and 8 add more compiler parts beside it |
+| 6 | The source of the SHEAR compiler in `.sr` files, with the same graph. [#251](https://github.com/NadOby/shear/issues/251) asks for readable views of it, which is a smaller step | It needs step 2. Later steps add more compiler parts beside it |
 | 7 | Collect the claims of a program in SHEAR | With step 5, all that must be trusted about contracts is in SHEAR |
-| 8 | Translator to native code in SHEAR | Needs steps 2 and 3. Python stays to compare with |
-| 9 | Build and cut strings in native code, then the parser in SHEAR | Native code can already hold and compare strings. Only text needs more |
-| 10 | Proof search in SHEAR, then programs that start by themselves | New programs need new proofs, so a compiler without Python needs the search |
+| 8 | Build and cut strings in native code | It can already hold and compare them. The translator writes text, and the parser reads it |
+| 9 | Translator to native code in SHEAR | Needs steps 2, 3 and 8. Python stays to compare with |
+| 10 | Parser in SHEAR | Needs steps 3 and 8 |
+| 11 | Proof search in SHEAR, then programs that start by themselves | New programs need new proofs, so a compiler without Python needs the search |
 
 Write two or three small programs for each new native feature.
 
 There is no C program in between that starts native code. Programs that start by themselves
 wait until SHEAR makes them without Python. Until then the tests load the native code.
 
-Step 6 replaces a pinned source, and steps 7 to 10 replace parts of the compiler. Each
+Step 6 replaces a pinned source, and steps 7, 9, 10 and 11 replace parts of the compiler. Each
 needs a plan that the owner accepts first.
 
 **Open:**
 
 - Changing a table in place. Native code now copies the whole table for each update. Measure it
-  with step 3 and again before step 8, and do it only if a real program needs it.
+  with step 3 and again before step 9, and do it only if a real program needs it.
 - Cells, functions as values and functions that replace themselves in native code. The compiler
   may not need them, but programs that change while they run are a goal of SHEAR. Decide after
-  step 5 whether they come before step 8.
+  step 5 whether they come before step 9.
 
 ## Native execution
 
@@ -155,6 +157,8 @@ in the [publication workflow](roadmap.md#workflow).
 
 ## Selecting work
 
+- The [order of work](#order-of-work) comes first. The priorities below apply to
+  the remaining tickets.
 - P0 combines native self-hosting with prerequisite design. Alongside
   #209, use #210 to separate type contracts, inference and evidence,
   and #211 with #57 to distinguish failure defaults, effects and cleanup.
