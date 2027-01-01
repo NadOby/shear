@@ -41,7 +41,7 @@ See the [language principles](docs/language_principles.md) for design decisions 
 ## Status of the reference model
 
 The executable reference model in `shear/` (section 24) now demonstrates
-three of the claims above. Design and history: [`docs/`](docs/),
+the following. Design and history: [`docs/`](docs/),
 [`CHANGES.md`](CHANGES.md), [`docs/roadmap.md`](docs/roadmap.md).
 Current work: [`docs/roadmap_active.md`](docs/roadmap_active.md).
 
@@ -73,8 +73,17 @@ and admits per-node artifacts with that compiler
 transformation that declares its merges
 ([`constant_folding.md`](docs/constant_folding.md)).
 
-A canary corpus of small programs (`shear/examples/`,
-[`corpus.md`](docs/corpus.md)) and seeded mutation tests check all of this.
+**Contracts are proven before a program runs.** A function line can name the
+types of parameters and results, and a `with` block adds conditions between
+them. By default a program with a claim that cannot be proven is refused. A
+function can ask for its arguments to be checked at run time instead, and values
+from outside are checked when they arrive. The compiler can print every contract and how each
+claim was established ([`checked_types.md`](docs/checked_types.md)).
+
+A corpus of programs, most of them in text files ([`programs/`](programs/),
+`shear/examples/`, [`corpus.md`](docs/corpus.md)), and seeded mutation tests
+check all of this. Two of them search a graph and find its connected
+components ([GH-275](docs/experimental/GH-275.md)).
 
 **How the vision changed on contact with code.**
 
@@ -105,11 +114,14 @@ program-global name resolution are specified for the current single-root
 program model. Cell declaration edits and explicit modules remain deferred
 ([`syntax.md`](docs/syntax.md), [`name_resolution.md`](docs/name_resolution.md)).
 
-**Native execution is experimental.** LLVM is the first machine-code
-producer for Linux. [GH-184](docs/experimental/GH-184-RESULTS.md) matched
-the frozen C11 reference. [GH-218](docs/experimental/GH-218.md) exercised
-one linked compiler call with an escaping result. Full native self-hosting
-remains open. See the [active roadmap](docs/roadmap_active.md#native-execution).
+**Native execution is experimental.** A translator in `experiments/` turns
+SHEAR functions into LLVM code for Linux that uses no heap. It translates
+most of the everyday programs, both graph programs and the SHEAR function that
+compiles a node ([GH-277](docs/experimental/GH-277.md)). Native code runs 21 of
+the 40 instructions
+([table](docs/bytecode.md#9-where-each-instruction-runs)). Python still translates, starts
+and compares it, so full native self-hosting remains open. See the
+[order of work](docs/roadmap_active.md#order-of-work).
 
 **Outside the current subset** are systems data (structures, layout, references between
 cells), explicit modules, concurrency, capabilities beyond one
@@ -339,7 +351,9 @@ transitions from becoming difficult to reason about.
 
 Types are a category of [contract](docs/contract_model.md#16-contracts-and-types).
 They are semantic values. Constraints establish what is known about a
-particular use. General contract evaluation remains a design task.
+particular use. The types and conditions of functions are
+[checked before a program runs](docs/checked_types.md). Contracts for other
+values remain a design task.
 
 Constraint evaluation has three possible semantic results:
 
@@ -450,10 +464,11 @@ violated, and unknown conditions where those distinctions apply.
 
 The contract system does not introduce a separate predicate system.
 
-The exact contract composition, refinement, validation, and checking models
-remain under development.
+For functions, `requires` and `guarantees` are implemented and proven before a
+program runs ([`docs/checked_types.md`](docs/checked_types.md)). Composition,
+refinement and contracts of other values remain under development.
 
-See [`docs/contract_model.md`](docs/contract_model.md).
+See [`docs/contract_model.md`](docs/contract_model.md) for the whole model.
 
 ## 15. Collections and representations
 
