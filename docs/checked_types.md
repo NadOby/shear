@@ -255,6 +255,8 @@ python3 -m shear.explain programs/graph.sr reachable
 - A contract is printed in full. Each clause is `written` in the program or a `default`.
 - `relies on` lists the promises of other functions and the types of cells that the proofs may use. A
   function without a result type `returns anything`.
+- Each part of a condition joined with `and` has its own answer. A part may rely on the parts before it,
+  as if they held, so the first refused part is the one to look at.
 - It also works for a program that is refused, and says which claims are the reason. The verdict is
   always about the whole program.
 - Explaining never changes what is accepted. `shear/explain.py` follows the same walk as the checker and
@@ -264,8 +266,8 @@ python3 -m shear.explain programs/graph.sr reachable
 | --- | --- |
 | `proven by its type` | everything that can arrive has the type |
 | `proven by what is known about integers` | the relations between integers show it |
-| `proven this place is never reached` | the conditions before it contradict each other |
-| `proven` | a condition that holds here |
+| `proven since this place is never reached` | the conditions before it contradict each other |
+| `proven` | a part of a condition that holds here |
 | `checked when it happens` | a call in a closure, or one that `on_unknown: check` allows |
 | `refused` | not established, with the reason at the end of the function |
 
@@ -275,6 +277,10 @@ an accepted program, 1 for a refused one and 2 if there is nothing to explain.
 **Provisional:**
 
 - The wording and the layout.
+
+A call of a function that is a value (`apply`) or with other definitions (`trial`) is listed without
+claims, since the checker does not know what will run. Its arguments are checked when it happens. Code that the types rule out is
+not listed at all.
 
 It does not list what can go wrong inside a body, such as an `e[i]` that is out of range, since the
 checker makes no claim about that (section 7). It names the promises that a proof may use, not

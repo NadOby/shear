@@ -26,7 +26,7 @@ from .state import State
 WRITTEN, DEFAULT = "written", "default"
 PROVEN, CHECKED, REFUSED = "proven", "checked when it happens", "refused"
 # Why a claim is proven.
-BY_TYPE, BY_RELATIONS, NEVER = "by its type", "by what is known about integers", "this place is never reached"
+BY_TYPE, BY_RELATIONS, NEVER = "by its type", "by what is known about integers", "since this place is never reached"
 POLICIES = (  # of each contract, which nothing can change yet
     ("a violation", "a structured error"),
     ("an update that breaks running code", "refused, the old version stays"),
@@ -35,7 +35,10 @@ POLICIES = (  # of each contract, which nothing can change yet
 
 @dataclass(frozen=True)
 class Claim:
-    """One claim at one place: the type of an argument or result, or a whole condition."""
+    """One claim at one place: the type of an argument or result, or one part of a condition.
+
+    A part may rely on those before it, as if they held.
+    """
 
     clause: str  # "requires" or "guarantees"
     contract: EntityID  # the function whose contract makes the claim
@@ -61,7 +64,8 @@ class Explained:
     concerned: bool  # False: neither it nor a function that it calls has a contract
     claims: tuple[Claim, ...] = ()
     uses: tuple[EntityID, ...] = ()  # the functions whose contracts its proofs may rely on
-    cells: tuple[EntityID, ...] = ()  # the cells that it reads
+    cells: tuple[EntityID, ...] = ()  # the cells that it uses
+    unseen: tuple[tuple[EntityID, str, bool], ...] = ()  # calls without claims, and whether of a trial
     failures: tuple[Failure, ...] = ()
 
 
@@ -82,6 +86,7 @@ class _Observed(contracts._Walk):
         super().__init__(program, program, entity)
         self.claims: dict[Claim, None] = {}
         self.targets: dict[EntityID, None] = {}
+        self.unseen: dict[tuple[EntityID, str, bool], None] = {}
         self.calling: tuple[EntityID, Iterable[str]] | None = None  # the call whose claims are made
 
     def record(self, clause: str, contract: EntityID, node: EntityID, scope: Iterable[str], answer: str,
@@ -117,17 +122,35 @@ class _Observed(contracts._Walk):
 
     def claim(self, clause, program, contract, node, condition, scope, store, must_fix):
         failure = super().claim(clause, program, contract, node, condition, scope, store, must_fix)
-        later = self.closed or clause == "requires" and self.callee(contract).clauses.on_unknown == CHECK
-        answer = PROVEN if failure is None else (
-            CHECKED if later and failure.result is not VIOLATED else REFUSED)
-        why = NEVER if answer == PROVEN and self.impossible(store) else ""
-        self.record(clause, contract, node, scope, answer, why, condition=condition)
+        later = clause == "requires" and self.callee(contract).clauses.on_unknown == CHECK
+        known = self.recalled(store)
+        asked, self.asked = self.asked, {}
+
+        try:
+            for part in contracts._joined(self.code(condition)):
+                answer, why = PROVEN, ""
+
+                if known is None or self.impossible(known):
+                    why = NEVER
+                elif failure is not None and not self.holds(part, scope, known):
+                    answer = CHECKED if (later or self.closed) and not self.fails(part, scope, known) else REFUSED
+
+                self.record(clause, contract, node, scope, answer, why, condition=part.source)
+                known = self.learn(part, True, scope, known)
+        finally:
+            self.asked = asked
+
         return failure
 
-    def call(self, node, target, args, scope, store):
-        if not self.quiet:
-            self.targets[target] = None
+    def operation(self, node, relation, scope, store):
+        if relation.kind in ("apply", "applyv", "trial"):
+            code = _code_text(self.program.state, self.entity, node, scope)
+            self.unseen[node, code, relation.kind == "trial"] = None
 
+        return super().operation(node, relation, scope, store)
+
+    def call(self, node, target, args, scope, store):
+        self.targets[target] = None
         self.calling = node, scope
 
         try:
@@ -148,7 +171,7 @@ def _fact_text(fact: facts.Fact) -> str:
 
         items, held = facts.every_part((one,)), facts.length(one)
         low, high = held.low or 0, held.high
-        size = f"{low} items" if low == high else f"{low} or more items" if high is None else f"{low} to {high} items"
+        size = f"{low} item{'s' * (low != 1)}" if low == high else f"{low} or more items" if high is None else f"{low} to {high} items"
         found.append("[]" if high == 0 else f"tuple of {contracts._fact_text(items)} ({size})")
 
     return "anything" if contracts._fact_text(fact) == "anything" else " | ".join(dict.fromkeys(found))
@@ -191,18 +214,17 @@ def _explained(program: contracts.Program, entity: EntityID) -> Explained:
         entity, tuple((name, types.get(name)) for name in definition.params), result,
         program.clauses.get(entity, conditions.NO_CLAUSES), bool(program.signatures) and program.concerned(entity))
 
-    if not plain.concerned:
-        return plain
-
     walk = _Observed(program, entity)
 
     try:
         failures = walk.run()
     except RecursionError:  # the checker refuses it as well
-        return replace(plain, failures=contracts._check(program, program, entity))
+        return replace(
+            plain, failures=contracts._check(program, program, entity) if plain.concerned else ())
 
     return replace(plain, claims=tuple(walk.claims), uses=tuple(walk.targets),
-                   cells=tuple(entity for kind, entity in walk.used if kind == "cell"), failures=failures)
+                   cells=tuple(entity for kind, entity in walk.used if kind == "cell"),
+                   unseen=tuple(walk.unseen), failures=failures)
 
 
 # -- text -------------------------------------------------------------------------------
@@ -244,16 +266,18 @@ def _returns(state: State, program: contracts.Program, entity: EntityID) -> str:
 
 
 def _function_text(state: State, program: contracts.Program, one: Explained) -> list[str]:
+    from .syntax.printer import _name
+
     def clause(title: str, rows: list[tuple[str, str]], nothing: str) -> list[str]:
         return [f"    {title}", *_table(rows or [(nothing, DEFAULT)], " " * 8)]
 
-    needs = [(f"{name}: {contracts._type_text(need)}", WRITTEN) for name, need in one.params if need is not None]
+    needs = [(f"{_name(name)}: {contracts._type_text(need)}", WRITTEN) for name, need in one.params if need is not None]
     needs += [(text, WRITTEN) for text in _conditions(state, one.entity, one.clauses.requires)]
     gives = [] if one.result is None else [(f"result: {contracts._type_text(one.result)}", WRITTEN)]
     gives += [(text, WRITTEN) for text in _conditions(state, one.entity, one.clauses.guarantees)]
     policy = one.clauses.on_unknown
     lines = [
-        f"fn {one.entity.value}({', '.join(name for name, _ in one.params)})",
+        f"fn {_name(one.entity.value)}({', '.join(_name(name) for name, _ in one.params)})",
         *clause("requires", needs, "nothing, any argument"),
         *clause("guarantees", gives, "nothing, any result"),
         "    policies",
@@ -263,12 +287,12 @@ def _function_text(state: State, program: contracts.Program, one: Explained) -> 
     ]
 
     if not one.concerned:
-        return [*lines, "    not checked: no function here has a contract to keep"]
+        lines.append("    nothing to prove: neither it nor a function that it calls by name has a contract")
 
-    relied = [(entity.value, _returns(state, program, entity)) for entity in one.uses]
-    relied += [(entity.value, f"a cell that holds {_fact_text(program.cell(entity)[0])}") for entity in one.cells]
+    relied = [(_name(entity.value), _returns(state, program, entity)) for entity in one.uses]
+    relied += [(_name(entity.value), f"a cell that holds {_fact_text(program.cell(entity)[0])}") for entity in one.cells]
 
-    if relied:
+    if relied and one.concerned:
         lines += ["    relies on", *_table(relied, " " * 8)]
 
     places: dict[tuple, list[Claim]] = {}
@@ -283,7 +307,7 @@ def _function_text(state: State, program: contracts.Program, one: Explained) -> 
             answer = claim.answer + (f" {claim.why}" if claim.why else "")
 
             if claim.constraint is not None:
-                name = "result" if claim.parameter is None else claim.parameter
+                name = "result" if claim.parameter is None else _name(claim.parameter)
                 typed.append((f"{name}: {contracts._type_text(claim.constraint)}", f"gets {claim.gets}", answer))
             else:
                 others += [(part, answer) for part in _conditions(state, claim.contract, claim.condition)]
@@ -292,7 +316,18 @@ def _function_text(state: State, program: contracts.Program, one: Explained) -> 
         lines.append(f"    {what} {_short(claims[0].code)}  (at {place.value})")
         lines += [line for rows in (typed, others) if rows for line in _table(rows, " " * 8)]
 
+    for node, code, trial in one.unseen:
+        what = "tries a call with other definitions" if trial else "calls a function that is a value"
+        lines += [f"    call {_short(code)}  (at {node.value})",
+                  f"        {what}, so its arguments are {CHECKED.replace('it', 'this')}"]
+
     return lines + [f"    REFUSED: {failure}" for failure in one.failures]
+
+
+def _printable(line: str) -> str:
+    """``line`` without characters that would start another line or hide text."""
+
+    return "".join(one if one.isprintable() else one.encode("unicode_escape").decode() for one in line)
 
 
 def text(explanation: Explanation) -> str:
@@ -306,8 +341,8 @@ def text(explanation: Explanation) -> str:
         f"{len(explanation.functions)} function(s) shown. Their claims: {counts}.\n"
         + (f"The program is REFUSED for {refused} reason(s).\n" if refused else "The program is accepted.\n")
         + "Arguments from outside are checked when a function is called.\n"
-        + "".join(f"REFUSED: {failure}\n" for failure in explanation.failures if failure not in shown)]
-    parts += ["\n".join(_function_text(state, program, one)) + "\n" for one in explanation.functions]
+        + "".join(f"REFUSED: {_printable(str(failure))}\n" for failure in explanation.failures if failure not in shown)]
+    parts += ["\n".join(map(_printable, _function_text(state, program, one))) + "\n" for one in explanation.functions]
     return "\n".join(parts)
 
 
@@ -325,6 +360,9 @@ def main(arguments: list[str]) -> int:
     try:
         state = load(parse(Path(path).read_text(encoding="utf-8")))
         explanation = explain(state, [EntityID(name) for name in names] or None)
+    except RecursionError:
+        print(f"{path}: the program is nested too deeply", file=sys.stderr)
+        return 2
     except (OSError, ValueError) as error:
         print(f"{path}: {error}", file=sys.stderr)
         return 2

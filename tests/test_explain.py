@@ -4,6 +4,7 @@ import io
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from shear import EntityID
 from shear import explain as module
@@ -124,6 +125,98 @@ fn main(n: int, m: int):
         self.assertEqual([NEVER, ""], [
             claim.why for claim in self.function("main", state).claims if claim.condition is not None])
 
+    def conditions(self, state, name="main"):
+        return [(claim.code, claim.condition, claim.answer)
+                for claim in self.function(name, state).claims if claim.condition is not None]
+
+    def test_each_part_of_a_condition_has_its_own_answer(self):
+        state = program("""\
+fn take(n: int, m: int) -> int:
+    with { requires: 0 < n and n < m and 0 < m }
+    m - n
+
+fn main(x: int):
+    take(1, x)
+
+fn both(n: int) -> int:
+    with { guarantees: result == n + 1 and result == n and n < result + 1 }
+    n + 1
+""")
+        # 0 < m follows from the two before it, as if they held.
+        self.assertEqual([PROVEN, REFUSED, PROVEN], [one[2] for one in self.conditions(state)])
+        self.assertEqual([PROVEN, REFUSED, PROVEN], [one[2] for one in self.conditions(state, "both")])
+        self.assertIn("""\
+        0 < n  proven
+        n < m  refused
+        0 < m  proven
+""", shown(state, "main"))
+
+    def test_an_unproven_condition_in_a_closure_is_checked(self):
+        state = program("""\
+fn below(n: int, m: int) -> bool:
+    with { requires: n < m }
+    true
+
+fn main(x: int):
+    closure(y) captures(x): below(x, y)
+    closure() captures(x): below(x, 2)
+""")
+        self.assertEqual([CHECKED] * 2, [one[2] for one in self.conditions(state)])
+        self.assertEqual((), check_state(state))
+
+    def test_a_call_and_a_result_at_one_place_are_shown_apart(self):
+        said = shown(program("fn f(n: int) -> int:\n    f(n)\n"))
+        self.assertIn("""\
+    call f(n)  (at f/0.0)
+        n: int  gets int  proven by its type
+    result f(n)  (at f/0.0)
+        result: int  gets int  proven by its type
+""", said)
+
+    def test_calls_of_functions_that_are_values_are_named(self):
+        state = program("""\
+fn strict(n: int in 0..) -> int:
+    n
+
+fn plain():
+    apply(ref(strict), [-1])
+
+fn main(x: int):
+    strict(1)
+    apply(ref(strict), [x])
+""")
+        for name, code in (("plain", "apply(ref(strict), [-1])"), ("main", "apply(ref(strict), [x])")):
+            found = self.function(name, state)
+            self.assertEqual([code], [one[1] for one in found.unseen])
+            said = shown(state, name)
+            self.assertIn(f"    call {code}  (at ", said)
+            self.assertIn("calls a function that is a value, so its arguments are checked when this happens", said)
+        self.assertEqual((), self.function("strict", state).unseen)
+        tried = program("""\
+fn one():
+    1
+
+fn strict(n: int in 0..) -> int:
+    n
+
+fn main(x: int):
+    trial(strict(x), one = fn(): 2)
+""")
+        self.assertIn("tries a call with other definitions, so its arguments are checked when this happens",
+                      shown(tried, "main"))
+        self.assertIn("    nothing to prove: ", shown(state, "plain"))
+
+    def test_text_from_the_program_stays_on_its_line(self):
+        said = shown(program("""\
+fn `my fn`(`a name`: str) -> str:
+    `my fn`("x\\nREFUSED: y")
+"""))
+        self.assertFalse([line for line in said.splitlines() if line.startswith("REFUSED")])
+        self.assertIn("fn `my fn`(`a name`)\n", said)
+        self.assertIn("        `a name`: str  gets ", said)
+        self.assertIn("        `my fn`  returns str\n", said)
+        self.assertEqual("a\\nb\\x1b", module._printable("a\nb\x1b"))
+
     def test_places_name_the_argument_and_the_call(self):
         claim = self.function("main").claims[3]
         self.assertEqual(("requires", "strict"), (claim.clause, claim.contract.value))
@@ -193,7 +286,7 @@ fn f(x)
         an unknown claim about a call       refuse                          default
         a violation                         a structured error              default
         an update that breaks running code  refused, the old version stays  default
-    not checked: no function here has a contract to keep
+    nothing to prove: neither it nor a function that it calls by name has a contract
 """, shown(plain))
 
     def test_a_list_says_what_is_in_it(self):
@@ -242,6 +335,13 @@ fn f(a: Ints, b: tuple) -> tuple:
         self.assertEqual((), found.claims)
         self.assertEqual((), found.failures)  # the checker itself was not disturbed
 
+    def test_what_the_checker_refuses_is_kept_when_the_explanation_fails(self):
+        state = program("fn f(n: int) -> str:\n    n\n")
+        with mock.patch.object(module._Observed, "run", side_effect=RecursionError):
+            found = self.function("f", state)
+        self.assertEqual(1, len(found.failures))
+        self.assertEqual(check_state(state), found.failures)
+
     def test_only_functions_can_be_explained(self):
         for name in ("total", "nobody"):
             with self.assertRaisesRegex(ValueError, f"{name} is not a function"):
@@ -288,6 +388,10 @@ class Command(unittest.TestCase):
             status, out, err = self.run_(str(path))
             self.assertEqual((2, ""), (status, out))
             self.assertIn("mixed.sr: line 1", err)
+            path.write_text("fn f():\n" + "".join(f"    let a{i} = {i}\n" for i in range(3000)) + "    0\n", encoding="utf-8")
+            status, out, err = self.run_(str(path))
+            self.assertEqual((2, ""), (status, out))
+            self.assertIn("mixed.sr: the program is nested too deeply", err)
             status, out, err = self.run_(str(Path(directory) / "missing.sr"))
             self.assertEqual((2, ""), (status, out))
         graph = str(ROOT / "programs/graph.sr")
