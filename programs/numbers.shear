@@ -1,0 +1,83 @@
+# Division and remainder as ordinary functions.
+
+# Subtracts b, 2 * b, 4 * b and so on while they fit, then starts with b again.
+# step is always count * b.
+fn quotient_from(rest: int in 0.., b: int in 1.., step: int in 1.., count: int in 1.., done: int in 0..) -> int in 0..:
+    with {
+        requires: step == b * count,
+        requires: step <= rest,
+        guarantees: b * result <= rest + b * done,
+        guarantees: rest + b * done < b * result + b,
+    }
+    if step <= rest - step:
+        quotient_from(rest, b, step + step, count + count, done)
+    elif rest - step < b:
+        done + count
+    else:
+        quotient_from(rest - step, b, b, 1, done + count)
+
+# a divided by b, rounded down.
+fn quotient(a: int, b: int in 1..) -> int:
+    with {
+        guarantees: b * result <= a,
+        guarantees: a < b * result + b,
+    }
+    if a < 0:
+        if 0 - b <= a:
+            -1
+        else:
+            -1 - quotient_from(-1 - a, b, b, 1, 0)
+    elif a < b:
+        0
+    else:
+        quotient_from(a, b, b, 1, 0)
+
+# What is left of a after the division by b.
+fn remainder(a: int, b: int in 1..) -> int in 0..:
+    with {
+        guarantees: result < b,
+    }
+    if a < 0:
+        let other = -1 - a
+        b - 1 - (other - b * quotient(other, b))
+    else:
+        a - b * quotient(a, b)
+
+# The greatest common divisor, by Euclid.
+fn gcd_by_division(a: int in 0.., b: int in 0..) -> int in 0..:
+    if 0 < b:
+        gcd_by_division(b, remainder(a, b))
+    else:
+        a
+
+fn is_even(n: int) -> bool:
+    remainder(n, 2) == 0
+
+# n multiplied with itself, times in all.
+fn to_the_power(n: int, times: int in 0.., done: int) -> int:
+    if times == 0:
+        done
+    elif remainder(times, 2) == 0:
+        to_the_power(n * n, quotient(times, 2), done)
+    else:
+        to_the_power(n, times - 1, done * n)
+
+# The digits of a number, the last one first, before those in done.
+fn digits(n: int in 0.., done: tuple) -> tuple:
+    with {
+        guarantees: len(done) < len(result),
+    }
+    if n < 10:
+        [...done, n]
+    else:
+        digits(quotient(n, 10), [...done, remainder(n, 10)])
+
+fn fizz_line(n: int) -> int | "Fizz" | "Buzz" | "FizzBuzz":
+    if remainder(n, 15) == 0:
+        "FizzBuzz"
+    elif remainder(n, 3) == 0:
+        "Fizz"
+    elif remainder(n, 5) == 0:
+        "Buzz"
+    else:
+        n

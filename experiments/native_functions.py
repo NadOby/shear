@@ -1183,6 +1183,11 @@ def routines(module, unit):
     """The internal size and run routines, bounding the stack each one needs."""
     body = Body(module, unit, False)
     run = body.build()
+    if unit.endless:  # a loop that takes no storage has a result of fixed size
+        loose = unit.loop and (not unit.descent or unit.peak > 0)
+        unit.dynamic = loose or any(
+            unit.units[call.data].dynamic for call in unit.calls
+            if call.data != unit.name and call.data in unit.units)
     unit.dynamic = unit.dynamic or body.spans
     unit.sensitive = frozenset(range(len(unit.params)) if unit.loop else unit.hard)
     unit.run_need = body.need()
@@ -1204,7 +1209,7 @@ entry:
   ret i32 %s
 }}"""
         unit.size_need = unit.peak + OVERHEAD + unit.run_need
-    if unit.loop:  # the run calls the size routine first
+    if unit.loop and unit.dynamic:  # the run calls the size routine first
         unit.run_need = max(unit.run_need, body.frame() + unit.size_need)
     if OVERHEAD + max(unit.size_need, unit.run_need) > STACK - RESERVE:
         raise Refused(unit.name, last.at, "the native stack bound would be exceeded")

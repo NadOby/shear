@@ -15,7 +15,8 @@ reduced and printed as SHEAR text, or if no matching case reached a selected sha
 
 ``--module experiments.native_programs`` adds the shape ``counted``: loops that nothing
 proven ends. Cases of more than 3000 steps are dropped. Every program that the strict
-translator accepts must then give the same code in both (GH-316).
+translator accepts must then give the same code in both, except a loop whose steps build nothing:
+only the wider module knows that its result has a fixed size (GH-316, GH-317).
 """
 import argparse
 import random
@@ -65,6 +66,22 @@ def below(tree):
 
 def called(tree):
     return ({tree[1]} if tree[0] == "call" else set()).union(*(called(kid) for _, kid in below(tree)))
+
+
+def builds(tree):
+    return tree[0] in ("tuple", "concat") or any(builds(kid) for _, kid in below(tree))
+
+
+def steps_build(name, tree):
+    """Whether the loop ``name`` builds something before it calls itself again."""
+    if name not in called(tree):
+        return False
+    op, *kids = tree
+    if op == "call" and tree[1] == name:
+        return builds(tree)
+    if op == "if":
+        return builds(kids[0]) or any(steps_build(name, kid) for kid in kids[1:])
+    return op != "let" or builds(kids[1]) or steps_build(name, kids[2])
 
 
 # -- generated programs --------------------------------------------------------
@@ -134,6 +151,8 @@ class Generator:
         if "refusing" in self.shapes and self.rng.random() < .02:
             self.functions.setdefault(HOSTED, (("x",), ("arg", "x")))
             return "call", HOSTED, self.atom("AIT", env)
+        if COUNTED in self.shapes and self.rng.random() < .05:
+            return self.call(env, True, lit(0))  # refused if the loop takes storage
         pick = self.rng.randrange(12 if depth else 5)
         if pick < 3:
             return self.atom("AIT", env)
@@ -457,7 +476,9 @@ def compare(module, programs, limits):
             code = None
         if strict:
             try:
-                assert strict.translate(own).ir == code, f"the strict translator gives other code: {functions}"
+                same = strict.translate(own).ir == code or any(
+                    name in called(body) and not steps_build(name, body) for name, (_, body) in functions.items())
+                assert same, f"the strict translator gives other code: {functions}"
                 proven = True
             except strict.Refused:
                 pass
