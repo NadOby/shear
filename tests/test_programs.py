@@ -101,7 +101,7 @@ class NumberTests(Programs, unittest.TestCase):
 
 
 def reachable(graph, start, steps, limit):
-    """The same search with a set and one list for each step."""
+    """The same search with one list for each step."""
     found, edge = [start], [start]
     for _ in range(steps):
         edge = list(dict.fromkeys(
@@ -112,6 +112,23 @@ def reachable(graph, start, steps, limit):
 
 class GraphTests(Programs, unittest.TestCase):
     name = "graph"
+
+    def test_a_caller_can_rely_on_the_limit(self):
+        source = (PROGRAMS / "graph.sr").read_text(encoding="utf-8")
+        caller = """
+fn count(graph: Graph, limit: int in 1..) -> int:
+    with {{
+        guarantees: {},
+    }}
+    let found = reachable(graph, 0, 2, limit)
+    if found == "full":
+        1
+    else:
+        len(found)
+"""
+        for claim, proven in (("1 <= result and result <= limit", True), ("result < limit", False)):
+            failures = check_state(load(parse(source + caller.format(claim))))
+            self.assertEqual(proven, not failures, claim)
 
     def test_small_graphs(self):
         ring = ((1,), (2,), (3,), (0,))
