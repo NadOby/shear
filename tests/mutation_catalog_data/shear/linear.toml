@@ -1,8 +1,8 @@
-source_blob = "f1a627d2844595c70a7876bf471c03854f7d0cef"
+source_blob = "385da436722d3dc830676973f81ed660628524dc"
 
 [[survivor]]
 kind = "constant"
-source = "ROWS = 200  # kept at a time; the others are forgotten"
+source = "WORK = 200_000  # factors made for one answer; a large one counts as several"
 occurrence = 0
 classification = "unspecified"
 reason = """
@@ -12,7 +12,7 @@ Unknown, is specified.
 
 [[survivor]]
 kind = "constant"
-source = "STEPS = 10_000  # rows made for one answer"
+source = "LOOK = 500  # of these for each time the simplex method starts"
 occurrence = 0
 classification = "unspecified"
 reason = """
@@ -21,90 +21,131 @@ Unknown, is specified.
 """
 
 [[survivor]]
-kind = "compare"
-source = "side = above if factor > 0 else below"
+kind = "constant"
+source = "if self.left < 0:"
 occurrence = 0
-classification = "equivalent"
+classification = "unspecified"
 reason = """
-This only chooses which integer is eliminated first. Every order is correct, and the
-order only affects how many steps are used.
+The exact limit is not specified. That there is one, and that what is beyond it is
+Unknown, is specified.
 """
 
 [[survivor]]
 kind = "constant"
-source = "side = above if factor > 0 else below"
-occurrence = 0
-classification = "equivalent"
+source = "self.left -= factors * (1 + size // 64)"
+occurrence = 1
+classification = "unspecified"
 reason = """
-This only chooses which integer is eliminated first. Every order is correct, and the
-order only affects how many steps are used.
+This only counts work towards a limit whose exact size is not specified.
 """
 
 [[survivor]]
 kind = "arithmetic"
-source = "side[name] = side.get(name, 0) + 1"
+source = "work.spend(4 * sum(map(len, held)), 0)  # all are read and sorted"
 occurrence = 0
-classification = "equivalent"
+classification = "unspecified"
 reason = """
-This only chooses which integer is eliminated first. Every order is correct, and the
-order only affects how many steps are used.
+This only counts work towards a limit whose exact size is not specified.
 """
 
 [[survivor]]
 kind = "constant"
-source = "side[name] = side.get(name, 0) + 1"
+source = "work.spend(4 * sum(map(len, held)), 0)  # all are read and sorted"
 occurrence = 0
-classification = "equivalent"
+classification = "unspecified"
 reason = """
-This only chooses which integer is eliminated first. Every order is correct, and the
-order only affects how many steps are used.
+This only counts work towards a limit whose exact size is not specified.
 """
 
 [[survivor]]
 kind = "constant"
-source = "side[name] = side.get(name, 0) + 1"
+source = "work.spend(4 * sum(map(len, held)), 0)  # all are read and sorted"
 occurrence = 1
-classification = "equivalent"
+classification = "unspecified"
 reason = """
-This only chooses which integer is eliminated first. Every order is correct, and the
-order only affects how many steps are used.
+This only counts work towards a limit whose exact size is not specified.
 """
 
 [[survivor]]
 kind = "arithmetic"
-source = "chosen = min(dict.fromkeys((*above, *below)), key=lambda name: above.get(name, 0) * below.get(name, 0))"
+source = "work.spend(len(form.terms) + len(instead.terms), form.constant.bit_length() + instead.constant.bit_length())"
 occurrence = 0
-classification = "equivalent"
+classification = "unspecified"
 reason = """
-This only chooses which integer is eliminated first. Every order is correct, and the
-order only affects how many steps are used.
+This only counts work towards a limit whose exact size is not specified.
+"""
+
+[[survivor]]
+kind = "arithmetic"
+source = "work.spend(len(form.terms) + len(instead.terms), form.constant.bit_length() + instead.constant.bit_length())"
+occurrence = 1
+classification = "unspecified"
+reason = """
+This only counts work towards a limit whose exact size is not specified.
 """
 
 [[survivor]]
 kind = "constant"
-source = "chosen = min(dict.fromkeys((*above, *below)), key=lambda name: above.get(name, 0) * below.get(name, 0))"
+source = "work.spend(LOOK, 0)"
 occurrence = 0
-classification = "equivalent"
+classification = "unspecified"
 reason = """
-This only chooses which integer is eliminated first. Every order is correct, and the
-order only affects how many steps are used.
+This only counts work towards a limit whose exact size is not specified.
 """
 
 [[survivor]]
 kind = "constant"
-source = "chosen = min(dict.fromkeys((*above, *below)), key=lambda name: above.get(name, 0) * below.get(name, 0))"
+source = "first = max(atoms, default=-1) + 1  # the names from here on are distances"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The distances only need names after those of the atoms. Without atoms there are none.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "first = max(atoms, default=-1) + 1  # the names from here on are distances"
 occurrence = 1
 classification = "equivalent"
 reason = """
-This only chooses which integer is eliminated first. Every order is correct, and the
-order only affects how many steps are used.
+The distances only need names after those of the atoms. Without atoms there are none.
 """
 
 [[survivor]]
-kind = "compare"
-source = "(up if factor > 0 else down).append((abs(factor), Form(terms, constant)))"
+kind = "constant"
+source = "rows = {first + at: ({atom: -factor for atom, factor in terms}, -constant, 1)"
 occurrence = 0
 classification = "equivalent"
 reason = """
-Both lists change places. Each row of one is still added to each row of the other.
+The factors, the constant and the divisor of a row all get this factor, or the distance
+gets another unit. Only signs and quotients are used, so nothing changes.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "sign = 1 if factor > 0 else -1"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The factors, the constant and the divisor of a row all get this factor, or the distance
+gets another unit. Only signs and quotients are used, so nothing changes.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "sign = 1 if factor > 0 else -1"
+occurrence = 2
+classification = "equivalent"
+reason = """
+The factors, the constant and the divisor of a row all get this factor, or the distance
+gets another unit. Only signs and quotients are used, so nothing changes.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The callers only ask whether the answer is true.
 """

@@ -57,6 +57,7 @@ class Failure:
     running: bool = False
     note: str = field(default="", compare=False)  # what arrives, for people
     condition: Any = None  # of a ``with`` block, instead of the constraint
+    gave_up: bool = False  # unknown because the search about integers took too much work
 
     def facts(self) -> tuple[tuple[str, Any], ...]:
         """What a program can know about the failure. A fact that does not apply is left out."""
@@ -72,6 +73,7 @@ class Failure:
             "failed": self.failed,
             "got": self.got,
             "running": True if self.running else None,
+            "gave_up": True if self.gave_up else None,
         }
         return tuple(sorted((name, known) for name, known in found.items() if known is not None))
 
@@ -99,7 +101,8 @@ class Failure:
             text = f"{name} {self.note}"
 
         still = f"{function.value} is still running: " if self.running else ""
-        return f"{still}{text} (at {node.value})"
+        gave_up = ", but the check gave up after too much work" if self.gave_up else ""
+        return f"{still}{text}{gave_up} (at {node.value})"
 
 
 def _type_text(constraint: Constraint | None) -> str:
@@ -403,7 +406,6 @@ REMEMBERED = 1024  # arguments that are known to fit, for one program
 LEARNING = 12  # nested conditions that are looked into
 RELATIONS = -1  # the key in a store for what is known between integers
 PRODUCTS = 16  # of the parts of two sums, for one product that is multiplied out
-EXPANDED = 1000  # rows made for one claim with products multiplied out
 RELATED = 64  # relations kept in one store
 EQUALS = -2  # the key for pairs of terms that were found equal or different
 DESCRIBED = 4  # tuples inside tuples whose parts are described
@@ -445,6 +447,7 @@ class _Walk:
         self.promises: dict[int, tuple] = {}  # relations that hold if a symbol has a value
         self.guarantees: dict[int, tuple[Code, Scope, Store]] = {}  # the condition behind them, and its arguments
         self.asked: dict[Any, tuple] | None = None  # the answers about one claim
+        self.gave_up = False  # on a question about integers, for one claim
         self.codes: dict[int, Code] = {}
 
     def run(self) -> tuple[Failure, ...]:
@@ -489,6 +492,7 @@ class _Walk:
         """Whether a claim about a type needs a check when the program runs."""
 
         result = facts.judge(fact, constraint, types)
+        self.gave_up = False
 
         if (
             result is SATISFIED
@@ -503,7 +507,8 @@ class _Walk:
 
         self.failures.append(Failure(
             clause, contract, (self.entity, node), result, must_fix, parameter, constraint,
-            facts.failing(fact, constraint, types), facts.kinds(fact), note=_fact_text(fact)))
+            facts.failing(fact, constraint, types), facts.kinds(fact), note=_fact_text(fact),
+            gave_up=self.gave_up and result is not VIOLATED))
         return False
 
     def within(self, node: EntityID, constraint: Constraint, scope: Scope, store: Store, types: Types) -> bool:
@@ -530,6 +535,7 @@ class _Walk:
         """The failure of a condition, or None if it holds."""
 
         self.asked = {}
+        self.gave_up = False
 
         try:
             return self.claimed(clause, program, contract, node, condition, scope, store, must_fix)
@@ -573,7 +579,8 @@ class _Walk:
         ))
         return Failure(
             clause, contract, (self.entity, node), VIOLATED if wrong else UNKNOWN, must_fix,
-            failed=part.source, condition=condition, note=note + (f", but {known}" if known else ""))
+            failed=part.source, condition=condition, note=note + (f", but {known}" if known else ""),
+            gave_up=self.gave_up and not wrong)
 
     def call(self, node: EntityID, target: EntityID, args: list[tuple[EntityID, Fact]], scope: Scope,
              store: Store | None) -> Fact:
@@ -967,8 +974,8 @@ class _Walk:
         kinds = facts.kinds(self.again(node, scope, store))
         return bool(kinds) and facts.INDEXABLE.issuperset(kinds)
 
-    def around(self, store: Store, relations: Iterable[linear.Relation], flat: bool) -> list[linear.Relation]:
-        """``relations`` with all that is known about their atoms, if ``flat`` with products multiplied out.
+    def around(self, store: Store, relations: Iterable[linear.Relation]) -> list[linear.Relation]:
+        """``relations`` with all that is known about their atoms, with products multiplied out.
 
         What a call promises holds only where the call has happened. So it is added only
         for a symbol that something else already speaks of.
@@ -997,13 +1004,13 @@ class _Walk:
             if name in self.factors:
                 todo += [one for form in self.factors[name] for one in form.atoms()]
 
-                if flat and name in self.expanded:
+                if name in self.expanded:
                     todo += self.expanded[name].atoms()
             elif name[0] in self.promises:
                 found += self.promises[name[0]]
                 todo += [one for _, form in self.promises[name[0]] for one in form.atoms()]
 
-        return [(kind, self.flat(form)) for kind, form in found] if flat else found
+        return [(kind, self.flat(form)) for kind, form in found]
 
     def limits(self, name: Any, store: Store, known: dict[Any, Range]) -> Range:
         """The range of an atom, from the facts. ``known`` keeps the answers, since a
@@ -1032,9 +1039,9 @@ class _Walk:
     def refuted(self, store: Store, relations: Iterable[linear.Relation]) -> bool:
         """Whether these relations cannot hold here."""
 
-        # Multiplying out makes longer sums, so it is only tried where nothing else helps.
-        return linear.contradictory(self.around(store, relations, False)) or bool(self.expanded) and (
-            linear.contradictory(self.around(store, relations, True), EXPANDED))
+        found = linear.contradictory(self.around(store, relations))
+        self.gave_up |= found is None
+        return found is True
 
     def impossible(self, store: Store | None) -> bool:
         """Whether relations show that nothing arrives here."""
