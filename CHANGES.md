@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
+- GH-325. Know the first items of a list that was just built: that `[x, ...s]` starts with `x`, followed by the items of `s`. A number times itself is never negative.
 - GH-323. Name source files `.sr` instead of `.shear`. The programs stay the same.
 - GH-322. Prove claims about integers with the [simplex method](docs/experimental/GH-322.md) in exact integers. It forgets nothing that is known, so more knowledge no longer costs a proof, and programs with many products are checked about four times as fast. An error says if the checker gave up.
 - GH-317. Divide integers with [functions written in SHEAR](docs/experimental/GH-317.md) whose result is proven, on the hosted machine and as native code. The language gets no new operation. The checker now multiplies out products of sums.

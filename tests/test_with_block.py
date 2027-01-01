@@ -490,6 +490,120 @@ class KnowledgeTests(Case):
         for test, expected in (("x < 0", "satisfied"), ("0 < x + 65", "satisfied"), ("0 < x + 64", "unknown"), ("x < 0 - 1", "unknown")):
             self.assertEqual(self.verdict(test, "a * b", types=types), expected, test)
 
+    def test_a_square_is_not_negative(self):
+        for test, args, expected in (
+            ("0 <= x", "a * a", "satisfied"),
+            ("0 < x", "a * a", "unknown"),
+            ("0 <= x", "a * b", "unknown"),
+            ("0 <= x", "(a - b) * (a - b)", "satisfied"),
+            ("2 * x * y <= x * x + y * y", "a; b", "unknown"),  # the square has to be named
+            ("0 <= x + 2", "a * a + b * b", "satisfied"),
+            ("x < 0", "a * a", "violated"),
+        ):
+            with self.subTest(test=test, args=args):
+                self.assertEqual(self.verdict(test, args, types="a: int, b: int"), expected)
+        self.assertEqual(self.verdict("x <= 25", "a * a", types="a: int in -5..5"), "satisfied")
+        self.assertEqual(self.verdict("9 <= x", "a * a", types="a: int in 3..5"), "satisfied")
+        self.assertEqual(self.verdict("10 <= x", "a * a", types="a: int in 3..5"), "unknown")
+        self.accept("fn square(x: int) -> int in 0..:\n    x * x\n")
+
+    def test_the_first_items_of_a_new_list_are_known(self):
+        sizes = "x: int, y: int, s: tuple, t: tuple"
+        for body, claim, known in (
+            ("[x, ...s]", "result[0] == x", True),
+            ("[x, ...s]", "result[0] <= x", True),
+            ("[x, y, ...s]", "result[1] == y and result[0] == x", True),
+            ("[x, y, ...s]", "result[1] == x", False),
+            ("[x, ...s]", "len(s) < 2 or result[2] == s[1]", True),
+            ("[x, ...s]", "len(s) < 3 or result[2] == s[2]", False),
+            ("[x, ...s]", "result[1] == s[0]", False),  # there may be none
+            ("[...s, x]", "result[0] == x", False),
+            ("[...s, x]", "len(s) == 0 or result[0] == x", False),
+            ("[x, ...s, y]", "result[0] == x", True),
+            ("[x, ...s[1:], y]", "result[0] == x", True),
+            ("[...[x, ...[y, ...s]], x]", "result[1] == y", True),
+            ("[...[x, ...[y, x][0:1]], y]", "result[0] == x", True),
+            ("[...[x, ...[y, x][0:1]], y]", "result[2] == x", False),
+            ("[x, ...s, y]", "result[1] == y", False),
+            ("[x, ...[y, ...s]]", "result[1] == y", True),
+            ("[[x, y], ...s]", "result[0][1] == y", True),
+            ("s[1:]", "len(s) < 2 or result[0] == s[1]", True),
+            ("s[1:]", "len(s) < 2 or result[0] == s[0]", False),
+            ("let v = s[1:]\n    v[2:]", "len(s) < 4 or result[0] == s[3]", True),
+            ("[x, y, ...s][1:len(s) + 2]", "result[0] == y", True),
+            ("[x, y, ...s][1:len(s) + 2]", "len(s) == 0 or result[1] == s[0]", True),
+            ("[x, y, ...s][3:len(s) + 2]", "len(s) < 2 or result[0] == s[1]", True),
+            ("[x, y, ...s][3:len(s) + 2]", "len(s) < 2 or result[0] == s[0]", False),
+            ("[x, ...s[2:]]", "len(s) < 3 or result[1] == s[2]", True),
+            ("let v = [x, y, ...s]\n    v[1:]", "len(s) == 0 or result[1] == s[0]", True),
+            # What ends early is followed by something else.
+            ("[...s[:1], x]", "len(s) < 2 or result[1] == s[1]", False),
+            ("[...[x, y][0:1], ...s]", "len(s) == 0 or result[1] == y", False),
+            ("[...[x, ...s][0:0], y]", "result[0] == x", False),
+            ("[...s[x:y], x]", "result[0] == x", False),
+            ("s[0:2]", "len(s) < 2 or result[0] == s[0]", True),
+            # Where the second part starts is not known.
+            ("[...(s if x < y else t), x]", "result[0] == x", False),
+            ("[...s[1:], x]", "result[0] == x", False),
+            ("[...[...s, x], y]", "result[0] == y", False),
+            ("[...t, ...s]", "len(s) == 0 or len(t) == 0 or result[0] == s[0]", False),
+        ):
+            with self.subTest(body=body, claim=claim):
+                text = block(f"f({sizes}) -> tuple", f"guarantees: {claim}", body=body)
+                if known:
+                    self.accept(text)
+                else:
+                    self.refuse(text)
+
+    def test_what_is_proven_about_random_lists_is_true(self):
+        """Lists that are joined and cut in all ways. A claim names one item, if there is one."""
+        rng, proven = random.Random(325), 0
+        values = [(3, 5, s, t) for s in ((), (7,), (7, 8), (7, 8, 9, 10)) for t in ((), (11,), (11, 12, 13))]
+
+        def made(depth):
+            if depth == 0 or rng.random() < .2:
+                return rng.choice(("s", "t", "[x]", "[y]", "[x, y]", "[]"))
+            kind, one = rng.choice(("join", "join", "cut")), made(depth - 1)
+            if kind == "join":
+                return f"[...{one}, ...{made(depth - 1)}]"
+            start, stop = rng.randrange(3), rng.choice(("1", "2", f"len({one})"))
+            return f"slice({one}, {start}, {stop})"
+
+        def value(text, x, y, s, t):
+            return eval(text.replace("...", "*"), {"slice": slice_of, "len": len}, {"x": x, "y": y, "s": s, "t": t})
+
+        def slice_of(items, start, stop):
+            if not start <= stop <= len(items):
+                raise IndexError
+            return [*items][start:stop]
+
+        for _ in range(600):
+            body, at = made(3), rng.randrange(4)
+            item = rng.choice(("x", "y", "s[0]", "s[1]", "t[0]", "t[1]"))
+            claim = f"len(result) <= {at} or len(s) < 2 or len(t) < 2 or result[{at}] == {item}"
+            holds = True
+            for names in values:
+                try:
+                    result = value(body, *names)
+                except IndexError:
+                    continue
+                if len(result) > at and len(names[2]) > 1 and len(names[3]) > 1:
+                    holds &= result[at] == value(item, *names)
+            text = block("f(x: int, y: int, s: tuple, t: tuple)", f"guarantees: {claim}", body=body)
+            try:
+                self.accept(text)
+            except ContractRejected:
+                continue
+            proven += 1
+            self.assertTrue(holds, (body, claim))
+        self.assertGreater(proven, 60)
+
+    def test_insertion_keeps_the_least_first(self):
+        self.accept("record Numbers(items: int...)\n\n" + block(
+            "insert(x: int, s: Numbers) -> Numbers", "guarantees: len(result) == len(s) + 1", "guarantees: result[0] <= x",
+            "guarantees: len(s) == 0 or result[0] <= s[0]", "guarantees: result[0] == x or len(s) != 0 and result[0] == s[0]",
+            body="if len(s) == 0:\n        [x]\n    elif x < s[0]:\n        [x, ...s]\n    else:\n        [s[0], ...insert(x, s[1:])]"))
+
     def test_a_product_has_at_most_16_parts(self):
         names = [f"n{at}" for at in range(17)]
         types = ", ".join(f"{name}: int" for name in ("k", *names))

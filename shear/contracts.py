@@ -825,9 +825,50 @@ class _Walk:
         elif (found := self.size(node, scope, store)) is not None:
             self.sums[symbol, (*path, "len")] = found
 
-            if relation.kind == "tuple" and deeper:
-                for at, item in enumerate(relation.roles["items"][:facts.PARTS]):
+            if deeper:
+                front, _, rest = self.items(node, scope)
+
+                for at, item in enumerate(front[:facts.PARTS]):
                     self.describe((symbol, (*path, at)), item, scope, store, deeper - 1)
+
+                if rest is not None:
+                    (one, other), skipped = rest
+
+                    for at in range(len(front), facts.PARTS):
+                        self.same[symbol, (*path, at)] = one, (*other, skipped + at - len(front))
+
+    def items(self, node: Any, scope: Scope) -> tuple[tuple[Any, ...], int | None, tuple[Place, int] | None]:
+        """What the first items of a tuple are, if it is that long: expressions, and then the
+        items of a place from a number on. Between them is how many of the expressions are there
+        in any case. It is None if the tuple has all of them and no more."""
+
+        if (place := self.place(node, scope)) is not None:
+            return (), 0, (place, 0)
+
+        relation = self.node(node)
+        roles = relation.roles
+
+        if relation.kind == "tuple":
+            return roles["items"], None, None
+
+        if relation.kind == "concat":
+            front, sure, _ = self.items(roles["left"], scope)
+
+            if sure is not None:  # the right one starts after an unknown number of items
+                return front[:sure], sure, None
+
+            more, sure, rest = self.items(roles["right"], scope)
+            return (*front, *more), None if sure is None else len(front) + sure, rest
+
+        if relation.kind == "slice":
+            start = self.node(roles["start"])
+
+            if start.kind == "lit" and type(start.payload) is int and start.payload >= 0:
+                front, _, rest = self.items(roles["tuple"], scope)
+                more = max(0, start.payload - len(front))
+                return front[start.payload:], 0, rest and (rest[0], rest[1] + more)
+
+        return (), 0, None
 
     def origin(self, place: Place) -> Place:
         """The same place by the name that it had first."""
@@ -1022,6 +1063,10 @@ class _Walk:
             else:
                 ranges = [self.limits_of(form, store, known) for form in self.factors[name]]
                 (found,) = _arithmetic("mul", ranges[0], ranges[-1])
+
+                if len(ranges) == 1:  # a number times itself
+                    found = Range(max(found.low or 0, 0), found.high)
+
                 known[name] = Range(*(
                     None if one is None or one.bit_length() > linear.BITS else one for one in (found.low, found.high)))
 

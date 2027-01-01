@@ -1,4 +1,4 @@
-source_blob = "87a954f1cdbe4e2565decbae68bbd6d47ca59f2b"
+source_blob = "175b580a07f82ab553c9921951fe6360a8fc5480"
 
 [[survivor]]
 kind = "constant"
@@ -293,4 +293,22 @@ occurrence = 0
 classification = "equivalent"
 reason = """
 It is set again before each claim, and only read for a claim.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return (), 0, (place, 0)"
+occurrence = 0
+classification = "equivalent"
+reason = """
+There are no expressions here, so it does not matter how many of them exist.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "return (), 0, None"
+occurrence = 0
+classification = "equivalent"
+reason = """
+There are no expressions here, so it does not matter how many of them exist.
 """
