@@ -490,6 +490,66 @@ class KnowledgeTests(Case):
         for test, expected in (("x < 0", "satisfied"), ("0 < x + 65", "satisfied"), ("0 < x + 64", "unknown"), ("x < 0 - 1", "unknown")):
             self.assertEqual(self.verdict(test, "a * b", types=types), expected, test)
 
+    def test_a_square_is_not_negative(self):
+        for test, args, expected in (
+            ("0 <= x", "a * a", "satisfied"),
+            ("0 < x", "a * a", "unknown"),
+            ("0 <= x", "a * b", "unknown"),
+            ("0 <= x", "(a - b) * (a - b)", "satisfied"),
+            ("2 * x * y <= x * x + y * y", "a; b", "unknown"),  # the square has to be named
+            ("0 <= x + 2", "a * a + b * b", "satisfied"),
+            ("x < 0", "a * a", "violated"),
+        ):
+            with self.subTest(test=test, args=args):
+                self.assertEqual(self.verdict(test, args, types="a: int, b: int"), expected)
+        self.assertEqual(self.verdict("x <= 25", "a * a", types="a: int in -5..5"), "satisfied")
+        self.assertEqual(self.verdict("9 <= x", "a * a", types="a: int in 3..5"), "satisfied")
+        self.assertEqual(self.verdict("10 <= x", "a * a", types="a: int in 3..5"), "unknown")
+        self.accept("fn square(x: int) -> int in 0..:\n    x * x\n")
+
+    def test_the_first_items_of_a_new_list_are_known(self):
+        sizes = "x: int, y: int, s: tuple, t: tuple"
+        for body, claim, known in (
+            ("[x, ...s]", "result[0] == x", True),
+            ("[x, ...s]", "result[0] <= x", True),
+            ("[x, y, ...s]", "result[1] == y and result[0] == x", True),
+            ("[x, y, ...s]", "result[1] == x", False),
+            ("[x, ...s]", "len(s) < 2 or result[2] == s[1]", True),
+            ("[x, ...s]", "len(s) < 3 or result[2] == s[2]", False),
+            ("[x, ...s]", "result[1] == s[0]", False),  # there may be none
+            ("[...s, x]", "result[0] == x", False),
+            ("[...s, x]", "len(s) == 0 or result[0] == x", False),
+            ("[x, ...s, y]", "result[0] == x", True),
+            ("[x, ...s, y]", "result[1] == y", False),
+            ("[x, ...[y, ...s]]", "result[1] == y", True),
+            ("[[x, y], ...s]", "result[0][1] == y", True),
+            ("s[1:]", "len(s) < 2 or result[0] == s[1]", True),
+            ("s[1:]", "len(s) < 2 or result[0] == s[0]", False),
+            ("let v = s[1:]\n    v[2:]", "len(s) < 4 or result[0] == s[3]", True),
+            ("[x, y, ...s][1:len(s) + 2]", "result[0] == y", True),
+            ("[x, y, ...s][1:len(s) + 2]", "len(s) == 0 or result[1] == s[0]", True),
+            ("[x, y, ...s][3:len(s) + 2]", "len(s) < 2 or result[0] == s[1]", True),
+            ("[x, y, ...s][3:len(s) + 2]", "len(s) < 2 or result[0] == s[0]", False),
+            ("[x, ...s[2:]]", "len(s) < 3 or result[1] == s[2]", True),
+            ("let v = [x, y, ...s]\n    v[1:]", "len(s) == 0 or result[1] == s[0]", True),
+            # What ends early is followed by something else.
+            ("[...s[:1], x]", "len(s) < 2 or result[1] == s[1]", False),
+            ("[...[x, y][0:1], ...s]", "result[1] == y", False),
+            ("[...t, ...s]", "len(s) == 0 or len(t) == 0 or result[0] == s[0]", False),
+        ):
+            with self.subTest(body=body, claim=claim):
+                text = block(f"f({sizes}) -> tuple", f"guarantees: {claim}", body=body)
+                if known:
+                    self.accept(text)
+                else:
+                    self.refuse(text)
+
+    def test_insertion_keeps_the_least_first(self):
+        self.accept("record Numbers(items: int...)\n\n" + block(
+            "insert(x: int, s: Numbers) -> Numbers", "guarantees: len(result) == len(s) + 1", "guarantees: result[0] <= x",
+            "guarantees: len(s) == 0 or result[0] <= s[0]", "guarantees: result[0] == x or len(s) != 0 and result[0] == s[0]",
+            body="if len(s) == 0:\n        [x]\n    elif x < s[0]:\n        [x, ...s]\n    else:\n        [s[0], ...insert(x, s[1:])]"))
+
     def test_a_product_has_at_most_16_parts(self):
         names = [f"n{at}" for at in range(17)]
         types = ", ".join(f"{name}: int" for name in ("k", *names))
