@@ -101,13 +101,14 @@ components ([GH-275](docs/experimental/GH-275.md)).
 - The compiler emits bytecode, data a program can produce itself, rather
   than host closures (roadmap D2).
 
-**Provisional**, named where they are specified: switching code in flight
-at every call; the per-run activation grant and trials without it; a
-function's `definition` relation, node identities and flat node ownership;
-function references as `EntityID`s that do not follow renames when held in
-cells; the bytecode and VM shapes; the operations of constant folding; the
-output of the SHEAR lowering pass and the pure-code limits of the SHEAR
-VM.
+**Decided for the reference model** ([language baseline](docs/language_baseline.md)):
+a running function keeps its code, and its next calls use the new version;
+the right to activate is granted for each run, and a trial never has it;
+function references are `EntityID`s and do not follow renames when they are held
+in cells; integers are exact.
+
+**Provisional**, named where they are specified: a function's `definition`
+relation; the bytecode and VM shapes; the operations of constant folding.
 
 **Text editing now exists.** `parse` and `render` provide the text
 representation, and `reconcile(state, text)` turns edited text into a
@@ -432,7 +433,8 @@ effects introduced only where justified.
 
 Capabilities are semantic values representing authority or access.
 
-The exact effect and capability systems remain under development.
+Today there is one capability, the right to activate, which the host grants for
+a run. Effects are not modelled yet.
 
 ## 14. Contracts
 
@@ -487,13 +489,14 @@ Physical representation is generally distinct from semantic meaning.
 
 ## 16. Numeric and textual values
 
-The initial numeric family is expected to include conventional fixed-width
-integer and floating-point types.
+The reference model has exact integers of any size. Native code has integers of
+64 bits and reports a result that does not fit. Division is written in SHEAR
+([numbers.sr](programs/numbers.sr)) and not part of the core for now.
 
 Byte-oriented data is distinct from text.
 
-The exact numeric promotion, string, Unicode, normalization, and indexing
-semantics remain open.
+Fixed-width and floating-point types, numeric promotion, and the normalization
+of text remain open.
 
 ## 17. Errors and control flow
 
@@ -501,11 +504,12 @@ SHEAR does not use exceptions as its fundamental error mechanism.
 
 Errors are explicit values.
 
-A result can therefore be represented conceptually as:
+`raise` fails with a kind and a detail. `catch` turns the outcome into a value,
+`["ok", value]` or `["failed", error]`
+([`docs/error_handling.md`](docs/error_handling.md)).
 
-    Result<T, E>
-
-Control-flow semantics remain under development.
+Control flow is `if`, `match` and calls. A loop is a function that calls itself
+as its last step.
 
 ## 18. Concurrency
 
@@ -532,7 +536,9 @@ Names are immutable semantic bindings.
 Name resolution is intended to operate through semantic scope and graph
 relations rather than requiring namespaces as a fundamental semantic primitive.
 
-The exact module, scope, visibility, and name-resolution semantics remain open.
+Today a program has one global scope
+([`docs/name_resolution.md`](docs/name_resolution.md)). Modules, visibility and
+import remain open.
 
 ## 20. Entry points
 
@@ -540,7 +546,8 @@ Entry points are ordinary semantic values with execution significance.
 
 A program may contain multiple entry points.
 
-`main` may be a convention rather than a unique semantic primitive.
+`main` may be a convention rather than a unique semantic primitive. Today the
+[command](docs/syntax.md#9-running-a-program) can start every function.
 
 Executable construction should eventually resolve selected entry points into
 explicit semantic references so that program state is coherent and
@@ -629,8 +636,9 @@ The Python model is not the language implementation.
 It is an executable model of the semantic rules.
 
 Besides the core, it contains a small language layer: `lang.py` (code as
-graph form), `bytecode.py` (lowering and the virtual machine), `fold.py`
-(constant folding), and `shear/examples/` (the canary corpus, and the
+graph form), `bytecode.py` (lowering and the virtual machine), `syntax/` (program
+text), `contracts.py` (proofs of contracts), `command.py` (running a program),
+`fold.py` (constant folding), and `shear/examples/` (the canary corpus, and the
 compiler and VM written in SHEAR).
 
 Where the architecture is unresolved, the reference model should expose that
@@ -885,8 +893,7 @@ semantic model provides enough evidence to choose among alternatives.
 
 Important open areas include:
 
-- exact semantic graph representation;
-- exact scope and name-resolution graph;
+- graph representation of anything but code and relations;
 - module root semantics;
 - module version activation;
 - pointer and reference rules;
@@ -895,10 +902,9 @@ Important open areas include:
 - lifetime analysis;
 - ownership transfer;
 - object movement and pinning;
-- exact string and Unicode semantics;
+- normalization of Unicode text;
 - collection primitives;
 - numeric promotion rules;
-- control-flow semantics;
 - asynchronous suspension;
 - task lifetime;
 - concurrency memory model;
@@ -908,7 +914,6 @@ Important open areas include:
 - effect hiding;
 - contract composition;
 - contract refinement;
-- contract validation;
 - contract evidence and certificates;
 - metaprogram resource budgets;
 - exact provenance representation;
@@ -920,8 +925,7 @@ Important open areas include:
 - foreign export ABI model;
 - representation-level guarantees;
 - formal operational semantics;
-- runtime activation: safe update points, live-state transfer, and
-  reclamation of superseded code versions;
+- activation in native code, and reclamation of superseded code versions there;
 - footprint of the compiler embedded in every program;
 - self-modification on platforms that restrict runtime code generation.
 

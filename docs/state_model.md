@@ -224,14 +224,13 @@ reference.
 
 The following remain open:
 
-- the complete semantic definition of state activation (see
-  [`activation_model.md`](activation_model.md));
 - persistent state representation;
 - structural sharing requirements;
 - the final generalized graph representation;
 - state-level dependency semantics;
 - state identity for future semantic constructs not yet represented;
-- interaction between states and runtime execution state.
+- interaction between states and runtime execution state beyond
+  [`activation_model.md`](activation_model.md), which defines activation.
 
 ## 13. Design principle
 

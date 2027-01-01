@@ -354,5 +354,6 @@ The `errors` tag and three examples (`shear/examples/errors.py`):
 - Reason codes for rejected activations instead of text.
 - A cause chain for an error raised while handling another.
 - Running `catch` and `raise` in the interpreter written in SHEAR and
-  replacing its `vm_trap` (#115).
+  replacing its `vm_trap` (#115). That interpreter gets no new work until
+  [#341](https://github.com/NadOby/shear/issues/341) is answered.
 - Rollback of cell writes on failure: not wanted for now.
