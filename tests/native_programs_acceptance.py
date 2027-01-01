@@ -87,10 +87,13 @@ NUMBERS = {
     "digits": lambda rng: (rng.randint(0, 10**6), numbers(rng, most=3)),
     "fizz_line": lambda rng: (rng.randint(-999, 999),),
 }
+# Near the ends of the range, where a product on the way could leave it.
+EDGES = [(name, (a, b)) for name in ("quotient", "remainder") for a in (-2**63, -2**63 + 1, 2**63 - 1)
+         for b in (1, 2, 94, 2**31, 2**62 + 1, 2**63 - 2, 2**63 - 1)]
 # program -> (functions with a generator of arguments, cases beyond the native limits,
 # functions refused with the reason, functions that never end)
 EXPECTED = {"basic": (BASIC, BASIC_LIMITS, {"factorial": NOT_TAIL, "fib": NOT_TAIL}, {"endless": (1,)}),
-            "numbers": (NUMBERS, [("quotient_from", (2**63 - 1, 1, 1, 1, 1), True)], {}, {})}
+            "numbers": (NUMBERS, EDGES + [("quotient_from", (2**63 - 1, 1, 1, 1, 1), True)], {}, {})}
 
 
 def refusal(translator, state, name, directory):

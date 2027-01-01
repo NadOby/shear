@@ -37,7 +37,11 @@ fn remainder(a: int, b: int in 1..) -> int in 0..:
     with {
         guarantees: result < b,
     }
-    a - b * quotient(a, b)
+    if a < 0:
+        let other = -1 - a
+        b - 1 - (other - b * quotient(other, b))
+    else:
+        a - b * quotient(a, b)
 
 # The greatest common divisor, by Euclid.
 fn gcd_by_division(a: int in 0.., b: int in 0..) -> int in 0..:
