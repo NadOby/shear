@@ -1,0 +1,15 @@
+# map over tuples of a thousand and two thousand elements: recursion that is not a tail call, as
+# deep as the tuple is long. It once failed from about 200 elements, when a call used the host's
+# stack (the wanted program of the same name).
+
+fn double(x):
+    x + x
+
+fn map(f, t):
+    if len(t) == 0:
+        t
+    else:
+        [f(t[0]), ...map(f, t[1:])]
+
+fn square(x):
+    x * x

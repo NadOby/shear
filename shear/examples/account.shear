@@ -1,0 +1,13 @@
+# A balance cell whose IntRange(0, None) constraint rejects an overdraft; the rejected withdrawal
+# leaves the balance unchanged.
+
+cell `account.balance`: int in 0.. = 0
+
+fn `account.balance_of`():
+    `account.balance`
+
+fn `account.deposit`(amount):
+    `account.balance` += amount
+
+fn `account.withdraw`(amount):
+    `account.balance` -= amount

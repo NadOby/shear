@@ -1,0 +1,22 @@
+# compose(f, g) returns a closure capturing both callable values. One step captures a function
+# reference and a closure; the other captures two closures.
+
+fn compose(f, g):
+    closure(x) captures(f, g): f(g(x))
+
+fn double(x):
+    x + x
+
+fn make_adder(n):
+    closure(x) captures(n): n + x
+
+fn run_compose(n, x):
+    let add_n = make_adder(n)
+    let combined = compose(add_n, ref(double))
+    combined(x)
+
+fn run_two_closures(a, b, x):
+    let add_a = make_adder(a)
+    let add_b = make_adder(b)
+    let combined = compose(add_a, add_b)
+    combined(x)

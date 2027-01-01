@@ -1,4 +1,4 @@
-source_blob = "7dcae20d6094e9d0f5758972369f2af925a5b05f"
+source_blob = "6a89937e4df072614010634692ffa384efd65487"
 
 [[survivor]]
 kind = "constant"
@@ -284,4 +284,14 @@ occurrence = 0
 classification = "equivalent"
 reason = """
 The two signs only have to differ. The text is hashed and not shown or stored.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "EXPANDED = 1000  # rows made for one claim with products multiplied out"
+occurrence = 0
+classification = "unspecified"
+reason = """
+The exact limit of the work is not specified. That a claim which needs more is not
+proven, and that plain claims do not depend on it, is specified.
 """

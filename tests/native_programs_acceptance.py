@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 
 from shear import EntityID
 from tests import native_functions_harness as native
+from tests import native_functions_fuzz as fuzz
 from tests.native_functions_acceptance import compare
 from tests.test_programs import PROGRAMS, program
 
@@ -90,6 +91,8 @@ NUMBERS = {
 # Near the ends of the range, where a product on the way could leave it.
 EDGES = [(name, (a, b)) for name in ("quotient", "remainder") for a in (-2**63, -2**63 + 1, 2**63 - 1)
          for b in (1, 2, 94, 2**31, 2**62 + 1, 2**63 - 2, 2**63 - 1)]
+EDGES += [(name, (a, *more)) for name, more in (("is_even", ()), ("digits", ((),)))
+          for a in (2**63 - 1, 2**62)]
 # program -> (functions with a generator of arguments, cases beyond the native limits,
 # functions refused with the reason, functions that never end)
 EXPECTED = {"basic": (BASIC, BASIC_LIMITS, {"factorial": NOT_TAIL, "fib": NOT_TAIL}, {"endless": (1,)}),
@@ -141,6 +144,30 @@ def check(stem, translator, proven, rng, root):
             f"{name}: {PROVEN} must refuse a loop that it cannot prove to end")
 
 
+def fixed_sizes():
+    """Which loops have a result of fixed size, so that a caller may compute with it."""
+    i, v, lit = ("arg", "i"), ("arg", "v"), lambda value: ("lit", value)
+    # Its steps build tuples, so it is not one of them and its storage has to be counted.
+    pairs = "if", ("lt", lit(0), i), ("let", "v", ("tuple", i, i), ("call", "p", ("sub", i, ("len", v)))), lit(7)
+    plain = "if", ("lt", lit(0), i), ("call", "p", ("sub", i, lit(1))), lit(7)
+    main = "tuple", ("call", "p", i), i
+    added = "add", ("call", "p", i), i
+    # Every loop ends with a call of the next one. Each needs its own stack once, not twice.
+    chain = {f"c{at}": (("i",), ("if", ("lt", lit(0), i), ("call", f"c{at}", ("sub", i, lit(1))),
+                                 ("call", f"c{at + 1}", lit(2)))) for at in range(30)}
+    chain |= {"c30": (("i",), i), "main": (("i",), ("call", "c0", i))}
+    rows = [(n,) for n in (0, 1, 3, 9)]
+    for functions, taken in (({"p": (("i",), pairs), "main": (("i",), main)}, True),
+                             ({"p": (("i",), plain), "main": (("i",), main)}, True),
+                             ({"p": (("i",), plain), "main": (("i",), added)}, True), (chain, True),
+                             ({"p": (("i",), pairs), "main": (("i",), added)}, False)):
+        (answer,) = fuzz.compare(TRANSLATOR, [(functions, rows)], 0)
+        assert (type(answer) is list) == taken, f"{[*functions]}: {answer}"
+        bad = [row for row in answer if row[3]] if taken else []
+        assert not bad, f"{functions}: {bad}"
+    print("loops with a result of fixed size passed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     parser.add_argument("--seed", type=int, default=random.randrange(2**32))
@@ -151,6 +178,7 @@ def main():
     assert stems == set(EXPECTED), f"programs without an expectation: {stems ^ set(EXPECTED)}"
     translator, proven = native.Translator(TRANSLATOR), native.Translator(PROVEN)
     rng = random.Random(options.seed)
+    fixed_sizes()
     with TemporaryDirectory() as directory:
         for stem in sorted(stems):
             check(stem, translator, proven, rng, Path(directory))

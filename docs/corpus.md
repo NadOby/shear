@@ -187,7 +187,9 @@ New programs are text files in `programs/`, with types and conditions where they
 `tests/test_programs.py` compares their results with Python. `tests/native_programs_acceptance.py`
 compares native code with the hosted machine, and fails if a function has no expectation there.
 
-The programs of `shear/examples/` are still built in Python. They move to text files step by step.
+The programs of `shear/examples/` are text files too. Their expected results stay in the Python
+modules beside them. Three are still built in Python, because frozen results depend on them: the
+compiler, `instrument` and `bootstrap`.
 
 ## 6. Acceptance tests
 
@@ -203,9 +205,9 @@ any pre-existing program (`tests/golden.py`).
 
 ## 7. Implementation notes
 
-- Programs are data. Build them with `shear.lang` (`Function`, `links`)
-  and core constructors only; host code appears only as evaluators in an
-  example's `context`.
+- Programs are data. Write them as text in `shear/examples/NAME.shear` and load
+  them with `from_file`; host code appears only as evaluators in an example's
+  `context`.
 - Keep each program small and readable; one module per tag is fine.
 - When done: add a `CHANGES.md` entry and mark this document's status.
 

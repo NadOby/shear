@@ -1,0 +1,29 @@
+# Tail-recursive loops far deeper than the interpreter's stack: a call, an apply of a reference to
+# itself, and two functions calling each other, each thousands of calls deep.
+
+fn is_even(n):
+    if n == 0:
+        true
+    else:
+        is_odd(n - 1)
+
+fn is_odd(n):
+    if n == 0:
+        false
+    else:
+        is_even(n - 1)
+
+fn sum_apply(f, n, acc):
+    if n == 0:
+        acc
+    else:
+        f(f, n - 1, acc + n)
+
+fn sum_loop(n, acc):
+    if n == 0:
+        acc
+    else:
+        sum_loop(n - 1, acc + n)
+
+fn sum_via_apply(n):
+    sum_apply(ref(sum_apply), n, 0)

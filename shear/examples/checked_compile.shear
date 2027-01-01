@@ -1,0 +1,22 @@
+# checked_compile trials a candidate against an expected value before installing it; a candidate
+# that fails the trial (2^2 is not 5) is never activated, and power(3) still shows the earlier
+# install.
+
+fn checked_compile(n, x, expected):
+    install_if(function(["x"], emit(n)), x, expected)
+
+fn emit(n):
+    if n == 0:
+        quote(1)
+    else:
+        quote(x * unquote(emit(n - 1)))
+
+fn install_if(f, x, expected):
+    if trial(power(x), power = f) == expected:
+        activate(power = f)
+        true
+    else:
+        false
+
+fn power(x):
+    1

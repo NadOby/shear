@@ -2,28 +2,19 @@
 
 from __future__ import annotations
 
-from .. import CellContentRejected, CellDeclaration, EntityID, IntRange
-from ..lang import Function, links
+from .. import CellContentRejected, EntityID
 from . import Example, Raises, Step
-from ._support import program
+from ._support import from_file
 
 
 def _counter() -> Example:
     cell = EntityID("counter.cell")
     increment = EntityID("counter.increment")
-    entities = {
-        cell: CellDeclaration(IntRange(0, None), 0),
-        increment: Function(
-            (),
-            ("write", "counter", ("add", ("read", "counter"), ("lit", 1))),
-        ),
-        EntityID("counter.increment.links"): links(increment, counter=cell),
-    }
 
     return Example(
         name="counter",
         tags=frozenset({"side effects"}),
-        program=program(entities),
+        program=from_file("counter"),
         scenarios=(
             (
                 Step(increment, (), 1, cells={cell: 1}),
@@ -40,26 +31,11 @@ def _account() -> Example:
     deposit = EntityID("account.deposit")
     withdraw = EntityID("account.withdraw")
     balance_of = EntityID("account.balance_of")
-    entities = {
-        balance: CellDeclaration(IntRange(0, None), 0),
-        deposit: Function(
-            ("amount",),
-            ("write", "balance", ("add", ("read", "balance"), ("arg", "amount"))),
-        ),
-        EntityID("account.deposit.links"): links(deposit, balance=balance),
-        withdraw: Function(
-            ("amount",),
-            ("write", "balance", ("sub", ("read", "balance"), ("arg", "amount"))),
-        ),
-        EntityID("account.withdraw.links"): links(withdraw, balance=balance),
-        balance_of: Function((), ("read", "balance")),
-        EntityID("account.balance_of.links"): links(balance_of, balance=balance),
-    }
 
     return Example(
         name="account",
         tags=frozenset({"side effects"}),
-        program=program(entities),
+        program=from_file("account"),
         scenarios=(
             (
                 Step(deposit, (100,), 100, cells={balance: 100}),

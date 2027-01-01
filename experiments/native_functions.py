@@ -1209,7 +1209,7 @@ entry:
   ret i32 %s
 }}"""
         unit.size_need = unit.peak + OVERHEAD + unit.run_need
-    if unit.loop:  # the run calls the size routine first
+    if unit.loop and unit.dynamic:  # the run calls the size routine first
         unit.run_need = max(unit.run_need, body.frame() + unit.size_need)
     if OVERHEAD + max(unit.size_need, unit.run_need) > STACK - RESERVE:
         raise Refused(unit.name, last.at, "the native stack bound would be exceeded")

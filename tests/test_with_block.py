@@ -1,10 +1,14 @@
 """GH-304: conditions and policies in a ``with`` block (docs/checked_types.md section 7)."""
 
+import os
 import random
+import subprocess
+import sys
 import time
 import unittest
 from dataclasses import FrozenInstanceError
 from itertools import product
+from unittest import mock
 
 from shear import ContractRejected, EntityID, Runtime, bytecode, contracts, linear, machine
 from shear.conditions import NO_CLAUSES, Clauses, code_of, holds, parts_of, problem, read_clauses
@@ -455,10 +459,53 @@ class KnowledgeTests(Case):
         for first in ("a + a", "a + b", "a + 7", "a + b + c + 1"):
             lets = f"    let v0 = {first}\n" + "".join(
                 f"    let v{n + 1} = (v{n} + v{n}) * (v{n} + 1)\n" for n in range(40))
-            need = block("need(x)", "requires: x != none")
-            start = time.process_time()
-            self.accept(need + f"fn main(a: int, b: int, c: int):\n{lets}    need(v40)\n")
-            self.assertLess(time.process_time() - start, 5, first)
+            self.quick(lets, first)
+        # The parts cancel each other and leave 3, which doubles its length with each square.
+        self.quick("    let v0 = a * (b + 1) - a * b - a + 3\n" + "".join(
+            f"    let v{n + 1} = v{n} * v{n}\n" for n in range(40)), "only a number is left")
+
+    def quick(self, lets, label):
+        need = block("need(x)", "requires: x != none")
+        start = time.process_time()
+        self.accept(need + f"fn main(a: int, b: int, c: int):\n{lets}    need(v40)\n")
+        self.assertLess(time.process_time() - start, 5, label)
+
+    def test_the_solver_works_in_a_fixed_order(self):
+        """Names have another hash in each process. An answer that stops at a limit must not."""
+        x, y, z = (linear.atom(name) for name in ((7, ()), (7, ("len",)), ("made of", 1)))
+        relations = [*linear.less(z, x + y), *linear.at_most(y.times(3), z), *linear.different(x, z), *linear.less(z, x + y)]
+        # The atoms in the order of their text: ("made of", 1), (7, ("len",)), (7, ()).
+        expected = [("le", {0: -1, 1: 3}, 0), ("le", {0: 1, 1: -1, 2: -1}, 1)]
+        for given in (relations, relations[::-1]):
+            found = [(kind, dict(form.terms), form.constant) for kind, form in linear._numbered(given)]
+            self.assertEqual(found[:2], expected)
+            self.assertEqual([kind for kind, *_ in found], ["le", "le", "ne"])
+        with mock.patch.object(linear, "_numbered", wraps=linear._numbered) as numbered:
+            linear.contradictory(relations)
+        numbered.assert_called_once()
+
+    def test_products_do_not_hide_a_plain_claim(self):
+        """The claim is a chain of names. Whether it is proven must not depend on the products that
+        the names stand for, nor on the hashes of a process."""
+        types = ", ".join(f"{name}: int in -5..5" for name in "abcde")
+        text = block("need(x: int, y: int)", "requires: x + 2 <= y") + (
+            f"fn main({types}):\n    let p = c + 2 * e + 2\n"
+            "    let q = (c + a + b) * (b + c + d + 2 * e + 1)\n    let r = (2 * d + e + 4) * (e + a + 2)\n"
+            "    if r < p and p < q and q < a and a < e:\n        need(r, e)\n    else:\n        0\n")
+        # Here the plain sums are enough, and the longer ones of the products need too much work.
+        longer = block("need(x: int, y: int)", "requires: x + 2 <= y") + (
+            f"fn main({types}):\n    let p = (b + c + 1) * (b + c + 2 * e + 2)\n"
+            "    let q = (c + a + b) * (b + c + d + 2 * e + 1)\n    let r = (2 * d + e + 4) * (e + d + a + 2)\n"
+            "    let s = (c + 2 * e + d) * (a + 2)\n    let t = (a + d) * (c + e + 1)\n"
+            "    if r < p and p < q and q < a and a < e and s != p and s == e and p < t:\n"
+            "        need(r, e)\n    else:\n        0\n")
+        self.accept(longer)
+        code = ("import sys; from shear import Runtime; from shear.lang import load; from shear.syntax import parse; "
+                "Runtime(load(parse(sys.stdin.read())))")
+        for seed in "0123":
+            done = subprocess.run([sys.executable, "-B", "-c", code], input=text, text=True, capture_output=True,
+                                  env={**os.environ, "PYTHONHASHSEED": seed})
+            self.assertEqual(done.returncode, 0, done.stderr[-300:])
 
     def test_names_for_values_and_conditions(self):
         for body in ("let ok = a < b\n    if ok:\n        {}\n    else:\n        0",
@@ -535,7 +582,6 @@ class CheckTests(Case):
         self.refuse(block("f(a: int)", "guarantees: 0 < result", "on_unknown: check", body="a"), clause="guarantees")
 
     def test_proven_calls_are_not_checked(self):
-        from unittest import mock
         runtime = self.accept(self.TEXT + "fn sure():\n    f(1, 3)\nfn unsure(x):\n    f(1, x)\n")
         with mock.patch("shear.conditions.holds", return_value=False) as asked:
             self.assertEqual(run(runtime, E("sure")), 2)
@@ -547,7 +593,6 @@ class CheckTests(Case):
         # Each ``main`` proves its own call. The new version needs more than the old one knows.
         old = "fn step():\n    1\n" + block("f(a: int)", "requires: 0 < a", "on_unknown: check", body="a")
         main = "fn main(x: int):\n    if 0 < x:\n        step()\n        let r = f(x)\n        r\n    else:\n        0\n"
-        from unittest import mock
         for x, expected in ((9, 9), (3, None)):
             runtime = Runtime(program(old + main))
             newer = reconcile(runtime.active.state, old.replace("0 < a", "5 < a") + main.replace("0 < x", "5 < x"))
@@ -704,7 +749,6 @@ class UpdateTests(Case):
 
     def update(self, old, new):
         """Activate ``new`` while ``main`` of ``old`` is in ``step``."""
-        from unittest import mock
         runtime = Runtime(program(old))
         newer = reconcile(runtime.active.state, new)
         outcome = []
@@ -933,7 +977,6 @@ class StoredTests(Case):
             read_clauses((("guarantees", ("lit", True)),), ("result",))
 
     def test_checks_are_kept_for_a_while(self):
-        from unittest import mock
         from shear import conditions
         with mock.patch.object(conditions, "_CHECKS", type(conditions._CHECKS)()), mock.patch.object(conditions, "_KEPT", 2):
             first, second, _ = [conditions.check_of((), ("lit", at)) for at in range(3)]

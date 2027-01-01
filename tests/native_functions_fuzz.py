@@ -135,6 +135,8 @@ class Generator:
         if "refusing" in self.shapes and self.rng.random() < .02:
             self.functions.setdefault(HOSTED, (("x",), ("arg", "x")))
             return "call", HOSTED, self.atom("AIT", env)
+        if COUNTED in self.shapes and self.rng.random() < .05:
+            return self.call(env, True, lit(0))  # refused if the loop takes storage
         pick = self.rng.randrange(12 if depth else 5)
         if pick < 3:
             return self.atom("AIT", env)

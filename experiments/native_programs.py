@@ -6,7 +6,8 @@ them too. A self tail call is a jump, so such a loop needs no stack. It takes st
 for the list it builds and for the temporary tuples of all its steps: none is used
 again. If a program never ends, its native code never ends
 either, and neither does the size routine of a loop, which repeats every step.
-Everything else is accepted or refused as in native_functions.
+A loop that takes no storage has a result of fixed size, so its caller can compute with
+it. Everything else is accepted or refused as in native_functions.
 """
 from experiments.native_functions import Refused, image
 

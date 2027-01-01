@@ -155,13 +155,25 @@ def _no_solution(forms: Iterable[Form], steps: Iterator[int]) -> bool:
     return rows.false
 
 
-def contradictory(relations: Iterable[Relation]) -> bool:
-    """Whether no integers satisfy all of these."""
+def _numbered(relations: Iterable[Relation]) -> list[Relation]:
+    """The relations in a fixed order, with numbers as atoms. Names have another hash in each
+    process, and work that stops at a limit must stop at the same place each time."""
 
-    relations = tuple(relations)
+    relations = list(dict.fromkeys(relations))
+    names = sorted({atom for _, form in relations for atom in form.atoms()}, key=repr)
+    numbers = {name: at for at, name in enumerate(names)}
+    found = sorted((kind, sorted((numbers[atom], factor) for atom, factor in form.terms), form.constant)
+                   for kind, form in relations)
+    return [(kind, Form(frozenset(terms), constant)) for kind, terms, constant in found]
+
+
+def contradictory(relations: Iterable[Relation], work: int = STEPS) -> bool:
+    """Whether no integers satisfy all of these. ``work`` limits the rows that are made."""
+
+    relations = _numbered(relations)
     forms = [form for kind, form in relations if kind == "le"]
     apart = [form for kind, form in relations if kind == "ne"]
-    steps = iter(range(STEPS))
+    steps = iter(range(work))
 
     try:
         if _no_solution(forms, steps):

@@ -1,0 +1,27 @@
+# Steps to reach 1 under the Collatz map. Even/odd and halving are themselves recursive since there
+# is no modulo or division operator.
+
+fn collatz_half(n):
+    if n == 0:
+        0
+    else:
+        1 + collatz_half(n - 2)
+
+fn collatz_is_even(n):
+    if n == 0:
+        true
+    elif n == 1:
+        false
+    else:
+        collatz_is_even(n - 2)
+
+fn collatz_step_count(n):
+    collatz_step_count_from(n, 0)
+
+fn collatz_step_count_from(n, acc):
+    if n == 1:
+        acc
+    elif collatz_is_even(n):
+        collatz_step_count_from(collatz_half(n), acc + 1)
+    else:
+        collatz_step_count_from(3 * n + 1, acc + 1)

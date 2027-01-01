@@ -403,6 +403,7 @@ REMEMBERED = 1024  # arguments that are known to fit, for one program
 LEARNING = 12  # nested conditions that are looked into
 RELATIONS = -1  # the key in a store for what is known between integers
 PRODUCTS = 16  # of the parts of two sums, for one product that is multiplied out
+EXPANDED = 1000  # rows made for one claim with products multiplied out
 RELATED = 64  # relations kept in one store
 EQUALS = -2  # the key for pairs of terms that were found equal or different
 DESCRIBED = 4  # tuples inside tuples whose parts are described
@@ -888,7 +889,7 @@ class _Walk:
                     both = both if one is None or other is None else self.product(one, other)
                     found += both.times(factor * times)
 
-                if all(factor.bit_length() <= linear.BITS for _, factor in found.terms):
+                if all(one.bit_length() <= linear.BITS for one in (found.constant, *(factor for _, factor in found.terms))):
                     self.expanded[name] = found
 
         return linear.atom(name)
@@ -966,8 +967,8 @@ class _Walk:
         kinds = facts.kinds(self.again(node, scope, store))
         return bool(kinds) and facts.INDEXABLE.issuperset(kinds)
 
-    def around(self, store: Store, relations: Iterable[linear.Relation]) -> list[linear.Relation]:
-        """``relations`` with all that is known about their atoms.
+    def around(self, store: Store, relations: Iterable[linear.Relation], flat: bool) -> list[linear.Relation]:
+        """``relations`` with all that is known about their atoms, if ``flat`` with products multiplied out.
 
         What a call promises holds only where the call has happened. So it is added only
         for a symbol that something else already speaks of.
@@ -996,14 +997,13 @@ class _Walk:
             if name in self.factors:
                 todo += [one for form in self.factors[name] for one in form.atoms()]
 
-                if name in self.expanded:
-                    found += linear.equal(linear.atom(name), self.expanded[name])
+                if flat and name in self.expanded:
                     todo += self.expanded[name].atoms()
             elif name[0] in self.promises:
                 found += self.promises[name[0]]
                 todo += [one for _, form in self.promises[name[0]] for one in form.atoms()]
 
-        return found
+        return [(kind, self.flat(form)) for kind, form in found] if flat else found
 
     def limits(self, name: Any, store: Store, known: dict[Any, Range]) -> Range:
         """The range of an atom, from the facts. ``known`` keeps the answers, since a
@@ -1032,7 +1032,9 @@ class _Walk:
     def refuted(self, store: Store, relations: Iterable[linear.Relation]) -> bool:
         """Whether these relations cannot hold here."""
 
-        return linear.contradictory(self.around(store, relations))
+        # Multiplying out makes longer sums, so it is only tried where nothing else helps.
+        return linear.contradictory(self.around(store, relations, False)) or bool(self.expanded) and (
+            linear.contradictory(self.around(store, relations, True), EXPANDED))
 
     def impossible(self, store: Store | None) -> bool:
         """Whether relations show that nothing arrives here."""

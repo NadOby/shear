@@ -1,0 +1,17 @@
+# map(f, t) applies the function f refers to to every element of t; the steps pass double, square
+# and size as references. Applying something that is not a function raises.
+
+fn double(x):
+    x + x
+
+fn map(f, t):
+    if len(t) == 0:
+        t
+    else:
+        [f(t[0]), ...map(f, t[1:])]
+
+fn size(x):
+    len(x)
+
+fn square(x):
+    x * x
