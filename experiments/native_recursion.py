@@ -11,13 +11,11 @@ call, or it returns to the last frame. The room is the limit of the depth times 
 call. See docs/experimental/GH-359.md.
 """
 from dataclasses import dataclass, replace
-from itertools import product
-from math import prod
 
 from experiments import native_contracts as contracts_
 from experiments import native_functions as strict
 from experiments.native_contracts import (
-    Limited, Room, Translation, add, atom, bare, greater, limits, mul, number, refused, scaled, swap)
+    Limited, Room, Translation, add, atom, bare, greater, limits, mul, number, refused, scaled, sub, swap)
 from experiments.native_functions import BOOL, DEEPEST, INT, TUPLE, Body, Refused, V
 from shear.lang import _decode
 
@@ -25,10 +23,8 @@ __all__ = ["Refused", "entrance", "limits", "refused", "translate"]
 
 HEAD = 24  # bytes of a frame before its cells: where to go on, the frame before, the start of the level
 PLACES = 200  # places in the code of one function where a call can wait
-
-
 MEASURES = ("height", "path")
-CHOICES = 20_000  # ways to choose the argument that limits a circle
+TRIES = 1000  # choices of an argument that limits a circle. They take seconds, and real programs need few
 SAME, LESS, INSIDE = 0, 1, 2  # not larger, smaller, and a part of an item
 
 
@@ -92,10 +88,11 @@ def literal(node):
 
 
 def holds(node, truth):
-    """The comparisons ``a < b`` that are true if ``node`` is ``truth``."""
+    """What is true if ``node`` is ``truth``: ``(a, b, gap)`` says that ``a + gap <= b``."""
     node = bare(node)
-    if node.op == "lt" and truth:
-        return [tuple(node.kids)]
+    if node.op == "lt":
+        a, b = node.kids
+        return [(a, b, 1) if truth else (b, a, 0)]
     if node.op != "if":
         return []
     test, then, other = node.kids
@@ -133,6 +130,12 @@ class Loop(Room):
     def relation(self, kind, node, env, index):
         """How ``node`` compares with this argument, or None if it can be larger."""
         node, env = self.seen(node, env)
+        key = "relation", kind, id(node), id(env), index
+        if key not in self.seen_before:  # a name can be used many times, as in ``measure``
+            self.seen_before[key] = self.relation_of(kind, node, env, index), env
+        return self.seen_before[key][0]
+
+    def relation_of(self, kind, node, env, index):
         if self.same(node, env, index):
             return SAME
         if node.op == "if":
@@ -149,6 +152,21 @@ class Loop(Room):
             return None
         # A part cannot end after the list. It is shorter if it starts later, but it can be as high.
         return max(whole, LESS) if step and kind != "height" else whole
+
+    def apart(self, node, env):
+        """``node`` as another node and the integer that is added to it."""
+        more = 0
+        while True:
+            node, env = self.seen(node, env)
+            if node.op not in ("add", "sub"):
+                return node, env, more
+            a, b = node.kids
+            step = literal(self.seen(b, env)[0])
+            if step is None and node.op == "add":
+                a, step = b, literal(self.seen(a, env)[0])
+            if step is None:
+                return node, env, more
+            node, more = a, more + (step if node.op == "add" else -step)
 
     def length_of(self, node, env, most):
         found = super().length_of(node, env, most)
@@ -250,7 +268,7 @@ class Edge:
     target: str
     node: object
     env: dict
-    tests: list  # comparisons that are true here, with the names that they can use
+    tests: list  # what ``holds`` here, with the names that it can use
     waits: bool
 
 
@@ -274,7 +292,7 @@ class Part(Loop):
         if node.op == "if":
             self.find(node.kids[0], env, tests, False)
             for kid, truth in zip(node.kids[1:], (True, False)):
-                self.find(kid, env, [*tests, *((a, b, env) for a, b in holds(node.kids[0], truth))], tail)
+                self.find(kid, env, [*tests, *((*one, env) for one in holds(node.kids[0], truth))], tail)
             return
         if node.op == "call" and node.data in self.circle.names:
             if len(node.kids) != len(self.circle.units[node.data].params):
@@ -304,19 +322,23 @@ class Part(Loop):
             return None
         if self.same(kids[at], edge.env, place):
             return SAME
-        node, env = self.seen(kids[at], edge.env)
-        step = literal(self.seen(node.kids[1], env)[0]) if node.op == "add" else None
-        if step is None or step < 1 or not self.same(node.kids[0], env, place):
+        node, env, step = self.apart(kids[at], edge.env)
+        if step < 1 or not self.same(node, env, place):
             return None
         return LESS if self.inside(edge, index, place, to, at) else None
 
     def inside(self, edge, index, place, to, at):
         """Whether the place is less than the length of the list when this call is made."""
-        if atom("len", to) in self.circle.known[edge.target].numbers.get(at, ()):  # the next place is at most that
+        known = self.circle.known
+        if atom("len", to) in known[edge.target].numbers.get(at, ()):  # the next place is at most that
             return True
-        for a, b, env in edge.tests:
-            b, inner = self.seen(b, env)
-            if self.same(a, env, place) and b.op == "len" and self.same(b.kids[0], inner, index):
+        if sub(atom("len", index), number(1)) in known[self.unit.name].numbers.get(place, ()):
+            return True
+        for a, b, gap, env in edge.tests:
+            a, inner, more = self.apart(a, env)
+            b, outer, less = self.apart(b, env)
+            if more + gap - less > 0 and self.same(a, inner, place) and b.op == "len" and self.same(
+                    b.kids[0], outer, index):
                 return True
         return False
 
@@ -325,7 +347,7 @@ class Circle:
     """A function that waits for its own result, or some that call each other: the limit of the
     depth and the room, as formulas about the arguments of ``unit``."""
 
-    kept = None
+    kept, many = None, False
 
     def __init__(self, unit, units, known):
         self.unit, self.units, self.known, self.names = unit, units, known, tuple(units)
@@ -345,36 +367,86 @@ class Circle:
         if waiting is None:
             return number(0)
         for kind in ("len", "param", *MEASURES):
-            choices = []
-            for name, unit in self.units.items():
-                counts = sorted(self.known[name].counts)
-                own = [(i, place) for place in (None, *(counts if kind == "path" else ()))
-                       for i in (counts if kind == "param" else range(len(unit.params))) if i != place]
-                choices.append([one for one in own if all(
-                    self.parts[name].compare(kind, edge, one, one) is not None
-                    for edge in self.parts[name].edges if edge.target == name)])
-            if prod(map(len, choices)) > CHOICES:
-                continue
-            for chosen in product(*choices):
-                chosen = dict(zip(self.units, chosen))
+            chosen = self.choose(kind)
+            if chosen is not None:
                 repeats = self.repeats(kind, chosen)
-                if repeats is not None:
-                    measure = atom(kind, chosen[self.unit.name][0])
-                    return add(scaled(measure, repeats + 1), number(repeats))
-        raise Refused(waiting.source.unit.name, waiting.node.at,
-                      "the depth of this recursion has no proven limit: pass on an int in 0.. that gets "
-                      "smaller, or a part of an argument")
+                return add(scaled(atom(kind, chosen[self.unit.name][0]), repeats + 1), number(repeats))
+        raise Refused(waiting.source.unit.name, waiting.node.at, (
+            "there are too many ways to choose the arguments that limit the depth of this recursion"
+            if self.many else
+            "the depth of this recursion has no proven limit: pass on an int in 0.. that gets smaller, a part of "
+            "an argument, or the same list with the next place after a test such as i < len(items)"))
+
+    def choose(self, kind):
+        """An argument of each function so that no call makes the measure larger, and each way
+        around that waits makes it smaller. None if there is none, or after too many tries."""
+        options = {}
+        for name, unit in self.units.items():
+            counts = sorted(self.known[name].counts)
+            options[name] = [(i, place) for place in (None, *(counts if kind == "path" else ()))
+                             for i in (counts if kind == "param" else range(len(unit.params))) if i != place]
+        # For each edge the pairs of options that it allows.
+        self.pairs = []
+        for edge in self.edges:
+            source, kids, found = edge.source, edge.node.kids, {}
+            fits = {(i, to) for i in range(len(source.unit.params)) for to in range(len(kids))
+                    if source.relation(kind, kids[to], edge.env, i) is not None}
+            for mine in options[source.unit.name]:
+                for other in options[edge.target]:
+                    if (mine[0], other[0]) in fits and (source.unit.name != edge.target or mine == other):
+                        how = source.compare(kind, edge, mine, other)
+                        if how is not None:
+                            found[mine, other] = how
+            self.pairs.append((edge, found))
+
+        def search(options):
+            options = self.narrow(options)
+            if options is None or self.repeats(
+                    kind, {name: one for name, (one, *more) in options.items() if not more}) is None:
+                return None
+            name = next((name for name, left in options.items() if len(left) > 1), None)
+            if name is None:
+                return {name: one for name, (one,) in options.items()}
+            for one in options[name]:
+                self.tries += 1
+                if self.tries > TRIES:
+                    return None
+                found = search({**options, name: [one]})
+                if found is not None:
+                    return found
+            return None
+
+        self.tries = 0
+        found = search(options)
+        self.many |= self.tries > TRIES
+        return found
+
+    def narrow(self, options):
+        """Leave out what fits no option of a neighbour. None if nothing is left somewhere."""
+        options, changed = dict(options), True
+        while changed:
+            changed = False
+            for edge, pairs in self.pairs:
+                source, target = edge.source.unit.name, edge.target
+                mine, others = set(options[source]), set(options[target])
+                fit = [pair for pair in pairs if pair[0] in mine and pair[1] in others]
+                for at, name in enumerate((source, target)):
+                    fits = {pair[at] for pair in fit}
+                    left = [one for one in options[name] if one in fits]
+                    if not left:
+                        return None
+                    changed |= len(left) < len(options[name])
+                    options[name] = left
+        return options
 
     def repeats(self, kind, chosen):
-        """How many calls can wait before the measure gets smaller, or None if there is no limit."""
+        """How many calls can wait before the measure gets smaller, or None if there is no limit.
+        Calls of a function that is not chosen yet are left out."""
         level, same = dict.fromkeys(self.names, 0), []
-        for edge in self.edges:
-            source = edge.source.unit.name
-            found = edge.source.compare(kind, edge, chosen[source], chosen[edge.target])
-            if found is None:
-                return None
-            if found == SAME:
-                same.append((source, edge.target, edge.waits))
+        for edge, pairs in self.pairs:
+            source, target = edge.source.unit.name, edge.target
+            if source in chosen and target in chosen and pairs[chosen[source], chosen[target]] == SAME:
+                same.append((source, target, edge.waits))
         for _ in range(len(self.names) + 1):
             changed = False
             for source, target, waits in same:

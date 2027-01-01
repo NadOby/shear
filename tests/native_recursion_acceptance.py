@@ -235,6 +235,30 @@ fn wrapped_node(tree: Tree) -> int:
 fn either(a: Pairs, b: Pairs, which: bool) -> int:
     let chosen = (a if which else b)
     pairs(chosen) + 1
+
+# Two lists that change places. The room needs the longer one.
+fn swap_a(a: Trees, b: Trees, n: int in 0..) -> int:
+    len([...a, 1]) + swap_b(b, a, n - 1) if 0 < n else 0
+fn swap_b(a: Trees, b: Trees, n: int in 0..) -> int:
+    len([...a, 1]) + swap_a(a, b, n)
+""" + "".join(f"""
+# Different ways to say that the place is in the list.
+fn place_{at}(trees: Trees, i: int in 0..) -> int:
+    {text}
+""" for at, text in enumerate((
+    "1 + place_0(trees, i + 1) if len(trees) > i else 0",
+    "1 + place_1(trees, i + 1) if i + 1 <= len(trees) else 0",
+    "1 + place_2(trees, 1 + i) if len(trees) >= i + 1 else 0",
+    "0 if len(trees) <= i else 1 + place_3(trees, i + 1)",
+    "1 + place_4(trees, i + 2) if i - 1 < len(trees) - 1 else 0",
+    "0 if i >= len(trees) or i == 20 else 1 + place_5(trees, i + 1)"))) + """
+record T(items: T...)
+# The caller tests the place, and the contract passes it on.
+fn caller(tree: T, i: int in 0..) -> int:
+    1 + tested(tree, i) if i < len(tree) else 0
+fn tested(tree: T, i: int in 0..) -> int:
+    with { requires: i < len(tree) }
+    caller(tree[i], 0) + caller(tree, i + 1)
 """
 
 
@@ -293,6 +317,9 @@ ROOM = {
     "wrapped_left": lambda tree: 2 * area(3) + 2 * area(2) + (2 + max(1, height(tree))) * frame(1),
     "wrapped_node": lambda tree: area(3) + 2 * area(2) + (7 + max(3, path(tree))) * frame(2),
     "either": lambda a, b, which: max(height(a), height(b)) * frame(1),
+    **dict.fromkeys(("swap_a", "swap_b"), lambda a, b, n: (  # the new list is made from ``a`` and ``[1]``
+        (2 * n + 1) * frame(1) + (2 * n + 2) * (area(max(len(a), len(b)) + 1) + area(1)))),
+    **{f"place_{at}": lambda trees, i: path(trees) * frame(0) for at in range(6)},
 }
 
 
@@ -341,6 +368,10 @@ def trees(rng, most):
     return tuple(tree(rng, most) for _ in range(rng.randrange(4)))
 
 
+def nest(rng, most):
+    return tuple(nest(rng, most - 1) for _ in range(rng.randrange(4))) if most else ()
+
+
 def pairs(rng, most, values=(-5, 5)):
     if most == 0 or rng.random() < .2:
         return "num", rng.randint(*values)
@@ -368,6 +399,11 @@ TREE_DRAWS = {
     "wrapped_left": lambda rng: (pairs(rng, 4),),
     "wrapped_node": lambda rng: (tree(rng, 4),),
     "either": lambda rng: (pairs(rng, 4), pairs(rng, 4), rng.random() < .5),
+    "swap_a": lambda rng: (trees(rng, 1), trees(rng, 1), few(rng, 7)),
+    "swap_b": lambda rng: (trees(rng, 1), trees(rng, 1), few(rng, 7)),
+    **{f"place_{at}": lambda rng: (trees(rng, 2), few(rng, 5)) for at in range(6)},
+    "caller": lambda rng: (nest(rng, 4), few(rng, 3)),
+    "tested": lambda rng: (lambda one: (one, few(rng, len(one))))((nest(rng, 2), *nest(rng, 4))),
 }
 
 
@@ -426,6 +462,11 @@ def compare(rng, count, directory):
 
 RECORDS = "record Ints(items: int...)\n"
 RECURSION = "fn f(n: int in 0..) -> int:\n    if n == 0:\n        0\n    else:\n{}\n"
+RING = """
+record T(items: T...)
+fn f(x: T, i: int in 0.., j: int in 0..) -> int:
+    f0(x, i, j)
+{}"""
 # (why, text, part of the reason). The function is f.
 REFUSED = [
     ("the same number again", "fn f(n: int in 0..) -> int:\n    if n == 0:\n        0\n    else:\n        1 + f(n)\n",
@@ -553,6 +594,39 @@ fn f(trees: Trees, i: int in 0..) -> int:
     else:
         1 + f(trees, i + 1)
 """, "no proven limit"),
+    ("a place that may be at the end", TREES + """
+fn f(trees: Trees, i: int in 0..) -> int:
+    1 + f(trees, i + 1) if i <= len(trees) else 0
+""", "no proven limit"),
+    ("a test of the next place that is one too weak", TREES + """
+fn f(trees: Trees, i: int in 0..) -> int:
+    0 if i > len(trees) else 1 + f(trees, i + 1)
+""", "no proven limit"),
+    ("a test of the place before", TREES + """
+fn f(trees: Trees, i: int in 0..) -> int:
+    1 + f(trees, i + 1) if i - 1 < len(trees) else 0
+""", "no proven limit"),
+    ("a test that only excludes more than the length", TREES + """
+fn f(trees: Trees, i: int in 0..) -> int:
+    0 if len(trees) < i else 1 + f(trees, i + 1)
+""", "no proven limit"),
+    ("a place that moves by 0", TREES + """
+fn f(trees: Trees, i: int in 0..) -> int:
+    1 + f(trees, i + 0) if i < len(trees) else 0
+""", "no proven limit"),
+    ("a test of another list", TREES + """
+fn f(trees: Trees, more: Trees, i: int in 0..) -> int:
+    1 + f(trees, trees, i + 1) if len(more) > i else 0
+""", "no proven limit"),
+    ("too many ways to choose", RING.format("".join(f"""
+fn f{at}(x: T, i: int in 0.., j: int in 0..) -> int:
+    f{at + 1}(x[0], i, j) if 0 < len(x) else 0
+""" for at in range(12)) + """
+fn f12(x: T, i: int in 0.., j: int in 0..) -> int:
+    1 + f13(x, i, j)
+fn f13(x: T, i: int in 0.., j: int in 0..) -> int:
+    f12(x, i, j) if i == j else f(x, i, j)
+"""), "too many ways"),
     ("a shorter list that starts again", TREES + """
 fn f(trees: Trees, i: int in 0..) -> int:
     if i < len(trees):
@@ -634,6 +708,7 @@ def depths(directory):
 
 
 LAYERS = 24
+CIRCLE = 40
 MISSING = """
 fn g(n: int) -> int:
     n
@@ -661,6 +736,30 @@ def unusual(directory):
     assert time.monotonic() - start < 60, "the time to translate grows with the number of ways to a function"
     made, image = built(load(parse(RECORDS + MISSING)), ["lengths"], directory / "missing", native_recursion)
     compare_calls(made, image, [("lengths", (0, (1, 2))), ("lengths", (7, (1, 2)))], None)
+    # Each name stands for the one before it, in two ways.
+    start = time.monotonic()
+    names = "".join(f"        let x{i} = (x{i - 1} if n < {i} else x{i - 1})\n" for i in range(1, 41))
+    made, image = built(load(parse(f"""fn f(n: int in 0.., m: int in 0..) -> int:
+    if n == 0:
+        m
+    else:
+        let x0 = (m if n < 3 else 1)
+{names}        1 + f(n - 1, x40)
+""")), ["f"], directory / "names", native_recursion)
+    compare_calls(made, image, [("f", (5, 9))], {"f": lambda n, m: n * frame(0)})
+    assert time.monotonic() - start < 60, "the time to translate grows with the number of ways to a value"
+    # Many functions in one circle, with arguments that stay the same and say nothing about the depth.
+    start = time.monotonic()
+    made, image = built(load(parse("record T(items: T...)\n" + "".join(f"""
+fn f{at}(x: T, env: T, a: int, i: int in 0..) -> int:
+    1 + f{(at + 1) % CIRCLE}(x[0], env, a, i) if 0 < len(x) else len(env)
+""" for at in range(CIRCLE)))), [f"f{at}" for at in range(CIRCLE)], directory / "circle", native_recursion)
+    nested = ()
+    for _ in range(100):
+        nested = (nested,)
+    compare_calls(made, image, [("f0", (nested, (), 1, 2)), ("f7", (nested, nested, 1, 2))],
+                  dict.fromkeys(("f0", "f7"), lambda x, *_: height(x) * frame(0)))
+    assert time.monotonic() - start < 120, "the time to translate grows with the ways to choose arguments"
     print("unusual programs passed")
 
 
