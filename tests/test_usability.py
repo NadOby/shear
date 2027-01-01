@@ -89,6 +89,11 @@ class Trial(unittest.TestCase):
         self.assertEqual(["case", "case"], [one["reached"] for one in found])
         self.assertEqual([False, True], [one["same_program"] for one in found])
 
+    def test_no_answer_is_said_plainly(self):
+        with self.assertRaises(SystemExit) as caught:
+            trial.ask("some:model", "", "http://localhost:1", 5)
+        self.assertIn("ollama at http://localhost:1 gave no answer: ", str(caught.exception))
+
     def test_a_call_that_must_fail(self):
         task = tasks.TASKS["bosses"]
         solution = (ROOT / "tools/usability/solutions.sr")

@@ -415,11 +415,15 @@ class Check(unittest.TestCase):
             self.assertSays(head + body + "\n", place + says)
         self.assertSays("record Numbers(items: int...)\n\nfn f(a: Numbers) -> Numbers:\n    [...a, \"x\"]\n",
                         'a.sr: line 4, column 5: f promises Numbers and returns tuple; an item needs int and gets "x" | int')
-        two = "record Words(words: str...)\n" + head.partition("fn f")[0] + "fn g(r: Runs) -> int:\n    1\n\n"
+        two = head.partition("fn f")[0] + "fn g(r: Runs) -> int:\n    1\n\n"
         for other in ("int | Runs", "Runs | int"):  # the checker cannot say which of them it is
             _, _, err = self.run_("--check", a=two + f"fn f(a: {other}) -> int:\n    g(a)\n")
             self.assertIn("r of g needs Runs and gets", err)
             self.assertNotIn("item [", err)
+        # Two lists are possible, and each breaks the type in its own way.
+        _, _, err = self.run_("--check", a=two + 'fn f(c: bool) -> int:\n    let t = ["x"] if c else [["a", 1]]\n    g(t)\n')
+        self.assertIn("r of g needs Runs and gets", err)
+        self.assertNotIn("item [", err)
         # The entrance knows the value, so it says the same.
         status, _, err = self.run_("g", '[["a", 1], ["b", 0]]', a=head.replace("f(a: int) -> Runs", "g(a: Runs)") + "a\n")
         self.assertEqual(3, status)

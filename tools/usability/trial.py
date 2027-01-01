@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -104,8 +105,12 @@ def ask(model: str, text: str, host: str, seconds: int) -> dict:
             "options": {"temperature": 0.2, "seed": 373, "num_ctx": 8192, "num_predict": 1200}}
     request = urllib.request.Request(f"{host}/api/generate", json.dumps(body).encode(),
                                      {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=seconds) as reply:
-        return json.load(reply)
+    try:
+        with urllib.request.urlopen(request, timeout=seconds) as reply:
+            return json.load(reply)
+    except OSError as error:  # no server, no such model, or no answer in time: the next question would fail too
+        detail = error.read().decode(errors="replace") if isinstance(error, urllib.error.HTTPError) else error
+        raise SystemExit(f"ollama at {host} gave no answer: {detail}") from None
 
 
 def trial(task: Task, attempts: int, out: Path, answer, language: str) -> list[dict]:

@@ -64,6 +64,7 @@ jobs:
           ollama pull "$MODEL" > pull.log 2>&1 || { tail -5 pull.log; exit 1; }
 
       - name: Let the model write
+        shell: bash  # with pipefail, so that tee does not hide a failure
         run: |
           python -B -m tools.usability.trial --model "$MODEL" --task "$TASK" --attempts "$ATTEMPTS" \
             --out usability | tee -a "$GITHUB_STEP_SUMMARY"
