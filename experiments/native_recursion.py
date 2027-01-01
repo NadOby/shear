@@ -315,17 +315,20 @@ class Part(Loop):
         return found
 
     def entry(self, one, most=True, through=()):
-        if len(self.circle.names) == 1:
-            found = super().entry(one, most, through)
-            if found is not None or not most:  # else it can still start again at a literal number
-                return found
+        alone, whole = len(self.circle.names) == 1, self.circle.whole
 
         def leaf(part, most):
             kind, index = part
-            found = self.circle.origin(self.unit.name, part, most)
-            if found is None and most and self.circle.whole and part not in through:
+            if alone and (index in self.fixed or most and part in self.shrinks):
+                return atom(*part)
+            found = None if alone else self.circle.origin(self.unit.name, part, most)
+            if found is None and most and (alone or whole) and part not in through:
                 limits = {"param": self.known.numbers, "len": self.known.lists}.get(kind, {}).get(index, ())
                 found = self.first_of(limits, lambda limit: self.entry(limit, True, (*through, part)))
+            if found is None and most and alone and whole:
+                # It can start again at a literal number. This comes last, because it can be a large limit
+                # where the caller knows a better one, such as the length of the list that a slice is from.
+                found = self.circle.origin(self.unit.name, part, most)
             return found
 
         return swap(one, leaf, most, self.floor(self.known))

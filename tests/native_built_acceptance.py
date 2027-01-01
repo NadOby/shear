@@ -450,6 +450,31 @@ fn uses_b{at}(n: int in 0..) -> tuple:
 """ for at in PAIRS)
 
 
+# The number can be far larger than the list, which is the better limit for the part that is taken.
+ROOMS += """
+fn cut(t: T, m: int in 0..) -> int:
+    (len(t[0:m]) if m <= len(t) else 0) + cut(t[1:], 50) if 0 < len(t) else 0
+"""
+MANY = 30  # numbers, each limited by the next one: the time to translate must not double with each
+
+
+def many(directory):
+    names = [f"p{at}" for at in range(MANY)]
+    text = f"""
+fn f(t: T, {", ".join(f"{name}: int in 0.." for name in names)}) -> tuple:
+    with {{ requires: {" and ".join(f"{a} <= {b}" for a, b in zip(names, names[1:]))} }}
+    [row(p0, 1), f(t[1:], {", ".join(f"{name} + 1" for name in names)})] if 0 < len(t) else []
+"""
+    start = time.process_time()
+    try:
+        made_of(ROOMS + text, directory)
+    except native.Refused as error:
+        assert "not known before" in str(error), error
+    else:
+        raise AssertionError("a number that grows has no limit")
+    assert time.process_time() - start < 60, "the time to translate doubles with each number"
+
+
 def full(depth, width):
     return tuple(full(depth - 1, width) for _ in range(width)) if depth else ()
 
@@ -470,6 +495,8 @@ def rooms(directory):
     cases += [(name, (t,)) for name in ("same", "three") for t in lists]
     cases += [(name, (n, t)) for name in ("tails", "above", "counted") for n in (0, 1, 3) for t in lists[::3]]
     cases += [("filled_up", (t, n, done)) for t in lists[::5] for n in (0, 2, 9) for done in ((), (1, 2, 3))]
+    cases += [("cut", (t, m)) for t in lists for m in (0, 2, 2**40, 2**62)]
+    many(directory / "many")
     _, made, image = made_of(ROOMS, directory)
     print(f"rooms: {compare_calls(made, image, cases, None)}", flush=True)
 
