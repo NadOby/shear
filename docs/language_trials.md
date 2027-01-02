@@ -135,7 +135,7 @@ Following activation_model.md §8.
 
 The isolated runtime has its own root, so trials do not count against the
 main runtime's two-version bound. A run may make any number of trials,
-before or after its one activation.
+before or after an activation.
 
 ## 6. API
 
