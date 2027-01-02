@@ -609,7 +609,7 @@ class ReviewTests(Case):
         self.assertEqual({(kind, role) for kind, roles in CODE_ROLES.items() for role in roles}, seen)
 
     def test_code_that_the_function_does_not_own_itself(self):
-        """The order matters, because the answers are remembered: the first one is the easiest to get wrong."""
+        """The function has the same nodes in each case, so a remembered answer would hide a wrong one."""
         state = program("fn need(a: int in 0..) -> int:\n    a\nfn m(x):\n    [need(1), x]\n")
         self.assertEqual((), check_state(state))
         owned = {owner: [*nodes] for owner, nodes in state.ownership.items()}
@@ -617,6 +617,7 @@ class ReviewTests(Case):
                                       ("its content changes", "s", {})):
             rest = {**owned, E("m"): [one for one in owned[E("m")] if one != E("m/0.2")], **inside}
             values = {**state.values, E("m/0.2"): Value.create(E("m/0.2"), Relation("lit", {}, literal))}
+            contracts._ANSWERS.clear()
             with self.subTest(name):
                 self.assertIn("m has the code m/0.2, which it does not own", str(check_state(State.create(values, rest))[0]))
 
@@ -629,6 +630,20 @@ class ReviewTests(Case):
             with self.subTest(update):
                 answer = run(Runtime(state), E("m"), 5, may_activate=True)
                 self.assertIn(2, answer if isinstance(answer, tuple) else (answer,))
+
+    def test_code_of_another_function_that_still_runs(self):
+        """Types in only one of both versions are enough to look at it."""
+        text = "fn need(n):\n    n\nfn g(x):\n    need(x)\nfn m(x):\n    x\n"
+        plain, typed = program(text), program(text.replace("need(n)", "need(n: int) -> int", 1))
+        definition = relation_of(plain.values[E("m")])
+        body = Relation(definition.kind, {**definition.roles, "body": E("g/0.0")}, definition.payload)
+        for name, old, new, wrong in (("types arrive", plain, typed, True), ("types go", typed, plain, True),
+                                      ("no types", plain, plain, False)):
+            contracts._ANSWERS.clear()
+            with self.subTest(name):
+                found = contracts.check_running(changed(old, {E("m"): body}), new, [E("m")])
+                self.assertEqual(["m has the code g/0.0, which it does not own (at m)"] * wrong,
+                                 [str(one).partition("m is still running: ")[2] for one in found])
 
     def test_a_type_cannot_become_a_function(self):
         state = program("type a = int\nfn main():\n    1\n")
