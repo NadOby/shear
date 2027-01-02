@@ -87,7 +87,8 @@ class LargeDataTests(unittest.TestCase):
     def test_wrong_code_with_a_part_that_the_host_does_not_print(self) -> None:
         program = PROGRAM + """
 fn built(body):
-    catch(activate(kept = function(["x"], body)))[0]
+    let done = catch(activate(kept = function(["x"], body)))
+    [done[0], catch(kept(1))[0]]
 """
         large = 10**5000
         deep: Any = 1
@@ -107,8 +108,12 @@ fn built(body):
                 with self.subTest(name):
                     found = [call(EntityID("built"), code, may_activate=True)
                              for call in (lambda *args, **more: run(runtime, *args, **more), hosted.run)]
-                    self.assertIn(found[0], ("ok", "failed"))
-                    self.assertEqual(found[0], found[1])
+                    self.assertEqual(canonicalize(found[0]), canonicalize(found[1]))
+
+            # The hosted route refuses such a name before the update (GH-389).
+            self.assertEqual(
+                canonicalize(("ok", "failed")),
+                canonicalize(run(runtime, EntityID("built"), ("arg", part), may_activate=True)))
 
     def test_an_update_with_a_deep_literal(self) -> None:
         for route, call in routes():

@@ -11,7 +11,7 @@ from .closures import Closure
 from .constraints import _HOST_FAILURES, EvaluationContext, _is_host_failure, kind_of
 from .identity import EntityID
 from .lang import (
-    CallDepthExceeded, LanguageError, _decode, _definition_of, _fill,
+    CallDepthExceeded, LanguageError, _decode, _definition_of, _fill, _shown,
     function_at, function_of,
 )
 from .machine_calls import (
@@ -513,7 +513,7 @@ def _execute(
                     ):
                         exc = LanguageError(
                             f"{activation.entity.value}: "
-                            f"unknown parameter {name!r}"
+                            f"unknown parameter {_shown(name)}"
                         )
                         raise _attach(
                             exc,

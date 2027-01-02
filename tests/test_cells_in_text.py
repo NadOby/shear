@@ -112,7 +112,7 @@ class FieldsOfCells(unittest.TestCase):
         self.refused("    fn(a): a + place.x\n", "the type of this value is not known here", "VALUE[0]")
         self.refused("    match list:\n        Empty:\n            1\n", "match needs a variant", "give the cell a type with shapes")
         self.refused("    let o = list\n    o.x\n", "the type of 'o' is not known here", "in the line of a cell")
-        self.refused("    let o = list\n    match o:\n        Empty:\n            1\n", "match needs a variant", "in the line of a cell")
+        self.refused("    let o = list\n    match o:\n        Empty:\n            1\n", "match needs a variant", "take it from a cell with such a type")
         self.refused("    shape.size\n", "this value may have any shape of 'Shape' here", "")
 
     def test_names_that_need_quotes(self) -> None:
@@ -146,10 +146,10 @@ class FieldsOfCells(unittest.TestCase):
 
     def test_an_error_in_a_cell_line_is_what_to_correct(self) -> None:
         with self.assertRaises(SourceError) as caught:
-            parse("cell c: Nope = [1]\n\nfn f():\n    c.y\n")
+            parse("cell c: Nope = [1]\n\nfn f():\n    c.y\n\nfn g():\n    match c:\n        A:\n            1\n")
 
-        (other,) = caught.exception.others
-        self.assertEqual((1, "correct the line of the cell first"), (caught.exception.line, other.hint))
+        self.assertEqual(1, caught.exception.line)
+        self.assertEqual(["correct the line of the cell first"] * 2, [one.hint for one in caught.exception.others])
 
     def test_a_cell_line_with_an_error_is_said_once(self) -> None:
         for line in ("cell c = 1", "cell c: = 1", "cell c: Nothing = 1"):
