@@ -738,6 +738,18 @@ class Refusals(unittest.TestCase):
             parts = seen(several), seen(is_now(0)), seen(INT_FROM_0)
             self.assertEqual(answer, self.ask("operation_in", "slice", codes, parts, several, known, (EVERYTHING,), 99), whole)
 
+    def test_a_length_from_around_a_call(self) -> None:
+        """The caller calls `g(x, len(y))`, and the parameters of `g` are `y` and `n`. Then `n` is not the length of `y` in `g`."""
+
+        several = ("list", (None, ANYTHING, (ANYTHING, ANYTHING))),
+        names = bound(EMPTY, x=(several, None), y=(ANYTHING, None))
+        inner = bound(EMPTY, y=(several, name("x")), n=(INT_FROM_0, op("len", name("y"))))
+        code = op("slice", name("y"), value(0), name("n"))
+        parts = seen(several), seen(is_now(0)), seen(INT_FROM_0)
+        self.assertFalse(self.check(code, seen(several, *parts), inner, names))
+        self.assertTrue(self.check(code, seen((("list", (None, ANYTHING, ())),), *parts), inner, names))
+        self.assertTrue(self.check(code, seen(several, *parts), bound(EMPTY, y=(several, None), n=(INT_FROM_0, op("len", name("y"))))))
+
     def test_shapes_that_are_not_compared(self) -> None:
         one, two = (("range", 0, 1),), (("range", 0, 1), ("range", 5, 6))
         text, number = (("text", "a"),), (("range", None, None),)
@@ -756,9 +768,10 @@ class Refusals(unittest.TestCase):
                 (False, (("list", (2, (), (is_now(1), number))),)), (False, (("list", (2, (), (number, is_now(1)))),))):
             self.assertEqual(answer, self.ask("is_single", one_, 99), one_)
 
-        node = "seq", (value(1),)
-        self.assertTrue(self.check(node, seen(is_now(1), seen(is_now(1)))))
-        self.assertFalse(self.check(node, seen(is_now(5), seen(is_now(1)))))
+        # The shape of a block is the shape of its last part.
+        for node, *parts in ((("seq", (value(1),)),), (("let", "b", value(2), value(1)), seen(is_now(2)))):
+            self.assertTrue(self.check(node, seen(is_now(1), *parts, seen(is_now(1)))))
+            self.assertFalse(self.check(node, seen(is_now(5), *parts, seen(is_now(1)))))
 
     def test_the_length_of_what_is_no_list(self) -> None:
         lists = ("list", (2, ANYTHING, ())), ("list", (4, ANYTHING, (ANYTHING,) * 3))
