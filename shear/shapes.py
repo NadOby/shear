@@ -117,7 +117,7 @@ class Types:
             case IsKind():
                 return of_kind(constraint.kind)
             case IntRange(low, high):
-                return () if low is not None and high is not None and low > high else (("range", low, high),)
+                return (("range", low, high),)
             case OneOf():
                 return tuple(map(exact, constraint.values))
             case AnyOf():
@@ -152,7 +152,7 @@ class Types:
         count = max([least, *(at + 1 for at in parts), start or 0])
 
         # A part behind the least length may be missing. Then its type says nothing, and one list cannot say that.
-        if IsKind not in seen or len(set(seen)) != len(seen) or top is not None and top < least:
+        if IsKind not in seen or len(set(seen)) != len(seen):
             raise Inexact(constraint)
 
         items = [parts.get(at, rest if start is not None and at >= start else (ANY,)) for at in range(count)]

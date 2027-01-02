@@ -24,6 +24,7 @@ def checks(seed):
         *(("tests.conditions_fuzz", str(seed + at), "300") for at in range(ROUNDS)),
         ("tests.types_text_fuzz", str(seed), "150"),
         ("tests.claims_fuzz", str(seed), "300"),
+        ("tests.shapes_fuzz", str(seed)),
     ]
 
 
