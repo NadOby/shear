@@ -1,4 +1,4 @@
-source_blob = "ffcb471b51a84009aeff91fa94456ba67ecd0700"
+source_blob = "a2f5ff13161584282ec475f38d2831b25a497f1f"
 
 [[survivor]]
 kind = "compare"
@@ -83,11 +83,3 @@ non-code node; behaviour of such privately forged malformed graph state is not
 specified.
 """
 
-[[survivor]]
-kind = "constant"
-source = "f\"let name must be a non-empty string, got {rest[0]!r}\","
-occurrence = 0
-classification = "unspecified"
-reason = """
-The selected value appears only in diagnostic text.
-"""

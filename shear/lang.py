@@ -147,6 +147,15 @@ class Function(SemanticRecord):
         return hash(canonical_serialize(self))
 
 
+def _shown(value: Any) -> str:
+    """A wrong part of code for a message. A program can build one that the host cannot print."""
+
+    try:
+        return repr(value)
+    except (RecursionError, ValueError):
+        return "a value that is too large to print"
+
+
 def _decode(node: Any) -> Any:
     """Undo canonicalization of a tuple/list/map-shaped expression tree.
 
@@ -405,12 +414,12 @@ class _Builder:
             or name == FUNCTION_ROLE
             or name not in self.scope
         ):
-            return None, f"unknown link {name!r}"
+            return None, f"unknown link {_shown(name)}"
 
         target = self.scope[name]
 
         if not isinstance(target, EntityID):
-            return None, f"link {name!r} does not name a single entity"
+            return None, f"link {_shown(name)} does not name a single entity"
 
         return target, None
 
@@ -466,7 +475,7 @@ class _Builder:
         if not isinstance(name, str) or not name:
             raise LanguageError(
                 f"{self.function.value}: label name must be a non-empty "
-                f"string, got {name!r}"
+                f"string, got {_shown(name)}"
             )
 
         if name in self.labels:
@@ -515,7 +524,7 @@ class _Builder:
             or not expr
             or not isinstance(expr[0], str)
         ):
-            return _invalid(f"not a valid expression: {expr!r}", expr)
+            return _invalid(f"not a valid expression: {_shown(expr)}", expr)
 
         op = expr[0]
         rest = expr[1:]
@@ -621,7 +630,7 @@ class _Builder:
         if op == "let":
             if not isinstance(rest[0], str) or not rest[0]:
                 return _invalid(
-                    f"let name must be a non-empty string, got {rest[0]!r}",
+                    f"let name must be a non-empty string, got {_shown(rest[0])}",
                     expr,
                 )
 
@@ -702,7 +711,7 @@ class _Builder:
                 },
             )
 
-        return _invalid(f"unknown operation {op!r}", expr)
+        return _invalid(f"unknown operation {_shown(op)}", expr)
 
 
 def _compile(

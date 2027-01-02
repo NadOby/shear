@@ -25,6 +25,7 @@ from ..values import Value
 from . import hints
 from .lexer import NAME, RESERVED, SourceError, Token, together, tokenize, tokenize_files
 from .forms import _FALSE, _ONE, _TRUE, _ZERO, _map_links
+from .printer import _name
 from .types import (
     BUILTIN,
     SIGNATURE_KIND,
@@ -868,9 +869,14 @@ class _Parser:
             hint = None
 
             if name in self.locals:
-                hint = f"give {name!r} a type with shapes, as in '{name}: TYPE' on the function line"
+                hint = f"give {name!r} a type with shapes, as in '{name}: TYPE' on the function line or in the line of a cell"
             elif self.kinds.get(name) == "cell":
-                hint = f"a cell may change meanwhile. Read it once with 'let NAME = {name}' and match NAME"
+                held = self.env.of_constraint(self.results.get(name))
+
+                if held is not None and self.types[held[0]].form == "variant":
+                    hint = f"a cell may change meanwhile. Read it once with 'let NAME = {_name(name)}' and match NAME"
+                else:
+                    hint = "give the cell a type with shapes, and read it once with 'let' before the match"
 
             raise self.error("match needs a variant", subject, hint)
 
@@ -1125,12 +1131,13 @@ class _Parser:
         info = self.env.type_of(node) if self.mode == _ORDINARY else None
 
         if info is None:
-            hint = "give it a type where it comes from, such as a record on the function line"
+            hint = "give it a type where it comes from, such as a record in the line of a cell or on the function line"
 
             if self.mode != _ORDINARY:
                 hint = "nothing has a type inside a quote or 'fn(...)'. Write the number of the part, as in VALUE[0]"
             elif node[:1] == ("read",):
-                hint = f"give the cell {node[1]!r} a record as its type"
+                known = node[1] in self.results  # else the line of the cell has an error of its own
+                hint = f"give the cell {node[1]!r} a record as its type" if known else "correct the line of the cell first"
 
             if token.value in ("length", "size"):
                 hint += ". The length of a list or a text is len(VALUE)"

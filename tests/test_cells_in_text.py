@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -15,8 +16,11 @@ from shear.command import main
 from shear.contracts import check_state, wrong_cells
 from shear.explain import main as explain
 from shear.lang import load, run
+from shear.relations import relation_of
 from shear.runtime import CellContentRejected
+from shear.state import State
 from shear.syntax import SourceError, parse, render_program
+from shear.values import Value
 
 TYPES = """record Point(x: int, y: int)
 
@@ -106,7 +110,46 @@ class FieldsOfCells(unittest.TestCase):
         self.refused("    q.x\n", "the type of 'q' is not known here", "on the function line")
         self.refused("    match shape:\n        Empty:\n            1\n", "match needs a variant", "let NAME = shape")
         self.refused("    fn(a): a + place.x\n", "the type of this value is not known here", "VALUE[0]")
+        self.refused("    match list:\n        Empty:\n            1\n", "match needs a variant", "give the cell a type with shapes")
+        self.refused("    let o = list\n    o.x\n", "the type of 'o' is not known here", "in the line of a cell")
+        self.refused("    let o = list\n    match o:\n        Empty:\n            1\n", "match needs a variant", "in the line of a cell")
         self.refused("    shape.size\n", "this value may have any shape of 'Shape' here", "")
+
+    def test_names_that_need_quotes(self) -> None:
+        with self.assertRaises(SourceError) as caught:
+            parse(TYPES + "cell `d e`: Shape = [\"empty\"]\n\nfn f():\n    match `d e`:\n        Empty:\n            1\n")
+
+        self.assertIn("let NAME = `d e`'", caught.exception.hint)
+
+    def test_a_cell_that_became_a_function(self) -> None:
+        with self.assertRaises(SourceError) as caught:
+            parse("fn place():\n    1\n\nfn f():\n    place().y\n", base=parse(TYPES))
+
+        self.assertIn("is not known here", caught.exception.message)
+
+    def test_a_link_with_the_name_of_another_cell(self) -> None:
+        """The printer takes the type of the cell that is read, not of one with the name in the code."""
+
+        state = parse(
+            "record P(x: int, y: int)\n\nrecord Q(y: int, x: int)\n\n"
+            "cell c: P = [1, 2]\n\ncell d: Q = [3, 4]\n\nfn f():\n    c.y\n")
+        values = dict(state.values)
+        ((name, held),) = [(name, held) for name, held in values.items() if relation_of(held) is not None
+                           and relation_of(held).roles.get("c") == EntityID("c")]
+        relation = relation_of(held)
+        values[name] = Value(name, replace(relation, roles={**relation.roles, "c": EntityID("d")}))
+        state = load(State.create(values, state.ownership))
+        self.assertEqual(4, run(Runtime(state), EntityID("f")))
+        text = render_program(state)
+        self.assertIn("d.x", text)
+        self.assertEqual(4, run(Runtime(load(parse(text))), EntityID("f")))
+
+    def test_an_error_in_a_cell_line_is_what_to_correct(self) -> None:
+        with self.assertRaises(SourceError) as caught:
+            parse("cell c: Nope = [1]\n\nfn f():\n    c.y\n")
+
+        (other,) = caught.exception.others
+        self.assertEqual((1, "correct the line of the cell first"), (caught.exception.line, other.hint))
 
     def test_a_cell_line_with_an_error_is_said_once(self) -> None:
         for line in ("cell c = 1", "cell c: = 1", "cell c: Nothing = 1"):

@@ -84,6 +84,32 @@ class LargeDataTests(unittest.TestCase):
 
                     self.assertIn(text, str(caught.exception))
 
+    def test_wrong_code_with_a_part_that_the_host_does_not_print(self) -> None:
+        program = PROGRAM + """
+fn built(body):
+    catch(activate(kept = function(["x"], body)))[0]
+"""
+        large = 10**5000
+        deep: Any = 1
+
+        for _ in range(5000):
+            deep = [deep]
+
+        runtime = Runtime(load(parse(program)))
+        hosted = HostedSession(Runtime(load(parse(program))))
+        hosted.prepare()
+
+        for part in (large, deep):
+            for code in ((part,), ("let", part, 1, 2), ("read", part), ("write", part, 1), ("ref", part), ("call", part),
+                         ("label", part, 1), ("tuple", part), ("raise", part, 1), ("quote", ("unquote", part)), part):
+                name = type(part).__name__, code[0] if isinstance(code, tuple) and isinstance(code[0], str) else "other"
+
+                with self.subTest(name):
+                    found = [call(EntityID("built"), code, may_activate=True)
+                             for call in (lambda *args, **more: run(runtime, *args, **more), hosted.run)]
+                    self.assertIn(found[0], ("ok", "failed"))
+                    self.assertEqual(found[0], found[1])
+
     def test_an_update_with_a_deep_literal(self) -> None:
         for route, call in routes():
             with self.subTest(route):

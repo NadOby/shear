@@ -641,8 +641,8 @@ way, so a program that reads the output always gets JSON.
   characters, such as a text without its end, and errors in `type` and `record` lines stop the reading,
   because what the other declarations mean depends on them. A name that may be declared in the part of a line
   that was left out is not called unknown, and nothing is said about a name that the character touches or
-  about a bracket at the left edge that may close one from that part. A wrong result type is said with the
-  others, but can cause an error where the result is used. Contracts are proven once the text has no error.
+  about a bracket at the left edge that may close one from that part. A wrong result type or type of a cell
+  is said with the others, but can cause an error where the result or the cell is used. Contracts are proven once the text has no error.
 - A wrong number of arguments, a list that is written beside `+`, and a `let` with a name that is taken are problems
   even if no function has a type. Every command says them, but only `--check` has a status for them. The program is
   not refused, because such a place may never be reached, and a program can change before it gets there.
