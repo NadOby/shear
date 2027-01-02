@@ -1,0 +1,1328 @@
+# Whether what Python found about the values in a function is true (GH-406).
+#
+# The search in contracts.py says for each place in a program what a value can be there. A mistake in it must not
+# let a false claim pass. So evidence.py writes down what it found, and this program checks it. It searches
+# nothing. It builds no shapes either, so native code needs little room. shapes.py describes the function.
+#
+# Native code can use the room of a function again as soon as it goes on in a call. So a call that gets a new value
+# has a name for its answer here, and the value is kept until then.
+#
+# `deep` is how many steps can be inside each other. If that is not enough, the answer is false.
+
+# -- shapes: what a value can be
+
+type Shape =
+    Any
+    # A value of a kind. The kinds "none", "bool", "int" and "tuple" have shapes of their own.
+    Kind(kind: str)
+    Text(text: str)
+    # One other value.
+    Exact(value, kind: str)
+    # An integer from low to high. none is no limit.
+    Range(low: int | none, high: int | none)
+    List(list: Items)
+    # A type with a name, by its number in Types.
+    Name(number: int in 0..)
+
+# One of these shapes. Without any, there is no value.
+record Union(shapes: Shape...)
+
+# A list that has all of items, and then others like rest. It has at most `top` items.
+record Items(top: int | none, rest: Union, items: Types)
+# The first type says what a value without a known shape can be: it has a shape for each kind.
+record Types(types: Union...)
+
+# -- the function
+
+type Code =
+    Arg(name)
+    Let(name, value: Code, body: Code)
+    Seq(items: Codes)
+    If(cond: Code, yes: Code, no: Code)
+    Call(target, args: Codes)
+    # An operation that is worked out here.
+    Op(kind: str, parts: Codes)
+    # An operation that gives a value of a shape, whatever the values of its parts are.
+    Gives(shape: Union, parts: Codes)
+    # The value of a part, which is also in a shape.
+    Kept(shape: Union, part: Code)
+    # An error. It never has a value.
+    Fails(parts: Codes)
+
+record Codes(codes: Code...)
+
+record Names(names...)
+
+# What a function needs and gives. `needs` has one shape for each parameter.
+record Contract(name, params: Names, needs: Types, result: Union, requires: Code | none, guarantees: Code | none)
+record Contracts(contracts: Contract...)
+
+# The types and contracts of the program, and the contract of the function that is checked.
+record Ground(types: Types, contracts: Contracts, mine: Contract)
+
+# -- what was found
+
+# For each part of the code, the shape of its value.
+type Seen =
+    # With the parts in order. A name can have one part: what the code that gave it its value gives now.
+    Plain(shape: Union, parts: Parts)
+    Branch(shape: Union, cond: Seen, yes: Way, no: Way)
+    # `open` says for each argument whether the claim about its type is still open.
+    Calls(shape: Union, open: Flags, requires: Proof, promise: Proof, args: Parts)
+    # A result of the function. Whether its type is still open, and why its condition holds.
+    End(seen: Seen, open: bool, guarantees: Proof)
+
+record Parts(parts: Seen...)
+record Flags(flags: bool...)
+
+# One way through an `if`.
+type Way =
+    Goes(seen: Seen, learned: Lessons)
+    # The condition cannot have this answer.
+    Never(proof: Proof)
+
+# A name has a smaller shape after a condition.
+record Learned(name, shape: Union, proof: Proof)
+record Lessons(lessons: Learned...)
+
+# Why a condition has only one answer, or else a name has its new shape.
+type Proof =
+    # There is none. Part C of step 8 is about claims that need more than shapes.
+    Open
+    # The condition is worked out again.
+    Shown(seen: Seen)
+    # The name has the new shape already.
+    Stays
+    # The value of a name is in one of these cases. `far` is a name in the code around a call.
+    # There is one proof for each case.
+    Cases(name, far: bool, split: Split, cases: Types, proofs: Proofs)
+
+# Each item number on a path leads into a list. What is at its end has one of the shapes, or is a list. Each cut is
+# the greatest length of a case, and the last case has all greater ones.
+type Split =
+    # Each shape of the value is in a case.
+    Whole
+    Shapes(path: Path, shapes: Union)
+    Lengths(path: Path, cuts: Path)
+
+record Proofs(proofs: Proof...)
+record Path(path: int in 0.....)
+
+# The names that are known, the last one first. `meaning` is the code that gave a name its value.
+type Env =
+    Bound(name, shape: Union, meaning: Code | none, before: Env)
+    Empty
+    # The code around a call has the same names.
+    Same
+
+# -- shapes inside others
+
+# A shape or another length at the end of a path, instead of what is there.
+type Change =
+    Kept
+    Put(path: Path, shape: Shape)
+    Sized(path: Path, least: int in 0.., top: int | none)
+
+fn len_of(path: Path) -> int in 0..:
+    len(path)
+
+# The item number that a path has at place i, or -1.
+fn step(path: Path, i: int in 0..) -> int in -1..:
+    path[i] if i < len(path) else 0 - 1
+
+# The item number i of a list.
+fn item_of(list: Items, i: int in 0..) -> Union:
+    if i < len(list.items):
+        list.items[i]
+    else:
+        list.rest
+
+fn is_closed(list: Items) -> bool:
+    list.top == len(list.items)
+
+# Whether a list can have more than i items.
+fn is_longer(top: int | none, i: int) -> bool:
+    top == none or i < top
+
+fn at_least(low: int | none, limit: int | none) -> bool:
+    limit == none or low != none and limit <= low
+
+fn at_most(high: int | none, limit: int | none) -> bool:
+    limit == none or high != none and high <= limit
+
+# Whether each value of the shapes of a from i on is in b.
+fn inside(a: Union, b: Union, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(a):
+        one_inside(a[i], b, types, deep - 1) and inside(a, b, types, i + 1, deep - 1)
+    else:
+        true
+
+fn one_inside(shape: Shape, b: Union, types: Types, deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif some_has(b, shape, Kept, 0, types, 0, deep - 1):
+        true
+    else:
+        match shape:
+            Any:
+                0 < len(types) and inside(types[0], b, types, 0, deep - 1)
+            Name:
+                shape.number < len(types) and inside(types[shape.number], b, types, 0, deep - 1)
+            Range:
+                is_covered(shape.low, shape.high, b, types, 0, deep - 1)
+            List:
+                # One list can be in several. The first item often says in which.
+                let list = shape.list
+                if 0 < len(list.items):
+                    let found = each_part(shape, [b], [0], list.items[0], types, 0, deep - 1)
+                    found
+                else:
+                    false
+            Kind:
+                false
+            Text:
+                false
+            Exact:
+                false
+
+# Whether one of the shapes of b from i on has all values of a shape, after a change in it.
+fn some_has(b: Union, shape: Shape, change: Change, at: int in 0.., types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(b):
+        has(b[i], shape, change, at, types, deep - 1) or some_has(b, shape, change, at, types, i + 1, deep - 1)
+    else:
+        false
+
+# Whether a shape of b has all values of a shape.
+fn has(big: Shape, shape: Shape, change: Change, at: int in 0.., types: Types, deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    else:
+        match big:
+            Any:
+                true
+            Name:
+                if shape == big and change[0] == "kept":
+                    true
+                elif big.number < len(types):
+                    if change[0] == "kept":
+                        one_inside(shape, types[big.number], types, deep - 1)
+                    else:
+                        some_has(types[big.number], shape, change, at, types, 0, deep - 1)
+                else:
+                    false
+            List:
+                if shape[0] == "list":
+                    let list = shape.list
+                    if change[0] == "sized" and at == len_of(change.path):
+                        let fits = list_has(big.list, list, change.least, change.top, Kept, 0, types, deep - 1)
+                        fits
+                    else:
+                        list_has(big.list, list, len(list.items), list.top, change, at, types, deep - 1)
+                else:
+                    false
+            Range:
+                shape[0] == "range" and at_least(shape.low, big.low) and at_most(shape.high, big.high)
+            Kind:
+                is_of(shape, big.kind)
+            Text:
+                shape == big
+            Exact:
+                shape == big
+
+fn is_of(shape: Shape, kind: str) -> bool:
+    if shape[0] == "kind":
+        shape.kind == kind
+    elif shape[0] == "exact":
+        shape.kind == kind
+    else:
+        shape[0] == "text" and kind == "str"
+
+# Whether a list of these lengths, with the items of `list`, is in `big`.
+fn list_has(big: Items, list: Items, least: int in 0.., top: int | none, change: Change, at: int in 0.., types: Types,
+            deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif len(big.items) <= least and at_most(top, big.top) and items_have(big, list, least, change, at, types, 0, deep - 1):
+        top == least or inside(list.rest, big.rest, types, 0, deep - 1)
+    else:
+        false
+
+# The items from i on. The change must be in one of them.
+fn items_have(big: Items, list: Items, least: int in 0.., change: Change, at: int in 0.., types: Types, i: int in 0..,
+              deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < least:
+        let mine = item_of(list, i)
+        let other = item_of(big, i)
+        if leads_to(change, at, i):
+            let others = items_have(big, list, least, Kept, 0, types, i + 1, deep - 1)
+            others and changed(mine, other, change, at + 1, types, deep - 1)
+        else:
+            inside(mine, other, types, 0, deep - 1) and items_have(big, list, least, change, at, types, i + 1, deep - 1)
+    else:
+        change[0] == "kept"
+
+fn leads_to(change: Change, at: int in 0.., number: int) -> bool:
+    match change:
+        Kept:
+            false
+        Put:
+            step(change.path, at) == number
+        Sized:
+            step(change.path, at) == number
+
+# Whether the one shape of a is in b after a change.
+fn changed(a: Union, b: Union, change: Change, at: int in 0.., types: Types, deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif change[0] == "put" and at == len_of(change.path):
+        one_inside(change.shape, b, types, deep - 1)
+    elif len(a) == 1:
+        let shape = a[0]
+        if shape[0] == "name":
+            shape.number < len(types) and changed(types[shape.number], b, change, at, types, deep - 1)
+        else:
+            some_has(b, shape, change, at, types, 0, deep - 1)
+    else:
+        false
+
+# Whether the shapes of b have all integers from low to high. They are looked at from i on.
+fn is_covered(low: int | none, high: int | none, b: Union, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(b):
+        let shape = b[i]
+        if shape[0] == "range" and at_least(low, shape.low) and reaches(shape.high, low):
+            let end = shape.high
+            if at_most(high, end):
+                true
+            elif end == none:
+                false
+            else:
+                is_covered(end + 1, high, b, types, 0, deep - 1)
+        else:
+            is_covered(low, high, b, types, i + 1, deep - 1)
+    else:
+        false
+
+fn reaches(high: int | none, low: int | none) -> bool:
+    high == none or low == none or low <= high
+
+# -- cases
+
+# Whether a shape is in one of the cases with each of the shapes from i on at the end of a path.
+fn each_part(shape: Shape, cases: Types, path: Path, parts: Union, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(parts):
+        let part = parts[i]
+        if part[0] == "name":
+            if part.number < len(types) and each_part(shape, cases, path, types[part.number], types, 0, deep - 1):
+                each_part(shape, cases, path, parts, types, i + 1, deep - 1)
+            else:
+                false
+        else:
+            let first = in_case(shape, cases, Put(path, part), types, 0, deep - 1)
+            first and each_part(shape, cases, path, parts, types, i + 1, deep - 1)
+    else:
+        true
+
+fn in_case(shape: Shape, cases: Types, change: Change, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(cases):
+        changed([shape], cases[i], change, 0, types, deep - 1) or in_case(shape, cases, change, types, i + 1, deep - 1)
+    else:
+        false
+
+# Whether the cases together have all values of the shapes of a from i on.
+fn covers(a: Union, cases: Types, split: Split, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(a):
+        covers_one(a[i], cases, split, types, deep - 1) and covers(a, cases, split, types, i + 1, deep - 1)
+    else:
+        true
+
+fn covers_one(shape: Shape, cases: Types, split: Split, types: Types, deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif in_case(shape, cases, Put([], shape), types, 0, deep - 1):
+        true
+    elif shape[0] == "name":
+        shape.number < len(types) and covers(types[shape.number], cases, split, types, 0, deep - 1)
+    elif shape == Any:
+        0 < len(types) and covers(types[0], cases, split, types, 0, deep - 1)
+    else:
+        is_split(shape, cases, split, types, deep - 1)
+
+fn is_split(shape: Shape, cases: Types, split: Split, types: Types, deep: int in 0..) -> bool:
+    match split:
+        Whole:
+            false
+        Shapes:
+            let there = at_end([shape], split.path, types, 0, deep)
+            inside(there, split.shapes, types, 0, deep) and each_part(shape, cases, split.path, split.shapes, types, 0, deep)
+        Lengths:
+            let there = at_end([shape], split.path, types, 0, deep)
+            if len(there) == 1:
+                let list = there[0]
+                if list[0] == "list":
+                    let items = list.list
+                    each_length(shape, cases, split.path, split.cuts, 0, len(items.items), items.top, types, deep)
+                else:
+                    false
+            else:
+                false
+
+# What is at the end of a path, which has step number i next. Anything, if the path does not lead to one place.
+fn at_end(a: Union, path: Path, types: Types, i: int in 0.., deep: int in 0..) -> Union:
+    if deep < 1:
+        [Any]
+    elif i < len(path) and len(a) == 1:
+        let shape = a[0]
+        if shape[0] == "list":
+            at_end(item_of(shape.list, path[i]), path, types, i + 1, deep - 1)
+        elif shape[0] == "name":
+            if shape.number < len(types):
+                at_end(types[shape.number], path, types, i, deep - 1)
+            else:
+                [Any]
+        else:
+            [Any]
+    elif i < len(path):
+        [Any]
+    else:
+        a
+
+fn after(n: int in 0.., cut: int in 0..) -> int in 0..:
+    n if cut < n else cut + 1
+
+# Whether a shape is in the cases if the list at the end of the path has n items or more. The cuts are used from i on.
+fn each_length(shape: Shape, cases: Types, path: Path, cuts: Path, i: int in 0.., n: int in 0.., top: int | none, types: Types,
+               deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif top != none and top < n:
+        true
+    elif i < len(cuts) and (top == none or cuts[i] < top):
+        let cut = cuts[i]
+        let this = cut < n or in_case(shape, cases, Sized(path, n, cut), types, 0, deep - 1)
+        this and each_length(shape, cases, path, cuts, i + 1, after(n, cut), top, types, deep - 1)
+    else:
+        let last = in_case(shape, cases, Sized(path, n, top), types, 0, deep - 1)
+        last
+
+# -- whether two values can be equal. If in doubt, they can.
+
+fn may_equal(a: Shape, b: Shape, types: Types, deep: int in 0..) -> bool:
+    if deep < 1 or a == Any or b == Any:
+        true
+    elif a[0] == "name":
+        a.number >= len(types) or equals_some(b, types[a.number], types, 0, deep - 1)
+    elif b[0] == "name":
+        b.number >= len(types) or equals_some(a, types[b.number], types, 0, deep - 1)
+    elif a[0] == "list" and b[0] == "list":
+        lists_meet(a.list, b.list, types, deep - 1)
+    elif a[0] == "range" and b[0] == "range":
+        reaches(a.high, b.low) and reaches(b.high, a.low)
+    elif a[0] == "kind":
+        b == a or is_of(b, a.kind)
+    elif b[0] == "kind":
+        is_of(a, b.kind)
+    else:
+        a == b
+
+fn equals_some(shape: Shape, b: Union, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        true
+    elif i < len(b):
+        may_equal(shape, b[i], types, deep - 1) or equals_some(shape, b, types, i + 1, deep - 1)
+    else:
+        false
+
+fn may_meet(a: Union, b: Union, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        true
+    elif i < len(a):
+        equals_some(a[i], b, types, 0, deep - 1) or may_meet(a, b, types, i + 1, deep - 1)
+    else:
+        false
+
+fn lists_meet(a: Items, b: Items, types: Types, deep: int in 0..) -> bool:
+    if deep < 1:
+        true
+    elif reaches(a.top, len(b.items)) and reaches(b.top, len(a.items)):
+        items_meet(a, b, types, 0, deep - 1)
+    else:
+        false
+
+fn items_meet(a: Items, b: Items, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        true
+    elif i < len(a.items) or i < len(b.items):
+        may_meet(item_of(a, i), item_of(b, i), types, 0, deep - 1) and items_meet(a, b, types, i + 1, deep - 1)
+    else:
+        true
+
+# Whether only one value has one of these shapes.
+fn is_single(a: Union, deep: int in 0..) -> bool:
+    if deep < 1 or len(a) != 1:
+        false
+    else:
+        let shape = a[0]
+        if shape[0] == "range":
+            shape.low != none and shape.low == shape.high
+        elif shape[0] == "list":
+            is_closed(shape.list) and all_single(shape.list.items, 0, deep - 1)
+        else:
+            shape[0] == "text" or shape[0] == "exact"
+
+fn all_single(items: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(items):
+        is_single(items[i], deep - 1) and all_single(items, i + 1, deep - 1)
+    else:
+        true
+
+# -- operations. `out` is the shape that the result should have.
+
+fn plus(a: int | none, b: int | none) -> int | none:
+    none if a == none or b == none else a + b
+
+fn minus(a: int | none, b: int | none) -> int | none:
+    none if a == none or b == none else a - b
+
+fn smaller(a: int, b: int) -> int:
+    a if a < b else b
+
+fn larger(a: int, b: int) -> int:
+    b if a < b else a
+
+fn range_in(low: int | none, high: int | none, out: Union, types: Types, deep: int in 0..) -> bool:
+    one_inside(Range(low, high), out, types, deep)
+
+fn answer_in(answer: bool, out: Union, types: Types, deep: int in 0..) -> bool:
+    one_inside(Exact(answer, "bool"), out, types, deep)
+
+# An integer has one of these shapes.
+fn may_be_int(shape: Shape) -> bool:
+    shape[0] == "range" or shape == Any
+
+fn low_of(shape: Shape) -> int | none:
+    if shape[0] == "range":
+        shape.low
+    else:
+        none
+
+fn high_of(shape: Shape) -> int | none:
+    if shape[0] == "range":
+        shape.high
+    else:
+        none
+
+fn numbers_in(kind: str, a: Shape, b: Shape, out: Union, types: Types, deep: int in 0..) -> bool:
+    let a_low = low_of(a)
+    let a_high = high_of(a)
+    let b_low = low_of(b)
+    let b_high = high_of(b)
+    if kind == "add":
+        range_in(plus(a_low, b_low), plus(a_high, b_high), out, types, deep)
+    elif kind == "sub":
+        range_in(minus(a_low, b_high), minus(a_high, b_low), out, types, deep)
+    elif kind == "lt":
+        let never = a_low != none and b_high != none and b_high <= a_low
+        let always = a_high != none and b_low != none and a_high < b_low
+        (never or answer_in(true, out, types, deep)) and (always or answer_in(false, out, types, deep))
+    elif kind == "mul":
+        if a_low == none or b_low == none:
+            range_in(none, none, out, types, deep)
+        elif a_high == none or b_high == none:
+            range_in(a_low * b_low if 0 <= a_low and 0 <= b_low else none, none, out, types, deep)
+        else:
+            let one = a_low * b_low
+            let two = a_low * b_high
+            let three = a_high * b_low
+            let four = a_high * b_high
+            let low = smaller(smaller(one, two), smaller(three, four))
+            let high = larger(larger(one, two), larger(three, four))
+            range_in(low, high, out, types, deep)
+    else:
+        false
+
+fn is_sequence(kind: str) -> bool:
+    kind == "str" or kind == "bytes" or kind == "list"
+
+# Whether a value of this kind has a length and parts. Lists in the sense of this language have a shape of their own.
+fn has_parts(kind: str) -> bool:
+    is_sequence(kind) or kind == "map" or kind == "cell" or kind == "constraint" or kind == "relation"
+
+fn kind_of(shape: Shape) -> str:
+    match shape:
+        Kind:
+            shape.kind
+        Text:
+            "str"
+        Exact:
+            shape.kind
+        Range:
+            "int"
+        List:
+            "tuple"
+        Any:
+            ""
+        Name:
+            ""
+
+fn length_in(shape: Shape, out: Union, types: Types, deep: int in 0..) -> bool:
+    if shape[0] == "list":
+        range_in(len(shape.list.items), shape.list.top, out, types, deep)
+    elif shape[0] == "text":
+        range_in(len(shape.text), len(shape.text), out, types, deep)
+    else:
+        not (shape == Any or has_parts(kind_of(shape))) or range_in(0, none, out, types, deep)
+
+# An item of a value whose number has the shape `at`.
+fn item_in(shape: Shape, at: Shape, out: Union, types: Types, deep: int in 0..) -> bool:
+    if shape[0] == "list":
+        not may_be_int(at) or items_in(shape.list, low_of(at), high_of(at), out, types, 0, deep)
+    elif kind_of(shape) == "str":
+        one_inside(Kind("str"), out, types, deep)
+    else:
+        not (shape == Any or has_parts(kind_of(shape))) or one_inside(Any, out, types, deep)
+
+# The items with a number from low to high, looked at from i on.
+fn items_in(list: Items, low: int | none, high: int | none, out: Union, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(list.items):
+        if reaches(i, low) and reaches(high, i) and not inside(list.items[i], out, types, 0, deep - 1):
+            false
+        else:
+            items_in(list, low, high, out, types, i + 1, deep - 1)
+    elif reaches(high, i) and is_longer(list.top, i) and (low == none or is_longer(list.top, low)):
+        inside(list.rest, out, types, 0, deep - 1)
+    else:
+        true
+
+# Whether the items from i on are in `list`, the first one at place `start`.
+fn items_at(items: Types, list: Items, start: int in 0.., types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(items):
+        inside(items[i], item_of(list, start + i), types, 0, deep - 1) and items_at(items, list, start, types, i + 1, deep - 1)
+    else:
+        true
+
+fn rest_in(list: Items, big: Items, types: Types, deep: int in 0..) -> bool:
+    is_closed(list) or inside(list.rest, big.rest, types, 0, deep)
+
+fn joined_in(a: Items, b: Items, big: Items, types: Types, deep: int in 0..) -> bool:
+    let count = len(a.items)
+    if at_most(plus(a.top, b.top), big.top) and items_at(a.items, big, 0, types, 0, deep) and rest_in(b, big, types, deep):
+        if is_closed(a):
+            len(big.items) <= count + len(b.items) and items_at(b.items, big, count, types, 0, deep)
+        elif len(big.items) <= count:
+            rest_in(a, big, types, deep) and items_at(b.items, big, count, types, 0, deep)
+        else:
+            false
+    else:
+        false
+
+fn joined_in_some(a: Items, b: Items, out: Union, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if i < len(out):
+        let big = out[i]
+        let here = big[0] == "list" and joined_in(a, b, big.list, types, deep)
+        here or big == Any or joined_in_some(a, b, out, types, i + 1, deep)
+    else:
+        false
+
+# What a list is for the operation. Anything can be a list of anything.
+fn as_list(shape: Shape) -> Items:
+    if shape[0] == "list":
+        shape.list
+    else:
+        Items(none, [Any], [])
+
+fn may_be_list(shape: Shape) -> bool:
+    shape[0] == "list" or shape == Any
+
+# The kind of a value, and the value.
+fn inspected_in(shape: Shape, out: Union, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if i < len(out):
+        let big = out[i]
+        let here = big[0] == "list" and is_inspected(shape, big.list, types, deep)
+        here or big == Any or inspected_in(shape, out, types, i + 1, deep)
+    else:
+        false
+
+fn is_inspected(shape: Shape, big: Items, types: Types, deep: int in 0..) -> bool:
+    if len(big.items) <= 2 and at_most(2, big.top) and one_inside(Text(kind_of(shape)), item_of(big, 0), types, deep):
+        one_inside(shape, item_of(big, 1), types, deep)
+    else:
+        false
+
+fn result_in(kind: str, a: Shape, b: Shape, out: Union, types: Types, deep: int in 0..) -> bool:
+    if kind == "eq":
+        not may_equal(a, b, types, deep) or answer_in(true, out, types, deep)
+    elif kind == "len":
+        length_in(a, out, types, deep)
+    elif kind == "item":
+        item_in(a, b, out, types, deep)
+    elif kind == "concat":
+        if may_be_list(a) and may_be_list(b):
+            joined_in_some(as_list(a), as_list(b), out, types, 0, deep)
+        else:
+            true
+    elif kind == "inspect":
+        inspected_in(a, out, types, 0, deep)
+    else:
+        not (may_be_int(a) and may_be_int(b)) or numbers_in(kind, a, b, out, types, deep)
+
+# The number of the type of a shape that stands for others.
+fn type_of(shape: Shape) -> int in 0..:
+    if shape[0] == "name":
+        shape.number
+    else:
+        0
+
+# Whether the result of the operation is in `out` for each shape of a from i on and each of b.
+fn each_left(kind: str, a: Union, b: Union, out: Union, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(a):
+        let shape = a[i]
+        if shape[0] == "name" or shape == Any and kind == "inspect":
+            # The kind of a value is asked, so Any needs a shape for each kind.
+            let number = type_of(shape)
+            if number < len(types) and each_left(kind, types[number], b, out, types, 0, deep - 1):
+                each_left(kind, a, b, out, types, i + 1, deep - 1)
+            else:
+                false
+        else:
+            each_right(kind, shape, b, out, types, 0, deep - 1) and each_left(kind, a, b, out, types, i + 1, deep - 1)
+    else:
+        true
+
+fn each_right(kind: str, left: Shape, b: Union, out: Union, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(b):
+        let shape = b[i]
+        if shape[0] == "name":
+            if shape.number < len(types) and each_right(kind, left, types[shape.number], out, types, 0, deep - 1):
+                each_right(kind, left, b, out, types, i + 1, deep - 1)
+            else:
+                false
+        else:
+            result_in(kind, left, shape, out, types, deep - 1) and each_right(kind, left, b, out, types, i + 1, deep - 1)
+    else:
+        true
+
+# -- names and places
+
+# none if the name is not known.
+fn shape_in(env: Env, name) -> Union | none:
+    match env:
+        Bound:
+            if env.name == name:
+                env.shape
+            else:
+                shape_in(env.before, name)
+        Empty:
+            none
+        Same:
+            none
+
+# Whether the value of a name is in b.
+fn is_known(env: Env, name, b: Union, types: Types, deep: int in 0..) -> bool:
+    let shape = shape_in(env, name)
+    shape != none and inside(shape, b, types, 0, deep)
+
+fn meaning_in(env: Env, name) -> Code | none:
+    match env:
+        Bound:
+            if env.name == name:
+                env.meaning
+            else:
+                meaning_in(env.before, name)
+        Empty:
+            none
+        Same:
+            none
+
+# Whether code only reads a name, or a part or the length of it. Then it always gives the same value.
+fn is_place(node: Code, deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif node[0] == "op":
+        let parts = node.parts
+        if node.kind == "item" and len(parts) == 2:
+            let number = parts[1]
+            number[0] == "gives" and len(number.parts) == 0 and is_place(parts[0], deep - 1)
+        else:
+            node.kind == "len" and len(parts) == 1 and is_place(parts[0], deep - 1)
+    else:
+        node[0] == "arg"
+
+# The place that a name was read from, or else the same code.
+fn origin(node: Code, env: Env, deep: int in 0..) -> Code:
+    if deep < 1:
+        node
+    elif node[0] == "arg":
+        let meaning = meaning_in(env, node.name)
+        if meaning == none:
+            node
+        elif is_place(meaning, deep):
+            origin(meaning, env, deep - 1)
+        else:
+            node
+    else:
+        node
+
+# Whether `stop` is the length of `whole`.
+fn is_length(stop: Code, whole: Code, env: Env, deep: int in 0..) -> bool:
+    let place = origin(stop, env, deep)
+    if place[0] == "op":
+        if place.kind == "len" and len(place.parts) == 1:
+            let of = origin(place.parts[0], env, deep)
+            is_place(of, deep) and of == origin(whole, env, deep)
+        else:
+            false
+    else:
+        false
+
+# -- parts of a list. `first` and `last` are numbers, if they are known. `last` is "end" for the length of the list.
+
+fn number_of(a: Union) -> int in 0.. | none:
+    if len(a) == 1:
+        let shape = a[0]
+        if shape[0] == "range":
+            let low = shape.low
+            if low == none or low != shape.high or low < 0:
+                none
+            else:
+                low
+        else:
+            none
+    else:
+        none
+
+# Whether the items of a from i on are in b, without its first `less` items.
+fn later_in(a: Items, b: Items, less: int in 0.., types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(a.items):
+        if i < less:
+            later_in(a, b, less, types, i + 1, deep - 1)
+        else:
+            inside(a.items[i], item_of(b, i - less), types, 0, deep - 1) and later_in(a, b, less, types, i + 1, deep - 1)
+    else:
+        true
+
+# Whether the items number first + i to first + count are in b.
+fn middle_in(a: Items, b: Items, first: int in 0.., count: int, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < count:
+        inside(item_of(a, first + i), item_of(b, i), types, 0, deep - 1) and middle_in(a, b, first, count, types, i + 1, deep - 1)
+    else:
+        true
+
+fn cut_in(a: Items, big: Items, first: int in 0.. | none, last: int in 0.. | "end" | none, types: Types, deep: int in 0..) -> bool:
+    if first == none or last == none:
+        if len(big.items) == 0 and at_most(a.top, big.top):
+            items_at(a.items, big, 0, types, 0, deep) and rest_in(a, big, types, deep)
+        else:
+            false
+    elif last == "end":
+        let top = minus(a.top, first)
+        if at_most(top, big.top) and (len(big.items) == 0 or len(big.items) + first <= len(a.items)):
+            later_in(a, big, first, types, 0, deep) and rest_in(a, big, types, deep)
+        else:
+            false
+    else:
+        let count = last - first
+        if len(big.items) <= count and at_most(count, big.top):
+            middle_in(a, big, first, count, types, 0, deep)
+        else:
+            false
+
+# Whether a list can have the items from `first` to `last`. If not, the slice has no value.
+fn can_cut(a: Items, first: int in 0.. | none, last: int in 0.. | "end" | none) -> bool:
+    if first == none or last == none:
+        true
+    elif last == "end":
+        reaches(a.top, first)
+    else:
+        first <= last and reaches(a.top, last)
+
+fn cut_in_some(a: Items, out: Union, first: int in 0.. | none, last: int in 0.. | "end" | none, types: Types, i: int in 0..,
+               deep: int in 0..) -> bool:
+    if i < len(out):
+        let big = out[i]
+        let here = big[0] == "list" and cut_in(a, big.list, first, last, types, deep)
+        here or big == Any or cut_in_some(a, out, first, last, types, i + 1, deep)
+    else:
+        false
+
+# Whether `out` has each slice of a value with one of the shapes of a from i on.
+fn slices_in(a: Union, out: Union, first: int in 0.. | none, last: int in 0.. | "end" | none, types: Types, i: int in 0..,
+             deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(a):
+        let shape = a[i]
+        let kind = kind_of(shape)
+        if shape[0] == "name" or shape == Any:
+            let number = type_of(shape)
+            if number < len(types) and slices_in(types[number], out, first, last, types, 0, deep - 1):
+                slices_in(a, out, first, last, types, i + 1, deep - 1)
+            else:
+                false
+        elif shape[0] == "list":
+            if not can_cut(shape.list, first, last) or cut_in_some(shape.list, out, first, last, types, 0, deep - 1):
+                slices_in(a, out, first, last, types, i + 1, deep - 1)
+            else:
+                false
+        elif is_sequence(kind):
+            one_inside(Kind(kind), out, types, deep - 1) and slices_in(a, out, first, last, types, i + 1, deep - 1)
+        elif has_parts(kind):
+            one_inside(List([none, [Any], []]), out, types, deep - 1) and slices_in(a, out, first, last, types, i + 1, deep - 1)
+        else:
+            slices_in(a, out, first, last, types, i + 1, deep - 1)
+    else:
+        true
+
+# -- the code
+
+# The shape of a value that was found.
+fn shape_of(seen: Seen) -> Union:
+    match seen:
+        Plain:
+            seen.shape
+        Branch:
+            seen.shape
+        Calls:
+            seen.shape
+        End:
+            shape_of(seen.seen)
+
+# Whether each of the first parts has a value, from i on.
+fn all_arrive(parts: Parts, count: int in 0.., i: int in 0..) -> bool:
+    if i < count:
+        if i < len(parts):
+            len(shape_of(parts[i])) != 0 and all_arrive(parts, count, i + 1)
+        else:
+            false
+    else:
+        true
+
+# Whether the items from i on are in an item of `list`.
+fn made_in(parts: Parts, list: Items, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if i < len(parts):
+        inside(shape_of(parts[i]), item_of(list, i), types, 0, deep) and made_in(parts, list, types, i + 1, deep)
+    else:
+        true
+
+# Whether `out` has the list of these parts.
+fn made_in_some(parts: Parts, out: Union, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if i < len(out):
+        let big = out[i]
+        if big[0] == "list":
+            let list = big.list
+            if len(list.items) <= len(parts) and at_most(len(parts), list.top) and made_in(parts, list, types, 0, deep):
+                true
+            else:
+                made_in_some(parts, out, types, i + 1, deep)
+        else:
+            big == Any or made_in_some(parts, out, types, i + 1, deep)
+    else:
+        false
+
+# Whether `out` has the result of an operation whose parts all have a value. Only two equal values that are
+# the only ones of their shapes cannot differ.
+fn operation_in(kind: str, codes: Codes, parts: Parts, out: Union, env: Env, types: Types, deep: int in 0..) -> bool:
+    if kind == "tuple":
+        made_in_some(parts, out, types, 0, deep)
+    elif kind == "slice":
+        if len(codes) == 3 and len(parts) == 3:
+            let last = "end" if is_length(codes[2], codes[0], env, deep) else number_of(shape_of(parts[2]))
+            slices_in(shape_of(parts[0]), out, number_of(shape_of(parts[1])), last, types, 0, deep)
+        else:
+            false
+    elif len(parts) == 1:
+        each_left(kind, shape_of(parts[0]), [Any], out, types, 0, deep)
+    elif len(parts) == 2:
+        let left = shape_of(parts[0])
+        let right = shape_of(parts[1])
+        if kind == "eq" and not (left == right and is_single(left, deep)) and not answer_in(false, out, types, deep):
+            false
+        else:
+            each_left(kind, left, right, out, types, 0, deep)
+    else:
+        false
+
+# Whether an operation with these parts certainly has a value.
+fn has_value(kind: str, parts: Parts, types: Types, deep: int in 0..) -> bool:
+    if kind == "tuple" or kind == "eq" or kind == "inspect":
+        true
+    elif len(parts) == 1:
+        kind == "len" and each_in(parts, [Kind("str"), Kind("bytes"), Kind("list"), Kind("map"), List([none, [Any], []])], types, 0, deep)
+    elif kind == "concat":
+        each_in(parts, [List([none, [Any], []])], types, 0, deep)
+    elif kind == "item" and len(parts) == 2:
+        has_item(shape_of(parts[0]), shape_of(parts[1]), types, deep)
+    else:
+        kind != "slice" and each_in(parts, [Range(none, none)], types, 0, deep)
+
+fn each_in(parts: Parts, out: Union, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if i < len(parts):
+        inside(shape_of(parts[i]), out, types, 0, deep) and each_in(parts, out, types, i + 1, deep)
+    else:
+        true
+
+# Whether a list certainly has an item with this number.
+fn has_item(a: Union, at: Union, types: Types, deep: int in 0..) -> bool:
+    let number = number_of(at)
+    if number == none or len(a) != 1:
+        false
+    else:
+        let shape = a[0]
+        if shape[0] == "list":
+            number < len(shape.list.items)
+        elif shape[0] == "name" and 0 < deep:
+            shape.number < len(types) and has_item(types[shape.number], at, types, deep - 1)
+        else:
+            false
+
+fn can_be(answer: bool, a: Union, types: Types, deep: int in 0..) -> bool:
+    equals_some(Exact(answer, "bool"), a, types, 0, deep)
+
+# Whether a condition certainly has a value, and everywhere a truth value.
+fn is_total(node: Code, seen: Seen, types: Types, deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif seen[0] == "branch" and node[0] == "if":
+        let found = shape_of(seen.cond)
+        if is_total(node.cond, seen.cond, types, deep - 1) and inside(found, [Exact(true, "bool"), Exact(false, "bool")], types, 0, deep):
+            is_total_way(node.yes, seen.yes, found, true, types, deep - 1) and is_total_way(node.no, seen.no, found, false, types, deep - 1)
+        else:
+            false
+    elif seen[0] == "plain" and node[0] == "op":
+        all_total(node.parts, seen.parts, types, 0, deep - 1) and has_value(node.kind, seen.parts, types, deep)
+    elif node[0] == "gives":
+        len(node.parts) == 0
+    else:
+        node[0] == "arg"
+
+# A way that is never taken needs no value.
+fn is_total_way(node: Code, way: Way, asked: Union, answer: bool, types: Types, deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif not can_be(answer, asked, types, deep):
+        true
+    elif way[0] == "goes":
+        is_total(node, way.seen, types, deep - 1)
+    else:
+        true
+
+fn all_total(codes: Codes, parts: Parts, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(codes):
+        if i < len(parts) and is_total(codes[i], parts[i], types, deep - 1):
+            all_total(codes, parts, types, i + 1, deep - 1)
+        else:
+            false
+    else:
+        true
+
+# Whether the value of some code has the shape that was found. `names` are known to the code, and `outer` around the
+# call that the code is a condition of. In the `tail` the value is a result of the function.
+fn check(node: Code, seen: Seen, names: Env, outer: Env, ground: Ground, tail: bool, deep: int in 0..) -> bool:
+    let types = ground.types
+    let out = shape_of(seen)
+    if deep < 1:
+        false
+    elif seen[0] == "end":
+        if tail and check(node, seen.seen, names, outer, ground, false, deep - 1):
+            # Without a value there is no result.
+            if len(out) == 0:
+                true
+            elif seen.open or inside(out, ground.mine.result, types, 0, deep):
+                # The condition has the names of the function. If one of them is `result`, it means another value there.
+                let inner = Bound("result", out, node, names)
+                let around = Same if shape_in(names, "result") == none else names
+                let found = kept(ground.mine.guarantees, seen.guarantees, inner, around, ground, deep - 1)
+                found
+            else:
+                false
+        else:
+            false
+    elif node[0] == "if" and seen[0] == "branch":
+        let asked = shape_of(seen.cond)
+        if check(node.cond, seen.cond, names, outer, ground, false, deep - 1):
+            if goes(node.cond, asked, true, seen.yes, node.yes, out, names, outer, ground, tail, deep - 1):
+                goes(node.cond, asked, false, seen.no, node.no, out, names, outer, ground, tail, deep - 1)
+            else:
+                false
+        else:
+            false
+    elif seen[0] == "plain":
+        let parts = seen.parts
+        match node:
+            Arg:
+                if len(parts) == 0:
+                    is_known(names, node.name, out, types, deep)
+                else:
+                    let meaning = meaning_in(names, node.name)
+                    if meaning == none:
+                        false
+                    else:
+                        let same = Same
+                        let around = names if outer == Same else outer
+                        let found = check(meaning, parts[0], around, same, ground, false, deep - 1)
+                        found and inside(shape_of(parts[0]), out, types, 0, deep)
+            Let:
+                if len(parts) == 2 and outer == Same and check(node.value, parts[0], names, outer, ground, false, deep - 1):
+                    let value = shape_of(parts[0])
+                    if len(value) == 0:
+                        true
+                    else:
+                        let more = Bound(node.name, value, node.value, names)
+                        let found = check(node.body, parts[1], more, outer, ground, tail, deep - 1)
+                        found and inside(shape_of(parts[1]), out, types, 0, deep)
+                else:
+                    false
+            Seq:
+                let count = len(node.items)
+                if in_turn(node.items, parts, names, outer, ground, tail, 0, deep - 1):
+                    if 0 < count and count == len(parts):
+                        not all_arrive(parts, count, 0) or inside(shape_of(parts[count - 1]), out, types, 0, deep)
+                    else:
+                        false
+                else:
+                    false
+            If:
+                false
+            Call:
+                false
+            Op:
+                if tail:
+                    false
+                elif in_turn(node.parts, parts, names, outer, ground, false, 0, deep - 1):
+                    if all_arrive(parts, len(node.parts), 0):
+                        len(parts) == len(node.parts) and operation_in(node.kind, node.parts, parts, out, names if outer == Same else Empty, types, deep)
+                    else:
+                        true
+                else:
+                    false
+            Gives:
+                if tail:
+                    false
+                elif in_turn(node.parts, parts, names, outer, ground, false, 0, deep - 1):
+                    not all_arrive(parts, len(node.parts), 0) or inside(node.shape, out, types, 0, deep)
+                else:
+                    false
+            Kept:
+                if not tail and len(parts) == 1 and check(node.part, parts[0], names, outer, ground, false, deep - 1):
+                    let found = shape_of(parts[0])
+                    inside(found, out, types, 0, deep) or inside(node.shape, out, types, 0, deep)
+                else:
+                    false
+            Fails:
+                in_turn(node.parts, parts, names, outer, ground, false, 0, deep - 1)
+    elif seen[0] == "calls" and node[0] == "call" and not tail:
+        if in_turn(node.args, seen.args, names, outer, ground, false, 0, deep - 1):
+            if all_arrive(seen.args, len(node.args), 0):
+                let contract = contract_of(ground.contracts, node.target, 0)
+                if contract == none:
+                    inside([Any], out, types, 0, deep)
+                else:
+                    let found = called(contract, node.args, seen, out, 0, Empty, names, outer, ground, deep - 1)
+                    found
+            else:
+                true
+        else:
+            false
+    else:
+        false
+
+# The parts from i on, in order. What comes after a part without a value never runs.
+fn in_turn(nodes: Codes, parts: Parts, names: Env, outer: Env, ground: Ground, tail: bool, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(nodes):
+        if i < len(parts) and check(nodes[i], parts[i], names, outer, ground, tail and i + 1 == len(nodes), deep - 1):
+            len(shape_of(parts[i])) == 0 or in_turn(nodes, parts, names, outer, ground, tail, i + 1, deep - 1)
+        else:
+            false
+    else:
+        true
+
+# One way through an `if` whose condition has the shape `asked`.
+fn goes(condition: Code, asked: Union, answer: bool, way: Way, node: Code, out: Union, names: Env, outer: Env, ground: Ground,
+        tail: bool, deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif can_be(answer, asked, ground.types, deep):
+        match way:
+            Goes:
+                if inside(shape_of(way.seen), out, ground.types, 0, deep):
+                    learns(condition, answer, way.learned, 0, node, way.seen, names, outer, ground, tail, deep - 1)
+                else:
+                    false
+            Never:
+                proven(condition, not answer, false, way.proof, none, none, names, outer, ground, deep - 1)
+    else:
+        true
+
+# The code after a condition, with the smaller shapes that are learned from number i on.
+fn learns(condition: Code, answer: bool, learned: Lessons, i: int in 0.., node: Code, seen: Seen, names: Env, outer: Env,
+          ground: Ground, tail: bool, deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(learned):
+        let one = learned[i]
+        if proven(condition, not answer, false, one.proof, one.name, one.shape, names, outer, ground, deep - 1):
+            let known = Bound(one.name, one.shape, meaning_in(names, one.name), names)
+            let found = learns(condition, answer, learned, i + 1, node, seen, known, outer, ground, tail, deep - 1)
+            found
+        else:
+            false
+    else:
+        check(node, seen, names, outer, ground, tail, deep - 1)
+
+# Whether the only answer of a condition is `answer`, or else `name` has a value of this shape. With `total` the
+# condition also must have a value.
+fn proven(condition: Code, answer: bool, total: bool, proof: Proof, name, shape: Union | none, names: Env, outer: Env,
+          ground: Ground, deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    else:
+        match proof:
+            Open:
+                false
+            Stays:
+                shape != none and is_known(names, name, shape, ground.types, deep)
+            Shown:
+                if check(condition, proof.seen, names, outer, ground, false, deep - 1):
+                    if inside(shape_of(proof.seen), [Exact(answer, "bool")], ground.types, 0, deep):
+                        not total or is_total(condition, proof.seen, ground.types, deep)
+                    else:
+                        false
+                else:
+                    false
+            Cases:
+                let old = shape_in(outer if proof.far else names, proof.name)
+                if old != none and covers(old, proof.cases, proof.split, ground.types, 0, deep):
+                    each_case(condition, answer, total, proof, 0, name, shape, names, outer, ground, deep - 1)
+                else:
+                    false
+
+fn each_case(condition: Code, answer: bool, total: bool, proof: Proof, i: int in 0.., name, shape: Union | none, names: Env,
+             outer: Env, ground: Ground, deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif proof[0] == "cases":
+        if i < len(proof.cases):
+            if i < len(proof.proofs):
+                let far = proof.far
+                let case = Bound(proof.name, proof.cases[i], none, outer if far else names)
+                let inner = names if far else case
+                let around = case if far else outer
+                let found = proven(condition, answer, total, proof.proofs[i], name, shape, inner, around, ground, deep - 1)
+                found and each_case(condition, answer, total, proof, i + 1, name, shape, names, outer, ground, deep - 1)
+            else:
+                false
+        else:
+            true
+    else:
+        false
+
+fn contract_of(contracts: Contracts, name, i: int in 0..) -> Contract | none:
+    if i < len(contracts):
+        let one = contracts[i]
+        if one.name == name:
+            one
+        else:
+            contract_of(contracts, name, i + 1)
+    else:
+        none
+
+# The claims of a call. Its parameters from i on get their names, which are then known to the conditions.
+fn called(contract: Contract, args: Codes, seen: Seen, out: Union, i: int in 0.., inner: Env, names: Env, outer: Env,
+          ground: Ground, deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif seen[0] == "calls":
+        if i < len(args) and i < len(contract.params):
+            if i < len(seen.args) and i < len(seen.open) and i < len(contract.needs):
+                let found = shape_of(seen.args[i])
+                if seen.open[i] or inside(found, contract.needs[i], ground.types, 0, deep):
+                    let more = Bound(contract.params[i], found, args[i], inner)
+                    let rest = called(contract, args, seen, out, i + 1, more, names, outer, ground, deep - 1)
+                    rest
+                else:
+                    false
+            else:
+                false
+        elif len(args) == len(contract.params):
+            let around = names if outer == Same else outer
+            let before = kept(contract.requires, seen.requires, inner, around, ground, deep - 1)
+            before and promised(contract, seen.promise, out, inner, around, ground, deep - 1)
+        else:
+            false
+    else:
+        false
+
+# Whether a condition holds, or the claim is still open.
+fn kept(condition: Code | none, proof: Proof, names: Env, outer: Env, ground: Ground, deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif condition == none or proof == Open:
+        true
+    else:
+        proven(condition, true, true, proof, none, none, names, outer, ground, deep - 1)
+
+# Whether a call gives a value in `out`, also by what the function guarantees.
+fn promised(contract: Contract, proof: Proof, out: Union, names: Env, outer: Env, ground: Ground, deep: int in 0..) -> bool:
+    let guarantees = contract.guarantees
+    if deep < 1:
+        false
+    elif guarantees == none or proof == Open:
+        inside(contract.result, out, ground.types, 0, deep)
+    else:
+        let inner = Bound("result", contract.result, none, names)
+        let found = proven(guarantees, false, false, proof, "result", out, inner, outer, ground, deep - 1)
+        found
+
+# Whether all that was found about a function is true. Its parameters from i on get their names.
+fn holds(ground: Ground, node: Code, way: Way, names: Env, i: int in 0.., deep: int in 0..) -> bool:
+    let mine = ground.mine
+    if deep < 1:
+        false
+    elif i < len(mine.params) and i < len(mine.needs):
+        # No value has a type without shapes, so the function is never entered.
+        if len(mine.needs[i]) == 0:
+            true
+        else:
+            let more = Bound(mine.params[i], mine.needs[i], none, names)
+            let found = holds(ground, node, way, more, i + 1, deep - 1)
+            found
+    else:
+        let requires = mine.requires
+        let same = Same
+        if requires == none:
+            let found = way[0] == "goes" and check(node, way.seen, names, same, ground, true, deep)
+            found
+        else:
+            let found = goes(requires, [Any], true, way, node, [Any], names, same, ground, true, deep)
+            found
