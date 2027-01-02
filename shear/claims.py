@@ -16,7 +16,7 @@ from .state import State
 
 
 def contracts_of(state: State) -> tuple[Any, ...]:
-    """Each function with a contract, as ``Contract`` in ``claims.sr``."""
+    """Each function with a contract, as ``Contract`` in ``claims.sr``. The program must be one that loads."""
 
     found = []
 
@@ -40,11 +40,17 @@ def described(state: State, entity: EntityID) -> Any:
     """
 
     made: dict[EntityID, Any] = {}
+    opened: set[EntityID] = set()
     body = _definition_of(state.values[entity]).body
     todo = [body]
 
     while todo:  # not by recursion, because code can be nested deeply
         at = todo[-1]
+
+        if at in made:  # code that is used twice
+            todo.pop()
+            continue
+
         node = _node_at(state, entity, at)
         parts: list[Any] = []
 
@@ -53,6 +59,11 @@ def described(state: State, entity: EntityID) -> Any:
             parts += held if isinstance(held, tuple) else (held,)
 
         if left := [part for part in parts if part not in made]:
+            opened.add(at)
+
+            if not opened.isdisjoint(left):
+                raise ValueError(f"the code of {entity.value} contains itself")
+
             todo += left
             continue
 

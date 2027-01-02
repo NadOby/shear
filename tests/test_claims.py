@@ -11,15 +11,16 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from shear import EntityID, Runtime, canonicalize, contracts
+from shear import EntityID, Runtime, canonicalize, contracts, facts
 from shear.claims import contracts_of, described, in_order, question
 from shear.contracts import check_state
 from shear.examples import EXAMPLES
 from shear.lang import LanguageError, _definition_of, load, run
 from shear.operations import CODE_ROLES
-from shear.relations import relation_of
+from shear.relations import Relation, relation_of
 from shear.state import State
 from shear.syntax import SourceError, parse, parse_files
+from shear.values import Value
 from tests import checked_types_fuzz, conditions_fuzz
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,7 +60,9 @@ class Watched:
     def __init__(self, state: State) -> None:
         self.state = state
         self.claims: dict[EntityID, list[Any]] = {}
-        self.reached: dict[EntityID, bool] = {}  # nodes that were followed, and whether a value can come from them
+        self.entered: dict[EntityID, bool] = {}  # nodes that were followed, and whether anything can arrive there
+        self.reached: dict[EntityID, bool] = {}  # the same nodes, and whether a value can come from them
+        self.happen: set[EntityID] = set()  # calls that all arguments can arrive at
         self.calls: list[EntityID] = []
         walk, program = contracts._Walk, contracts.program_of(state)
         judge, claim, call, value = walk.judge, walk.claim, walk.call, walk.value
@@ -80,12 +83,15 @@ class Watched:
             note(of, *(("requires", node, contract, of.closed > 0) if clause == "requires" else ("guarantees", node)))
             return claim(of, clause, other, contract, node, *more)
 
-        def called(of: Any, node: Any, *more: Any) -> Any:
+        def called(of: Any, node: Any, target: Any, args: Any, *more: Any) -> Any:
             self.calls.append(node)
             before = len(of.failures)
 
+            if not of.quiet and all(fact for _, fact in args):
+                self.happen.add(node)
+
             try:
-                return call(of, node, *more)
+                return call(of, node, target, args, *more)
             finally:
                 self.calls.pop()
 
@@ -93,10 +99,11 @@ class Watched:
                     if failure.clause == "arity":
                         note(of, "arity", node, failure.contract, of.closed > 0)
 
-        def valued(of: Any, node: Any, *more: Any) -> Any:
-            fact = value(of, node, *more)
+        def valued(of: Any, node: Any, scope: Any, store: Any, *more: Any) -> Any:
+            fact = value(of, node, scope, store, *more)
 
             if not of.quiet and isinstance(node, EntityID):
+                self.entered[node] = self.entered.get(node, False) or store is not None
                 self.reached[node] = self.reached.get(node, False) or bool(fact)
 
             return fact
@@ -119,8 +126,11 @@ class Watched:
 
         return found
 
-    def out_of_reach(self, entity: EntityID, node: EntityID) -> bool:
-        """Whether the walk said that no value comes from here, or from the code around it."""
+    def out_of_reach(self, entity: EntityID, kind: str, node: EntityID) -> bool:
+        """Whether the walk said that a claim of this kind about a node does not matter, because nothing gets there."""
+
+        if kind not in ("result", "guarantees") and node in self.happen:
+            return False
 
         parents = self.parents(entity)
 
@@ -128,9 +138,19 @@ class Watched:
             if node not in parents:
                 return False
 
-            node = parents[node]
+            inside, node = node, parents[node]
+
+            # The walk follows every part of a node, also where nothing arrives. It goes through the end of a
+            # ``let`` or a sequence itself, and stops there if nothing arrives.
+            if self.entered.get(node) and not self.goes_on(node, inside):
+                return False
 
         return not self.reached[node]
+
+    def goes_on(self, node: EntityID, inside: EntityID) -> bool:
+        relation = relation_of(self.state.values[node])
+        return relation.kind == "let" and relation.roles["body"] == inside or (
+            relation.kind == "seq" and relation.roles["items"][-1] == inside)
 
 
 def differences(state: State) -> tuple[int, int, list[str]]:
@@ -155,7 +175,7 @@ def differences(state: State) -> tuple[int, int, list[str]]:
         for one in left:  # claims.sr does not know what can be reached
             kind, at, *_ = one[2]
 
-            if watched.out_of_reach(entity, EntityID(at[2])):
+            if watched.out_of_reach(entity, kind, EntityID(at[2])):
                 dead += 1
             else:
                 wrong.append(f"{entity.value}: contracts.py forgets {kind} at {at[2]}")
@@ -178,6 +198,23 @@ def programs() -> tuple[tuple[str, State], ...]:
     return *found, *((example.name, load(example.program)) for example in EXAMPLES)
 
 
+CLOSURES = """
+fn in_closures(a):
+    closure(x, y) captures(a): {one} if x < y else [closure() captures(x, y): {two}, {three}]
+"""
+
+
+def with_closures(rng: random.Random, state: State, text: str) -> str:
+    """A program with one more function, which calls others in closures. The generators write none."""
+
+    def call() -> str:
+        name = rng.choice(functions_of(state))
+        params = _definition_of(state.values[name]).params
+        return f"{name.value}({', '.join(rng.choice(('x', 'y', 'x + 1', '3', '[x, y]')) for _ in params)})"
+
+    return text + CLOSURES.format(one=call(), two=call(), three=call())
+
+
 def random_programs(seed: int, count: int) -> Iterator[State]:
     """Programs of both generators for contracts, also those that are refused."""
 
@@ -198,9 +235,11 @@ def random_programs(seed: int, count: int) -> Iterator[State]:
             text = (conditions_fuzz.Tight if at % 5 == 2 else conditions_fuzz.Mixed)(rng).program()
 
         try:
-            yield load(parse(text))
+            state = load(parse(text))
         except SourceError:  # a mistake of the writer
-            pass
+            continue
+
+        yield load(parse(with_closures(rng, state, text)))
 
 
 SMALL = """\
@@ -212,6 +251,34 @@ fn free(x, y):
     x
 
 """
+
+
+# Code of every kind that holds other code. Something arrives at each claim in it.
+KINDS = {
+    "the first item of a sequence": "need(a, 2, 3)\n    need(1, 2, 3)",
+    "a let": "let b = need(a, 2, 3)\n    let c = need(b, 2, 3)\n    need(c, 2, 3)",
+    "both branches and the condition": "need(a, 2, 3) if need(a, 1, 2) < 4 else need(a, 3, 4)",
+    "operands": "need(a, 2, 3) + need(need(a, 1, 2), 3, 4)",
+    "a list": "[need(a, 2, 3), [need(a, 1, 2)]]",
+    "a catch": "catch(need(a, 2, 3))",
+    "an error": "catch(raise(\"odd\", need(a, 2, 3)))",
+    "a closure": "closure(x) captures(a): need(x, x, a) if need(x, 1, 2) < a else need(a, x, 2)",
+    "a closure in a closure": "closure(x) captures(a): closure() captures(x): need(x, 2, 3)",
+    "a cell": "total = need(a, 2, 3)",
+    "a call of a closure": "apply(closure(x) captures(): x, [need(a, 2, 3)])",
+    "a call of a name": "let g = closure(x) captures(): x\n    g(need(a, 2, 3))",
+    "a hole": "quote(x + unquote(need(a, 2, 3)))",
+    "a new version": "activate(free = need(a, 2, 3))",
+    "a trial": "trial(free(need(a, 2, 3), 1), free = need(a, 1, 2))",
+    "each end": "if a < 1:\n        let b = a\n        b\n    else:\n        need(a, 2, 3)\n        2",
+    "too few arguments": "raw((\"call\", \"need\", (\"arg\", \"a\")))",
+    "too few in a closure": "raw((\"closure\", (\"x\",), (), (\"call\", \"need\", (\"arg\", \"x\"))))",
+}
+
+
+def each_kind() -> Iterator[tuple[str, State]]:
+    for name, body in KINDS.items():
+        yield name, load(parse(f"cell total: int = 0\n{SMALL}fn f(a: int in 0..){' -> int' if name == 'each end' else ''}:\n    {body}\n"))
 
 
 class Claims(unittest.TestCase):
@@ -300,20 +367,77 @@ class Claims(unittest.TestCase):
         self.assertGreater(total, 300)
         self.assertGreater(unreached, 0)
 
+    def test_each_kind_of_code(self) -> None:
+        for name, state in each_kind():
+            with self.subTest(name=name):
+                count, dead, wrong = differences(state)
+                self.assertEqual((0, []), (dead, wrong))
+                self.assertGreater(count, 2)
+
+    def test_closures_are_compared(self) -> None:
+        found = [claim for state in random_programs(401, 20) for claim in listed(state, EntityID("in_closures"))]
+        self.assertGreater(len(found), 20)
+
     def test_a_forgotten_claim_is_found(self) -> None:
-        """Each of these mistakes in contracts.py would let a wrong program pass."""
+        """Each of these mistakes in contracts.py could let a wrong program pass."""
 
-        state = load(parse(SMALL + "fn f(a: int) -> int:\n    let b = need(1, 2, 3)\n    if a < 0:\n        b\n    else:\n        a\n"))
-        self.assertEqual([], differences(state)[2])
-        value = contracts._Walk.value
+        walk = contracts._Walk
+        value, operation, closure, call, learn, required = (
+            walk.value, walk.operation, walk.closure, walk.call, walk.learn, walk.required)
 
-        def one_branch(of: Any, node: Any, scope: Any, store: Any, tail: bool = False) -> Any:
-            kind = of.node(node).kind
-            return value(of, node, scope, store, tail and kind != "arg")
+        def one_end(of: Any, node: Any, scope: Any, store: Any, tail: bool = False) -> Any:
+            return value(of, node, scope, store, tail and of.node(node).kind != "let")
 
-        for name, mistake in (("required", lambda *_: None), ("value", one_branch)):
-            with self.subTest(name=name), mock.patch.object(contracts._Walk, name, mistake):
-                self.assertIn("forgets", str(differences(state)[2]))
+        def last_item(of: Any, node: Any, *more: Any) -> Any:
+            relation = of.node(node)
+            return value(of, relation.roles["items"][-1] if relation.kind == "seq" else node, *more)
+
+        def no_else(of: Any, node: Any, truth: bool, *more: Any) -> Any:
+            return learn(of, node, truth, *more) if truth or of.quiet else None
+
+        def no_arity(of: Any, *more: Any) -> Any:
+            fact = call(of, *more)
+            of.failures = [one for one in of.failures if one.clause != "arity"]
+            return fact
+
+        def without(kind: str) -> Any:
+            """The operands of one kind of node are not followed."""
+
+            return lambda of, node, relation, *more: (
+                facts.ANY if relation.kind == kind else operation(of, node, relation, *more))
+
+        def and_no_value(kind: str) -> Any:
+            return lambda of, node, relation, *more: () if relation.kind == kind else operation(of, node, relation, *more)
+
+        mistakes = {
+            "a condition": ("required", lambda *_: None),
+            "a condition in a closure": ("required", lambda of, *more: None if of.closed else required(of, *more)),
+            "an end of a function": ("value", one_end),
+            "items of a sequence": ("value", last_item),
+            "an else": ("learn", no_else),
+            "the number of arguments": ("call", no_arity),
+            "a closure": ("closure", lambda *_: None),
+            "a closure in a closure": ("closure", lambda of, *more: None if of.closed else closure(of, *more)),
+            **{f"operands of {kind}": ("operation", without(kind))
+               for kind in ("tuple", "add", "catch", "write", "apply", "applyv", "quote", "activate", "trial", "raise")},
+            "operands of an error that gives no value": ("operation", and_no_value("raise")),
+        }
+
+        for name, (method, mistake) in mistakes.items():
+            with self.subTest(mistake=name), mock.patch.object(walk, method, mistake):
+                found = [differences(state) for _, state in each_kind()]
+                self.assertTrue(any(dead or wrong for _, dead, wrong in found))
+
+    def test_code_that_contains_itself(self) -> None:
+        state = load(parse("fn f(a):\n    a + 1\n"))
+        node = state.values[EntityID("f/0.0")]
+        relation = relation_of(node)
+        left = {**relation.roles, "left": node.entity}
+        circle = State.create({**state.values, node.entity: Value.create(
+            node.entity, Relation(relation.kind, left, relation.payload))})
+
+        with self.assertRaisesRegex(ValueError, "contains itself"):
+            described(circle, EntityID("f"))
 
     def test_something_that_is_no_description(self) -> None:
         with self.assertRaises(LanguageError):
