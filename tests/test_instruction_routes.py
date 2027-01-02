@@ -12,13 +12,14 @@ import re
 import unittest
 from pathlib import Path
 
-from experiments import native_functions, native_programs
+from experiments import native_contracts, native_functions, native_programs
 from shear import EntityID, bytecode, machine
 from shear.examples import vm
 from shear.instructions import COUNT, INSTRUCTIONS, LENGTH
 from shear.lang import NODE_KINDS, _definition_of, load
 from shear.relations import relation_of
 from shear.syntax import parse
+from tests.native_functions_harness import Program
 from tests.test_operations import dispatched
 
 DOC = Path(__file__).resolve().parents[1] / "docs" / "bytecode.md"
@@ -146,6 +147,31 @@ class InstructionRoutes(unittest.TestCase):
         }
         self.assertEqual(used, self.column(2))
         native_programs.translate(functions)  # or Refused
+
+    def test_native_code_refuses_calls_that_are_checked_when_they_happen(self):
+        text = """
+fn g(a: int, b: int) -> int:
+    with {
+        requires: a < b,
+        on_unknown: check,
+    }
+    1
+fn proven(a: int) -> int:
+    g(a, a + 1)
+fn unknown(a: int, b: int) -> int:
+    g(a, b)
+fn other(a: int) -> int:
+    a
+"""
+        state = load(parse(text))
+
+        for names in (["g"], ["g", "proven"], ["unknown", "g"]):
+            for collect in (Program, lambda state, names: native_contracts.limits(state, [*map(EntityID, names)])):
+                with self.assertRaisesRegex(ValueError, "g allows calls that are not proven"):
+                    collect(state, names)
+
+        # Native code that calls a function which was left out answers "unsupported" there.
+        native_programs.translate(Program(state, ["other"]).functions)
 
 
 if __name__ == "__main__":
