@@ -67,7 +67,7 @@ push run what the change affects:
 | --- | --- |
 | a module in `shear/` | its tests, `tests.test_corpus` and the golden comparison |
 | the parser, the printer or types in text | the two `types_text` commands below |
-| how contracts are checked | `tests.checked_types_fuzz`, `tests.conditions_fuzz`, `tests.test_claims` and `tests.claims_fuzz` |
+| how contracts are checked | `tests.checked_types_fuzz`, `tests.conditions_fuzz`, `tests.test_claims`, `tests.claims_fuzz`, `tests.test_shapes` and `tests.shapes_fuzz` |
 | the native translator or `programs/` | `tests.native_checks`, `tests.test_programs` |
 | `experiments/contracts.py`, `experiments/shapes.py` | `tests.contracts_acceptance`, and two that CI does not run: `tests.shapes_acceptance`, `tests.contracts_fuzz` |
 | `shear/compiler.sr` | `python3 -m shear.hosted_bootstrap.seed_cli --write`, then `tests.test_self_hosting`, `tests.test_hosted_pipeline`, `tests.types_text_acceptance`, `tests.native_built_acceptance` |
@@ -132,6 +132,12 @@ semantic and security gates.
   And the one that compares which claims there are, also after changing `shear/claims.sr`:
 
       python3 -B -m tests.claims_fuzz [SEED] [PROGRAMS]
+
+  And the one for the rules that confirm ranges, kinds and shapes, also after changing `shear/shapes.sr`. With the LLVM
+  tools, the second one checks whole functions:
+
+      python3 -B -m tests.shapes_fuzz [SEED] [TIMES]
+      python3 -B -m tests.native_shapes_acceptance [--seed SEED] [--programs PROGRAMS]
 
 - Every ordinary `tests/test_*.py` module must appear in exactly one lane in
   `tests/lanes.py`. Adding a test module without assigning it to a lane, listing
@@ -226,6 +232,8 @@ semantic and security gates.
   (`docs/experimental/GH-391.md`). Change both together: `tests/test_proofs.py` compares them.
 - `claims.py`, `claims.sr`: list every claim that contracts make about a function, as a second opinion about `contracts`
   (`docs/experimental/GH-401.md`). `claims.py` only describes the code. Only tests use them.
+- `shapes.py`, `evidence.py`, `shapes.sr`: `evidence` writes down what `contracts` finds about the value of each node, and
+  `shapes.sr` checks it (`docs/experimental/GH-406.md`). `shapes.py` describes types and code for it. Only tests use them.
 - `explain/`: prints the contracts of a program and how each claim is established, by observing
   the walk of `contracts`. `python3 -m shear.explain FILE.sr ...`.
 - `command.py`: runs a function of a program in one or more files.

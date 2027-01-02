@@ -25,6 +25,7 @@ from shear.contracts import check_state
 from shear.lang import load
 from shear.syntax import parse
 from tests import native_functions_harness as native
+from tests.native_compiler_acceptance import deepest
 from tests.test_programs import program
 
 LISTS = """
@@ -610,7 +611,9 @@ def built(state, names, directory, translator=native_contracts):
                 return ("refused", error.function, error.node, str(error)), {}
             return ("image", image.ir, image.symbols, image.limited), {}
 
-    return made, native.translate(Given(), made, directory)
+    image = native.translate(Given(), made, directory)
+    assert deepest(image) <= native.STACK, deepest(image)  # of the real frames. The translator only estimates them
+    return made, image
 
 
 def examine(image, name, args, expected, need, kept=True, entrance=tuple):

@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
+- GH-406. Check [ranges, kinds and shapes](docs/experimental/GH-406.md) with a SHEAR program. Python writes down what it finds about the value of each node, and `shear/shapes.sr` confirms it, so a mistake in the search is found. Of 3,701 claims here 3,491 are confirmed, the others need relations between integers. The native translator estimates stack use more closely. Loading a program does not change.
 - GH-404. Refuse a program with types in which a function uses [code of another function](docs/checked_types.md#1-meaning). Calls in such code were not checked. Only a graph built by hand can have it, never program text.
 - GH-401. List [every claim that contracts make](docs/experimental/GH-401.md) with a SHEAR program, so that one that `contracts.py` forgets is found. Both agree on all programs here and on random ones, also as native code. Loading a program does not change.
 - GH-395. Write [the compiler as a program with types](docs/experimental/GH-395.md). `shear/compiler.sr` replaces the Python code that built it, and the hosted route compiles with it. Its contracts are proven when it is pinned and in the tests, and it compiles itself as native code. Its pinned identity changed once. The first compiler stays as text, and the tests compare both.

@@ -26,6 +26,7 @@ each other; calls nest at most CHAIN deep; native stack use is bounded at
 translation and excess is refused.
 """
 import ctypes
+import re
 from dataclasses import dataclass, replace
 from functools import partialmethod
 from hashlib import sha256
@@ -49,6 +50,9 @@ RESERVE = 512  # for the libc leaf calls and whatever enters the image
 # the few temporaries of an error exit. Addresses at constant offsets and branch
 # flags are folded into their users, so they take no slot.
 OVERHEAD, ALLOCAS = 128, 96
+# In large routines few of the values are needed at once. LLVM may keep a value that the code
+# would read again, so twice as many are counted. The tests compare with the real frames.
+SMALL, KEPT = 32, 2
 EQUAL_STACK = 3 * 8 * NESTING + OVERHEAD
 
 
@@ -262,6 +266,52 @@ class Module:
         return V("6", pointer, TUPLE, len(items), src=("items", items))
 
 
+def alive(blocks):
+    """The largest number of values that are needed at the same time in the blocks of a routine."""
+    sources, uses, follows, ends = {}, {}, {}, {}
+
+    def named(text):
+        found = set()
+        for name in re.findall(r"(?<!label )%[\w.]+", text):
+            # An address may be worked out again, from the value behind it.
+            found |= {name, *sources.get(name, ())}
+        return found
+
+    for label, lines in blocks:
+        uses[label], follows[label] = [], re.findall(r"label %([\w.]+)", lines[-1]) if lines else []
+        for line in lines:
+            made, found, expression = line.partition(" = ")
+            if not found or not made.startswith("%"):
+                uses[label].append((None, named(line)))
+            elif expression.startswith("phi "):
+                uses[label].append((made, set()))
+                for value, before in re.findall(r"\[ ([^,\]]+), %([\w.]+) \]", expression):
+                    ends.setdefault(before, set()).update(named(value))
+            else:
+                names = named(expression)
+                if expression.startswith("getelementptr"):
+                    sources[made] = frozenset(names)
+                uses[label].append((made, names))
+    made = {name for rows in uses.values() for name, _ in rows if name}
+    before, most, todo = {label: frozenset() for label in uses}, 0, list(uses)
+    callers = {label: [] for label in uses}
+    for one, after in follows.items():
+        for label in after:
+            callers[label].append(one)
+    while todo:
+        label = todo.pop()
+        needed = {*ends.get(label, ()), *(name for after in follows[label] for name in before.get(after, ()))} & made
+        for name, names in reversed(uses[label]):
+            most = max(most, len(needed | {name} if name else needed))
+            needed.discard(name)
+            needed |= names & made
+        most = max(most, len(needed))
+        if needed != before[label]:
+            before[label] = frozenset(needed)
+            todo += callers.get(label, ())
+    return most
+
+
 class Body:
     """One LLVM routine: the dry run of a function, or its storing run."""
 
@@ -275,6 +325,7 @@ class Body:
         self.closed, self.rest = dry and unit.loop and unit.uniform, False
         self.slots, self.widest, self.deep, self.cold = 0, 0, 0, False
         self.guards, self.deepest = frozenset(), None
+        self.alive = None  # how many values are needed at once, if that was counted
         self.open("entry")
 
     # -- IR primitives
@@ -300,7 +351,8 @@ class Body:
 
     def frame(self):
         scratch = self.unit.peak if self.dry else 0
-        return ALLOCAS + 16 * self.widest + scratch + 8 * self.slots + OVERHEAD
+        slots = self.slots if self.alive is None else min(self.slots, KEPT * self.alive)
+        return ALLOCAS + 16 * self.widest + scratch + 8 * slots + OVERHEAD
 
     def limit(self, node):
         if self.frame() > FRAME or self.frame() + self.deep > STACK - RESERVE:
@@ -1106,6 +1158,8 @@ class Body:
             header[:0] = [f"{v} = phi i64 {', '.join(self.incoming[i][side])}" for i in range(count)
                           for side, v in enumerate((f"%t{i}", f"%p{i}"))]
             self.slots += 2 * count
+        if self.slots > SMALL:
+            self.alive = alive(self.blocks)
         self.limit(self.deepest or Node("mk", unit.root))
         if self.dry:
             self.allocas += [f"%scratch = alloca [{unit.peak} x i8], align 8",

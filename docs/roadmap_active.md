@@ -43,7 +43,7 @@ searches and writes down what it found, and a small SHEAR program checks it. Why
 needs it anyway, and it need not be trusted if its answers are checked. Step 8 has three parts:
 
 - A: a SHEAR program lists every claim. [Done](experimental/GH-401.md).
-- B: Python writes down a fact for each node, such as "an integer from 0". SHEAR checks ranges, kinds and shapes.
+- B: Python writes down a fact for each node, such as "an integer from 0". SHEAR checks ranges, kinds and shapes. [Done](experimental/GH-406.md).
 - C: SHEAR makes the relations between integers itself, from the conditions around a place, and then calls the checker of step 6.
 
 Three things that waited for step 6 are due too: the questions above, and two of the open points below, about cells and functions as
