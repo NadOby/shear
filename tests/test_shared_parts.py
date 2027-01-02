@@ -263,7 +263,7 @@ class ComparisonTests(unittest.TestCase):
             pass
 
         self.assertTrue(canonical_equal(canonicalize((Number(1),)), canonicalize((1,))))
-        self.assertFalse(canonical_equal(canonicalize((Number(1),)), canonicalize((2,))))
+        self.assertIs(canonical_equal(canonicalize((Number(1),)), canonicalize((2,))), False)
 
     def test_numbers_that_the_host_does_not_print(self) -> None:
         self.assertFalse(canonical_equal(canonicalize(("\ud800",)), canonicalize(("\ud801",))))
