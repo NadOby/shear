@@ -606,6 +606,160 @@ class Refusals(unittest.TestCase):
     def check(self, node: Any, found: Any, names: Any = EMPTY, outer: Any = SAME, ground: Any = None, tail: bool = False) -> bool:
         return self.ask("check", node, found, names, outer, ground or self.ground(), tail, 200)
 
+    def test_evidence_in_the_wrong_form(self) -> None:
+        """For each kind of code: evidence for other code, without a part, with a wrong part, or for another result."""
+
+        one, two = (value(1), seen(is_now(1))), (value(2), seen(is_now(2)))
+        no = value(1), seen(is_now(2))  # false
+        both = ("gives", (TRUE, FALSE), ()), seen((TRUE, FALSE))
+        pair = (("list", (2, (), (is_now(1), is_now(2)))),)
+        names = bound(EMPTY, a=1, b=(is_now(3), op("add", value(1), value(2))), t=(pair, None))
+        g, free = EntityID("g"), EntityID("free")
+        contract = g, ("x", "y"), (is_now(1), (("range", 0, 9),)), is_now(7), op("lt", name("x"), name("y")), op("eq", name("result"), value(7))
+        ground = self.ground(contract)
+        less = "shown", seen(ONLY_TRUE, seen(is_now(1)), seen(is_now(2)))
+
+        def goes(part: Any) -> Any:
+            return "goes", part[1], ()
+
+        # The code, its evidence from that of its parts, the parts, and another result.
+        made = [
+            (lambda: name("a"), lambda: seen(is_now(1)), (), lambda: seen(is_now(2))),
+            (lambda: name("b"), lambda: seen(is_now(3), seen(is_now(3), one[1], two[1])), (),
+             lambda: seen(is_now(3), seen(is_now(3), one[1], one[1]))),
+            (lambda x, y: ("let", "c", x[0], y[0]), lambda x, y: seen(is_now(2), x[1], y[1]), (one, two),
+             lambda x, y: seen(is_now(1), x[1], y[1])),
+            (lambda x, y: ("seq", (x[0], y[0])), lambda x, y: seen(is_now(2), x[1], y[1]), (one, two),
+             lambda x, y: seen(is_now(1), x[1], y[1])),
+            (lambda x, y: op("add", x[0], y[0]), lambda x, y: seen(is_now(3), x[1], y[1]), (one, two),
+             lambda x, y: seen(is_now(2), x[1], y[1])),
+            (lambda x, y: op("tuple", x[0], y[0]), lambda x, y: seen(pair, x[1], y[1]), (one, two),
+             lambda x, y: seen((("list", (2, (), (is_now(2), is_now(1)))),), x[1], y[1])),
+            (lambda x: ("gives", is_now(5), (x[0],)), lambda x: seen(is_now(5), x[1]), (one,), lambda x: seen(is_now(4), x[1])),
+            (lambda x: ("kept", (("range", 1, 5),), x[0]), lambda x: seen(is_now(1), x[1]), (one,), lambda x: seen(is_now(5), x[1])),
+            (lambda x: ("fails", (x[0],)), lambda x: seen((), x[1]), (one,), None),
+            (lambda x, y, z: ("if", x[0], y[0], z[0]), lambda x, y, z: ("branch", (("range", 1, 2),), x[1], goes(y), goes(z)),
+             (both, one, two), lambda x, y, z: ("branch", is_now(1), x[1], goes(y), goes(z))),
+            (lambda x, y: ("call", g, (x[0], y[0])), lambda x, y: ("calls", is_now(7), (False, False), less, ("open",), (x[1], y[1])),
+             (one, two), lambda x, y: ("calls", is_now(8), (False, False), less, ("open",), (x[1], y[1]))),
+            (lambda x: ("call", free, (x[0],)), lambda x: ("calls", ANYTHING, (False,), ("open",), ("open",), (x[1],)), (one,),
+             lambda x: ("calls", is_now(1), (False,), ("open",), ("open",), (x[1],))),
+        ]
+        right = [(code(*parts), found(*parts)) for code, found, parts, _ in made]
+
+        for (code, found, parts, other), (node, evidence) in zip(made, right):
+            with self.subTest(node=node):
+                self.assertTrue(self.check(node, evidence, names, ground=ground))
+
+                # Any shape is true for code without a value.
+                for _, strange in right if node[0] != "fails" else ():
+                    if strange[0] != evidence[0] or len(strange[-1]) != len(evidence[-1]):
+                        self.assertFalse(self.check(node, strange, names, ground=ground), strange)
+
+                if other is not None:
+                    self.assertFalse(self.check(node, other(*parts), names, ground=ground))
+
+                for at in range(len(parts)):
+                    changed = [*parts[:at], (parts[at][0], no[1] if parts[at] is one else one[1]), *parts[at + 1:]]
+                    self.assertFalse(self.check(node, found(*changed), names, ground=ground), at)
+
+                if isinstance(evidence[-1], tuple) and parts and evidence[0] != "branch":
+                    self.assertFalse(self.check(node, (*evidence[:-1], evidence[-1][:-1]), names, ground=ground))
+
+        self.assertFalse(self.check(("seq", ()), seen(()), names))
+        self.assertFalse(self.check(("kept", (("range", 1, 5),), value(1)), seen(is_now(2), no[1]), names))
+        self.assertFalse(self.check(name("b"), seen(is_now(4), right[1][1][2][0]), names))
+        self.assertFalse(self.check(value(1), ("end", no[1], False, ("open",)), names, tail=True))
+        self.assertTrue(self.check(*right[2], names))
+        self.assertFalse(self.check(*right[2], names, EMPTY))  # a condition has no `let`
+
+        # The claims of a call.
+        call, (_, out, open_, needed, _, parts) = right[10]
+
+        for changed in (
+                ("calls", out, open_, ("shown", seen(ONLY_TRUE, seen(is_now(0)), seen(is_now(2)))), ("open",), parts),
+                ("calls", out, (False,), needed, ("open",), parts), ("calls", out, (), needed, ("open",), parts)):
+            self.assertFalse(self.check(call, changed, names, ground=ground))
+
+        for args, open_, answer in (((two, two), (False, False), False), ((two, two), (True, False), True), ((two, two), (False, True), False)):
+            found = "calls", out, open_, ("open",), ("open",), tuple(part for _, part in args)
+            self.assertEqual(answer, self.check(("call", g, tuple(code for code, _ in args)), found, names, ground=ground), open_)
+
+        short = (*contract[:2], contract[2][:1], *contract[3:])
+        self.assertFalse(self.check(*right[10], names, ground=self.ground(short)))
+
+    def test_reasons(self) -> None:
+        """Why a condition has one answer, or a name its new shape."""
+
+        names = bound(EMPTY, a=((("range", 0, 2),), None), b=1)
+        low, high = (("range", 0, 1),), is_now(2)
+        less = op("lt", name("a"), value(3))
+
+        def shown(union: Any, answer: Any = ONLY_TRUE, limit: int = 3) -> Any:
+            return "shown", seen(answer, seen(union), seen(is_now(limit)))
+
+        def cases(unions: Any, proofs: Any, of: str = "a") -> Any:
+            return "cases", of, False, WHOLE, unions, proofs
+
+        whole = (("range", 0, 2),)
+
+        for answer, proof, wanted, of, shape in (
+                (True, shown(whole), True, None, None), (False, shown(whole), False, None, None), (False, shown(whole, (FALSE,)), False, None, None),
+                (False, shown(whole, (TRUE, FALSE)), True, None, None), (False, ("open",), True, None, None),
+                (False, ("stays",), True, None, None), (True, ("stays",), True, "a", whole), (True, ("stays",), True, "b", low),
+                (False, ("stays",), True, "a", low), (False, ("stays",), True, "nobody", whole),
+                (True, cases((whole,), (shown(whole),)), True, None, None), (False, cases((low,), (shown(low),)), True, None, None),
+                (False, cases((whole,), ()), True, None, None), (False, cases((whole, whole), (shown(whole), ("open",))), True, None, None),
+                (False, cases((whole, whole), (("open",), shown(whole))), True, None, None),
+                (False, cases((whole, whole), (shown(whole),)), True, None, None), (False, cases((whole,), (shown(whole),), "nobody"), True, None, None),
+                (False, cases((), ()), True, None, None)):
+            found = self.ask("proven", less, wanted, False, proof, of, shape, names, SAME, self.ground(), 200)
+            self.assertEqual(answer, found, (proof, wanted, of, shape))
+
+        # A way through an `if` that is never taken, and one in which a name has a smaller shape.
+        ask, one = op("lt", name("a"), value(2)), seen((TRUE, FALSE), seen(whole), seen(is_now(2)))
+        never = cases((low, high), (shown(low, limit=2), shown(high, (FALSE,), 2)))
+        split = lambda yes: ("cases", "a", False, WHOLE, (whole,), (yes,))
+
+        for answer, cond, yes, no in (
+                (True, one, ("goes", seen(whole), ()), ("goes", seen(whole), ())),
+                (False, one, ("goes", seen(low), ()), ("goes", seen(whole), ())), (False, one, ("goes", seen(whole), ()), ("goes", seen(high), ())),
+                (False, one, ("never", ("open",)), ("goes", seen(whole), ())), (False, one, ("goes", seen(whole), ()), ("never", never)),
+                (False, one, ("goes", seen(low), (("a", low, ("open",)),)), ("goes", seen(whole), ())),
+                (False, one, ("goes", seen(low), (("a", low, ("stays",)),)), ("goes", seen(whole), ())),
+                (False, one, ("goes", seen(low), (("a", low, split(shown(whole, (FALSE,), 2))),)), ("goes", seen(whole), ()))):
+            found = "branch", whole, cond, yes, no
+            self.assertEqual(answer, self.check(("if", ask, name("a"), name("a")), found, names), (yes, no))
+
+    def test_when_a_condition_has_a_value(self) -> None:
+        both, any_ = (TRUE, FALSE), ANYTHING
+        a, good, stops = name("a"), ("gives", both, ()), ("gives", both, (("fails", ()),))
+        yes, maybe = seen(both), ("goes", seen(both), ())
+
+        def total(node: Any, found: Any) -> bool:
+            return self.ask("is_total", node, found, (EVERYTHING,), 99)
+
+        for answer, parts in ((True, (good, good, good)), (False, (stops, good, good)), (False, (good, stops, good)), (False, (good, good, stops))):
+            self.assertEqual(answer, total(("if", *parts), ("branch", both, yes, maybe, maybe)), parts)
+            self.assertEqual(answer or parts[2] is stops, total(op("eq", *parts[:2]), seen(both, yes, yes)))
+
+        # A way that is not taken can stop.
+        self.assertTrue(total(("if", good, stops, good), ("branch", both, seen((FALSE,)), maybe, maybe)))
+        self.assertTrue(total(("if", good, good, stops), ("branch", both, seen(ONLY_TRUE), maybe, maybe)))
+        self.assertFalse(total(op("eq", a, a), seen(both, yes)))
+        number, listed = (("range", None, None),), (("list", (None, any_, (any_,))),)
+        types = EVERYTHING, listed
+
+        for answer, kind, *parts in (
+                (True, "len", listed), (True, "len", (("kind", "map"),)), (False, "len", number), (False, "len", any_), (False, "power", listed),
+                (True, "add", number, number), (False, "add", number, any_), (False, "add", any_, number), (True, "lt", number, number),
+                (True, "concat", listed, listed), (False, "concat", any_, listed), (False, "concat", listed, any_),
+                (True, "item", listed, is_now(0)), (False, "item", listed, is_now(1)), (False, "item", listed, number), (False, "item", any_, is_now(0)),
+                (True, "item", (("name", 1),), is_now(0)), (False, "item", (("name", 1),), is_now(1)), (False, "item", (("name", 7),), is_now(0)),
+                (False, "item", listed * 2, is_now(0)), (False, "item", listed, is_now(0), is_now(0)),
+                (False, "slice", number, number, number), (True, "eq", any_, any_), (True, "tuple", any_), (True, "inspect", any_)):
+            self.assertEqual(answer, self.ask("has_value", kind, tuple(map(seen, parts)), types, 99), (kind, parts))
+
     def test_no_steps_left(self) -> None:
         """Each rule gives the careful answer, whatever it is asked about."""
 
@@ -874,6 +1028,28 @@ class Refusals(unittest.TestCase):
         self.assertTrue(self.ask("changed", named, (("list", (None, (*number, *text), ())),), change, 0, types, 99))
         self.assertFalse(self.ask("changed", named, types[1], change, 0, types, 99))
         self.assertFalse(self.ask("changed", (("name", 2),), types[1], change, 0, types, 99))
+
+        made = seen(is_now(1)), seen(text)
+
+        for answer, top, *items in (
+                (True, 2, is_now(1), text), (False, 2, text, text), (False, 2, is_now(1), number), (False, 1, is_now(1)),
+                (False, None, is_now(1), text, text), (True, None), (False, 1)):
+            out = ("list", (top, ANYTHING, tuple(items))),
+            self.assertEqual(answer, self.ask("operation_in", "tuple", (), made, out, EMPTY, (EVERYTHING,), 99), out)
+
+        for answer, left, right, out in (
+                (True, is_now(1), is_now(1), ONLY_TRUE), (False, is_now(1), is_now(1), (FALSE,)), (True, is_now(1), text, (FALSE,)),
+                (False, number, number, ONLY_TRUE), (False, number, number, (FALSE,)), (True, number, number, (TRUE, FALSE))):
+            self.assertEqual(answer, self.ask("operation_in", "eq", (), (seen(left), seen(right)), out, EMPTY, (EVERYTHING,), 99), (left, right, out))
+
+        for kind, codes, count in (("add", 2, 0), ("add", 2, 3), ("slice", 2, 3), ("slice", 3, 2), ("slice", 3, 4)):
+            args = (value(1),) * codes, (seen(is_now(1)),) * count
+            self.assertFalse(self.ask("operation_in", kind, *args, ANYTHING, EMPTY, (EVERYTHING,), 99), (kind, codes, count))
+
+        types = EVERYTHING, is_now(1), text, is_now(1)
+
+        for answer, left, right in ((True, 1, 1), (False, 1, 2), (False, 2, 1), (True, 1, 3)):
+            self.assertEqual(answer, self.ask("inside", (("name", left),), (("name", right),), types, 0, 99))
 
         for answer, one_ in (
                 (True, is_now(1)), (False, number), (False, INT_FROM_0), (False, (("range", None, 0),)), (False, ()), (False, two),
