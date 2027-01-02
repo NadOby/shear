@@ -31,11 +31,16 @@ parameters. Every other clause keeps its default.
 | `guarantees` | what the function returns at this place satisfies its result type | `function` |
 | `arity` | the call has the right number of arguments | `caller` |
 | `removed` | a function with types that running code calls still exists | `caller` |
-| `signature` | the types belong to a function with these parameters | `function` |
+| `signature` | the types belong to a function with these parameters, and the function owns all of its code | `function` |
 
 The checker looks at functions that have types or call one that has. It reads the calls in
 the code, since a link table that was edited apart need not list them. Programs without
 types on function lines are not looked at.
+
+In a program with types, each function must own [all of its nodes](graph_form.md#4-node-identity-and-ownership). Program text
+always gives such a graph, but one built by hand may not. Why refuse it? The checker looks at the nodes that a function owns, so it
+would miss a call in other code, or a change of it. The hosted route refuses to run such code too.
+Defining the function again gives it code of its own.
 
 ## 2. How a claim is proven
 

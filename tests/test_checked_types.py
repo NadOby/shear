@@ -16,9 +16,13 @@ from shear.constraints import (
 from shear.contracts import check_state
 from shear.lang import Function, LanguageError, define, links, load, run
 from shear.reconcile import ReconcileError, reconcile
+from shear.operations import CODE_ROLES
 from shear.relations import Relation, relation_of
+from shear.state import State
 from shear.syntax import parse, render_program
 from shear.transforms import transform_with_mapping
+from shear.values import Value
+from tests.test_claims import each_kind
 
 TREE = """\
 type Tree =
@@ -569,6 +573,77 @@ class ReviewTests(Case):
         broken = Relation(held.kind, {"function": (E("need"),)}, held.payload)
         failures = check_state(changed(state, {entity: broken}))
         self.assertEqual([(one.clause, one.where) for one in failures], [("signature", (entity, entity))])
+
+    def test_code_that_belongs_to_another_function(self):
+        """Nobody would see a call in it, or a change of it (GH-404). Only a graph built by hand has such code."""
+        state = program(NEED + "fn g(x: int in 0..) -> int:\n    need(x)\nfn m(x):\n    x\nfn h() -> int:\n    need(2)\n")
+        definition, call = (relation_of(state.values[E(name)]) for name in ("m", "h/0.0"))
+        body = Relation(definition.kind, {**definition.roles, "body": E("g/0.0")}, definition.payload)
+        argument = Relation(call.kind, {**call.roles, "args": (E("m/0.0"),)}, call.payload)
+        for entity, content, function, node in ((E("m"), body, "m", "g/0.0"), (E("h/0.0"), argument, "h", "m/0.0")):
+            wrong = changed(state, {entity: content})
+            for _ in range(2):  # the second answer is remembered
+                failure, = check_state(wrong)
+                self.assertEqual(("signature", E(function), (E(function), E(function)), "function"),
+                                 (failure.clause, failure.contract, failure.where, failure.must_fix))
+                self.assertIn(f"{function} has the code {node}, which it does not own", str(failure))
+            with self.assertRaises(ContractRejected):
+                Runtime(wrong)
+        # A program without contracts is not looked at.
+        self.assertEqual((), check_state(changed(load(parse("fn g(x):\n    x\nfn m(x):\n    x\n")), {E("m"): body})))
+
+    def test_every_place_for_code(self):
+        """In each operation, each place that holds code can hold that of another function."""
+        seen = set()
+        for name, state in each_kind():
+            foreign = E("free/0.0")
+            for at in state.owned_children(E("f")):
+                node = relation_of(state.values[at])
+                for role in CODE_ROLES.get(node.kind, ()):
+                    held = node.roles[role]
+                    for wrong in (*((*held[:one], foreign, *held[one + 1:]) for one in range(len(held))),) if isinstance(held, tuple) else (foreign,):
+                        seen.add((node.kind, role))
+                        bad = changed(state, {at: Relation(node.kind, {**node.roles, role: wrong}, node.payload)})
+                        with self.subTest(name=name, kind=node.kind, role=role):
+                            self.assertIn("f has the code free/0.0, which it does not own", str(check_state(bad)[0]))
+        self.assertEqual({(kind, role) for kind, roles in CODE_ROLES.items() for role in roles}, seen)
+
+    def test_code_that_the_function_does_not_own_itself(self):
+        """The function has the same nodes in each case, so a remembered answer would hide a wrong one."""
+        state = program("fn need(a: int in 0..) -> int:\n    a\nfn m(x):\n    [need(1), x]\n")
+        self.assertEqual((), check_state(state))
+        owned = {owner: [*nodes] for owner, nodes in state.ownership.items()}
+        for name, literal, inside in (("a node of the function owns it", 1, {E("m/0.3"): [E("m/0.2")]}), ("no owner", 1, {}),
+                                      ("its content changes", "s", {})):
+            rest = {**owned, E("m"): [one for one in owned[E("m")] if one != E("m/0.2")], **inside}
+            values = {**state.values, E("m/0.2"): Value.create(E("m/0.2"), Relation("lit", {}, literal))}
+            contracts._ANSWERS.clear()
+            with self.subTest(name):
+                self.assertIn("m has the code m/0.2, which it does not own", str(check_state(State.create(values, rest))[0]))
+
+    def test_a_program_without_types_can_still_update_itself(self):
+        for update in ("let d = activate(b = fn(): 2)\n    let e = x\n    b()", "let e = x\n    trial(b(), b = fn(): 2)"):
+            state = load(parse(f"fn g(x):\n    x\nfn b():\n    1\nfn m(x):\n    {update}\n"))
+            at, node = next((at, node) for at in state.owned_children(E("m")) if (node := relation_of(state.values[at])).kind == "let"
+                            and relation_of(state.values[node.roles["value"]]).kind == "arg")
+            state = changed(state, {at: Relation("let", {**node.roles, "value": E("g/0.0")}, node.payload)})
+            with self.subTest(update):
+                answer = run(Runtime(state), E("m"), 5, may_activate=True)
+                self.assertIn(2, answer if isinstance(answer, tuple) else (answer,))
+
+    def test_code_of_another_function_that_still_runs(self):
+        """Types in only one of both versions are enough to look at it."""
+        text = "fn need(n):\n    n\nfn g(x):\n    need(x)\nfn m(x):\n    x\n"
+        plain, typed = program(text), program(text.replace("need(n)", "need(n: int) -> int", 1))
+        definition = relation_of(plain.values[E("m")])
+        body = Relation(definition.kind, {**definition.roles, "body": E("g/0.0")}, definition.payload)
+        for name, old, new, wrong in (("types arrive", plain, typed, True), ("types go", typed, plain, True),
+                                      ("no types", plain, plain, False)):
+            contracts._ANSWERS.clear()
+            with self.subTest(name):
+                found = contracts.check_running(changed(old, {E("m"): body}), new, [E("m")])
+                self.assertEqual(["m has the code g/0.0, which it does not own (at m)"] * wrong,
+                                 [str(one).partition("m is still running: ")[2] for one in found])
 
     def test_a_type_cannot_become_a_function(self):
         state = program("type a = int\nfn main():\n    1\n")

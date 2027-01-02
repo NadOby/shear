@@ -33,6 +33,7 @@ from .facts import ANY, BOOL, INT, SATISFIED, UNKNOWN, VIOLATED, Exact, Fact, Ki
 from .identity import EntityID
 from .linear import Form
 from .lang import _decode, _definition_of, _node_at, function_of
+from .operations import CODE_ROLES
 from .relations import relation_of
 from .state import State
 
@@ -490,11 +491,35 @@ class Program:
 
         return self.types.fact(declaration.constraint), self.types.mark(declaration.constraint)
 
-    def concerned(self, entity: EntityID, *others: "Program") -> bool:
-        """Whether a function has types or can call one that has."""
+    def foreign(self, entity: EntityID) -> EntityID | None:
+        """A node in the code of a function that the function does not own, or None.
 
-        if _definition_of(self.state.values[entity]) is None:
+        Who looks at the nodes of a function would not see it, and an answer about the function would be
+        remembered although the node changes.
+        """
+
+        owned = self.state.owned_children(entity)
+        held = {_definition_of(self.state.values[entity]).body}
+
+        for node in owned:
+            relation = relation_of(self.state.values[node])
+
+            for role in CODE_ROLES.get(relation.kind, ()) if relation is not None else ():
+                endpoint = relation.roles.get(role, ())
+                held.update(endpoint if isinstance(endpoint, tuple) else (endpoint,))
+
+        return min(held.difference(owned), default=None)
+
+    def concerned(self, entity: EntityID, *others: "Program") -> bool:
+        """Whether a function has types or can call one that has, or uses code of another function beside such types."""
+
+        programs = self, *others
+
+        if _definition_of(self.state.values[entity]) is None or not any(one.signatures for one in programs):
             return False
+
+        if self.foreign(entity) is not None:
+            return True
 
         # The machine follows the call nodes. The link table need not agree with them.
         targets = {entity}
@@ -505,7 +530,7 @@ class Program:
             if relation is not None and relation.kind == "call":
                 targets.add(relation.roles.get("target"))
 
-        return any(not targets.isdisjoint(program.signatures) for program in (self, *others))
+        return any(not targets.isdisjoint(program.signatures) for program in programs)
 
 
 class _During:
@@ -2082,8 +2107,14 @@ def _answer(program: Program, interface: Any, entity: EntityID) -> Answer:
                for (kind, target), key in answer.used.items()):
             return answer
 
-    walk = _Walk(program, interface, entity)
-    answer = Answer(walk.used, walk.run(), frozenset(walk.checks))
+    if (node := program.foreign(entity)) is None:
+        walk = _Walk(program, interface, entity)
+        answer = Answer(walk.used, walk.run(), frozenset(walk.checks))
+    else:
+        answer = Answer({}, (Failure(
+            "signature", entity, (entity, entity), VIOLATED, "function",
+            note=f"has the code {node.value}, which it does not own"),), frozenset())
+
     answers.append(answer)
     del answers[:-_KEPT_EACH]
 
