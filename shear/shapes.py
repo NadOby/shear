@@ -7,6 +7,7 @@ module only describes. It uses nothing from ``contracts.py`` and ``facts.py``, w
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from .canonical import canonicalize
@@ -30,7 +31,7 @@ FALSE: Shape = ("exact", False, "bool")
 INT: Shape = ("range", None, None)
 TUPLE: Shape = ("list", (None, (ANY,), ()))
 # The kinds whose values have no finer shape.
-PLAIN = ("bytes", "cell", "closure", "constraint", "entity_id", "function", "list", "map", "relation", "str")
+PLAIN = ("bytes", "cell", "closure", "constraint", "entity_id", "function", "list", "map", "relation", "state_id", "str", "version_id")
 EVERYTHING: Union = (*(("kind", kind) for kind in PLAIN), NONE, FALSE, TRUE, INT, TUPLE)
 
 
@@ -131,7 +132,7 @@ class Types:
         """A record or a shape with fields: a tuple, its length, some parts and a rest."""
 
         parts: dict[int, Union] = {}
-        least, top, start, rest = 0, None, None, (ANY,)
+        least, top, start, rest = 0, None, None, (ANY,)  # the items from ``start`` on are like ``rest``
         seen: list[type] = []
 
         for one in constraint.parts:
@@ -149,10 +150,11 @@ class Types:
 
             seen += [type(one)] if not isinstance(one, Part) else []
 
-        count = max([least, *(at + 1 for at in parts), start or 0])
+        least = max([least, *(at + 1 for at in parts)])  # a list without one of the parts does not fit
+        count = max(least, start or 0)
 
-        # A part behind the least length may be missing. Then its type says nothing, and one list cannot say that.
-        if IsKind not in seen or len(set(seen)) != len(seen):
+        # One item cannot be said to have two types.
+        if IsKind not in seen or len(set(seen)) != len(seen) or start is not None and any(at >= start for at in parts):
             raise Inexact(constraint)
 
         items = [parts.get(at, rest if start is not None and at >= start else (ANY,)) for at in range(count)]
@@ -176,40 +178,60 @@ def _name(content: Any) -> str | None:
 def described(types: Types, entity: EntityID) -> Any:
     """The body of a function as ``Code`` in ``shapes.sr``."""
 
-    state = types.state
-    made: dict[EntityID, Any] = {}
-    opened: set[EntityID] = set()
-    body = _definition_of(state.values[entity]).body
-    todo = [body]
+    state, definition = types.state, _definition_of(types.state.values[entity])
+    below: dict[EntityID, tuple[EntityID, ...]] = {}
+    todo, named = [definition.body], Counter(definition.params)
 
-    while todo:  # not by recursion, because code can be nested deeply
-        at = todo[-1]
+    while todo:
+        if (at := todo.pop()) not in below:
+            node = _node_at(state, entity, at)
+            below[at] = _parts_of(node)
+            todo += below[at]
+            named[_name(node.payload) if node.kind == "let" else None] += 1
 
-        if at in made:
-            todo.pop()
+    # The machine refuses a `let` whose name is in scope, so it stops before its parts. Only names that are there twice matter.
+    first = definition.body, frozenset(name for name in definition.params if named[name] > 1)
+    made: dict[Any, Any] = {}
+    opened: set[Any] = set()
+    open_ = [first]
+
+    while open_:  # not by recursion, because code can be nested deeply
+        here = at, scope = open_[-1]
+
+        if here in made:
+            open_.pop()
             continue
 
         node = _node_at(state, entity, at)
-        parts: list[EntityID] = []
-
-        # The code in a closure runs later, with values that are not known here.
-        for role in CODE_ROLES.get(node.kind, ()) if node.kind != "closure" else ():
-            held = node.roles[role]
-            parts += held if isinstance(held, tuple) else (held,)
+        name = _name(node.payload) if node.kind == "let" else None
+        inner = scope | {name} if name is not None and named[name] > 1 else scope
+        parts = [(part, inner if number else scope) for number, part in enumerate(below[at])]  # the value of a `let` is first
 
         if left := [part for part in parts if part not in made]:
-            opened.add(at)
+            opened.add(here)
 
             if not opened.isdisjoint(left):
                 raise ValueError(f"the code of {entity.value} contains itself")
 
-            todo += left
+            open_ += left
             continue
 
-        todo.pop()
-        made[at] = _node(types, node, tuple(made[part] for part in parts))
+        open_.pop()
+        codes = tuple(made[part] for part in parts)
+        made[here] = ("fails", ()) if name in scope else _node(types, node, codes)
 
-    return made[body]
+    return made[first]
+
+
+def _parts_of(node: Any) -> tuple[EntityID, ...]:
+    parts: list[EntityID] = []
+
+    # The code in a closure runs later, with values that are not known here.
+    for role in CODE_ROLES.get(node.kind, ()) if node.kind != "closure" else ():
+        held = node.roles[role]
+        parts += held if isinstance(held, tuple) else (held,)
+
+    return tuple(parts)
 
 
 def _node(types: Types, node: Any, parts: tuple[Any, ...]) -> Any:

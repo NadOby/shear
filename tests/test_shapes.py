@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import random
+import re
 import unittest
 from collections import Counter
 from collections.abc import Iterator
 from functools import cache
+from itertools import product
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
 from shear import EntityID, Runtime, canonicalize, contracts, facts
-from shear.constraints import AllOf, ConstraintResult, EvaluationContext, IntRange, IsKind, Length, Not, Part, constraint_of
+from shear.constraints import (
+    KINDS, AllOf, ConstraintResult, EvaluationContext, IntRange, IsKind, Length, Not, OneOf, Part, Rest, constraint_of,
+)
 from shear.constraints import kind_of as real_kind
 from shear.contracts import check_state, program_of
 from shear.evidence import STAYS, WHOLE, Shapes, Unfound, Writer
@@ -143,10 +147,64 @@ class Description(unittest.TestCase):
                 Not(IsKind("int")),
                 AllOf(IntRange(0, 3), Length(1, 2)),
                 AllOf(IsKind("int"), Length(0, 2)),
-                AllOf(Length(0, 2), Part(0, IsKind("int")))):
+                AllOf(Length(0, 2), Part(0, IsKind("int"))),
+                AllOf(IsKind("tuple"), Part(1, IsKind("int")), Rest(1, IsKind("str")))):
             with self.subTest(one=one), self.assertRaises(Inexact):
                 types.union(one)
 
+    def test_random_types_of_lists(self) -> None:
+        types = Types(load(parse("fn f(a):\n    a\n")))
+        trial, context = Trial(random.Random(1), (tuple(types.table), (), ()), (), ()), EvaluationContext()
+        values = [*(one for size in range(5) for one in product((0, "a"), repeat=size)), 0, None, "a", True]
+        number, nothing, compared = IsKind("int"), OneOf(), 0
+
+        for low, high, parts, rest in product(
+                (None, 0, 1, 2, 3), (None, 0, 1, 2, 3),
+                ((), (Part(0, number),), (Part(1, number),), (Part(0, number), Part(2, number)), (Part(0, nothing),)),
+                ((), (Rest(0, number),), (Rest(1, number),), (Rest(3, number),), (Rest(1, nothing),))):
+            if low is not None and high is not None and high < low:
+                continue
+
+            length = () if low is high is None else (Length(low or 0, high),)
+            one = AllOf(IsKind("tuple"), *length, *parts, *rest)
+
+            try:
+                union = types.union(one)
+            except Inexact:
+                continue
+
+            compared += 1
+
+            for value in values:
+                wanted = one.evaluate(value, context) is ConstraintResult.SATISFIED
+                self.assertEqual(wanted, trial.has(union, value), (one, union, value))
+
+        self.assertGreater(compared, 200)
+
+    def test_every_kind_has_a_shape(self) -> None:
+        self.assertEqual(KINDS | {"function"}, {*PLAIN, "none", "bool", "int", "tuple"})
+
+    def test_a_cell_has_each_shape_of_its_type(self) -> None:
+        state = load(parse("cell total: int | none = 0\nfn f():\n    total\n"))
+        self.assertEqual(("gives", (("exact", None, "none"), ("range", None, None)), ()), question(state, EntityID("f"))[1])
+
+    def test_a_name_that_is_in_scope(self) -> None:
+        """The machine refuses a second `let` with the name, before it works out the value."""
+
+        bodies = {
+            "a parameter": ("let a = 1\n    a", True), "a let": ("let b = a\n    let c = b\n    let b = c\n    b", True),
+            "one after the other": ("if a < 1:\n        let b = 1\n        b\n    else:\n        let b = 2\n        b", False)}
+
+        for name, (body, refused) in bodies.items():
+            with self.subTest(name=name):
+                text = f"fn f(a: int) -> int:\n    {body}\n"
+                one = checked(text)
+                self.assertEqual(refused, "fails" in kinds_in(one.question[1]))
+                self.assertTrue(one.holds())
+
+                if refused:
+                    with self.assertRaisesRegex(LanguageError, "already in scope"):
+                        run(Runtime(load(parse(text))), EntityID("f"), 1)
 
     def test_what_operations_give(self) -> None:
         """Each operation on values of each kind, in the machine and in ``Trial``."""
@@ -230,7 +288,8 @@ def kinds_in(node: Any) -> Iterator[str]:
 
 class Rules(unittest.TestCase):
     """The rules of ``shapes.sr`` one by one, for random shapes. What a rule says must be true of values, and it must not refuse
-    what ``evidence.py`` works out. ``shapes_fuzz`` takes other cases, and more of them."""
+    what ``evidence.py`` works out. ``shapes_fuzz`` takes other cases, and more of them. It runs only this class. New
+    programs are taken by ``native_shapes_acceptance``."""
 
     seed, times = 406, 1
 
@@ -500,6 +559,232 @@ class Rules(unittest.TestCase):
 
         self.assertGreater(min(said.values()), 50)
         self.assertEqual({"whole", "shapes", "lengths"}, set(kinds))
+
+
+def value(number: int) -> Any:
+    return "gives", (("range", number, number),), ()
+
+
+def name(of: str) -> Any:
+    return "arg", of
+
+
+def op(kind: str, *parts: Any) -> Any:
+    return "op", kind, parts
+
+
+def seen(union: Any, *parts: Any) -> Any:
+    return "plain", union, parts
+
+
+def bound(before: Any, **names: Any) -> Any:
+    """Names with a range from and to one number, or with a shape and the code of the value."""
+
+    for one, held in names.items():
+        union, meaning = held if isinstance(held, tuple) else ((("range", held, held),), None)
+        before = "bound", one, union, meaning, before
+
+    return before
+
+
+EMPTY, SAME, ONLY_TRUE, ANYTHING = ("empty",), ("same",), (TRUE,), (("any",),)
+
+
+def is_now(number: int) -> Any:
+    return ("range", number, number),
+
+
+class Refusals(unittest.TestCase):
+    """Evidence that is wrong in one place, which random changes do not find. For each there is a neighbour that is right."""
+
+    def ask(self, name: str, *args: Any) -> bool:
+        return run(shapes_runtime(), EntityID(name), *args)
+
+    def ground(self, *contracts: Any, result: Any = ANYTHING, guarantees: Any = None) -> Any:
+        return (EVERYTHING,), contracts, (EntityID("f"), (), (), result, None, guarantees)
+
+    def check(self, node: Any, found: Any, names: Any = EMPTY, outer: Any = SAME, ground: Any = None, tail: bool = False) -> bool:
+        return self.ask("check", node, found, names, outer, ground or self.ground(), tail, 200)
+
+    def test_no_steps_left(self) -> None:
+        """Each rule gives the careful answer, whatever it is asked about."""
+
+        number, nothing, code = is_now(1), seen(()), value(1)
+        listed = (None, ANYTHING, ())
+        samples = {
+            "Union": (), "Shape": ("list", listed), "Types": (), "Items": listed, "Change": ("put", (0,), number[0]), "Split": WHOLE,
+            "Path": (0,), "Code": code, "Codes": (code,), "Env": EMPTY, "Seen": nothing, "Parts": (nothing,), "Way": ("goes", nothing, ()),
+            "Lessons": (), "Proof": ("open",), "Ground": self.ground(), "Contract": self.ground()[2], "": "a", "str": "eq", "bool": True,
+            "int": 0}
+        careful = {"may_equal": True, "equals_some": True, "may_meet": True, "lists_meet": True, "items_meet": True,
+                   "origin": code, "at_end": ANYTHING}
+        asked = 0
+
+        for name_, types in functions_with_steps():
+            with self.subTest(name=name_):
+                args = [samples[one.split(" ")[0]] for one in types[:-1]]
+                self.assertEqual(careful.get(name_, False), plain(canonicalize(self.ask(name_, *args, 0))))
+                asked += 1
+
+        self.assertGreater(asked, 40)
+
+    def test_a_local_name_like_the_result(self) -> None:
+        """`result` in a guarantee is the value of the function, also if the code has a local name `result`."""
+
+        code = op("sub", value(9), name("result"))
+        names = bound(EMPTY, result=5)
+        inner = seen(is_now(4), seen(is_now(9)), seen(is_now(5)))
+
+        for number, again, answer in ((4, inner, True), (5, seen(is_now(5), seen(is_now(9)), seen(is_now(4))), False)):
+            ground = self.ground(guarantees=op("eq", name("result"), value(number)))
+            shown = "shown", seen(ONLY_TRUE, seen(is_now(number), again), seen(is_now(number)))
+            self.assertEqual(answer, self.check(code, ("end", inner, False, shown), names, ground=ground, tail=True))
+
+    def test_a_result_without_an_end(self) -> None:
+        names = bound(EMPTY, a=1)
+        call = ("call", EntityID("g"), ()), ("calls", ANYTHING, (), ("open",), ("open",), ())
+        one = value(1), seen(is_now(1))
+
+        for node, found in (
+                one, (name("a"), seen(is_now(1))), call, (op("tuple"), seen((("list", (0, (), ())),))),
+                (("kept", ANYTHING, value(1)), seen(is_now(1), seen(is_now(1)))),
+                (("seq", (one[0],)), seen(is_now(1), one[1])), (("let", "b", one[0], one[0]), seen(is_now(1), one[1], one[1])),
+                (("if", ("gives", (TRUE, FALSE), ()), one[0], one[0]),
+                 ("branch", is_now(1), seen((TRUE, FALSE)), ("goes", one[1], ()), ("goes", one[1], ())))):
+            with self.subTest(node=node):
+                self.assertTrue(self.check(node, found, names))
+                self.assertFalse(self.check(node, found, names, tail=True))
+                self.assertTrue(self.check(node, ("end", found, False, ("open",)), names, tail=True))
+                self.assertFalse(self.check(node, ("end", found, False, ("open",)), names))
+
+        self.assertFalse(self.check(one[0], ("end", one[1], False, ("open",)), ground=self.ground(result=is_now(2)), tail=True))
+
+    def requires(self, condition: Any, found: Any, **names: Any) -> bool:
+        return self.ask("kept", condition, ("shown", found), bound(EMPTY, **names), SAME, self.ground(), 200)
+
+    def test_a_condition_without_a_value(self) -> None:
+        """A condition holds only if it has a value."""
+
+        mixed = (("range", 0, 0), ("text", "x")), None
+        less = op("lt", name("a"), value(1))
+        found = seen(ONLY_TRUE, seen(mixed[0]), seen(is_now(1)))
+        self.assertFalse(self.requires(less, found, a=mixed))
+        self.assertTrue(self.requires(less, seen(ONLY_TRUE, seen(is_now(0)), seen(is_now(1))), a=0))
+
+        # It certainly does not have the other answer.
+        self.assertTrue(self.ask("proven", less, True, False, ("shown", found), None, None, bound(EMPTY, a=mixed), SAME, self.ground(), 200))
+
+        yes = "gives", ONLY_TRUE, ()
+        ways = ("goes", seen(ONLY_TRUE), ()),
+        both = "if", name("a"), yes, yes
+
+        for union, answer in (((TRUE, FALSE), True), (is_now(3), False), ((TRUE, ("range", 3, 3)), False)):
+            self.assertEqual(answer, self.requires(both, ("branch", ONLY_TRUE, seen(union), *ways * 2), a=(union, None)), union)
+
+        stops = "gives", ONLY_TRUE, (("fails", ()),)
+        self.assertTrue(self.requires(yes, seen(ONLY_TRUE)))
+        self.assertFalse(self.requires(stops, seen(ONLY_TRUE, seen(()))))
+
+    def call(self, params: Any, requires: Any, args: Any, parts: Any, proof: Any, names: Any, out: Any = ANYTHING) -> bool:
+        contract = EntityID("g"), params, (ANYTHING,) * len(params), ANYTHING, requires, None
+        found = "calls", out, (False,) * len(args), proof, ("open",), parts
+        return self.check(("call", EntityID("g"), args), found, names, ground=self.ground(contract))
+
+    def test_the_number_of_arguments(self) -> None:
+        for count in range(4):
+            self.assertEqual(count == 2, self.call(("a", "b"), None, (value(1),) * count, (seen(is_now(1)),) * count, ("open",), EMPTY))
+
+    def test_the_names_of_the_callee_and_of_the_caller(self) -> None:
+        """The caller calls `g(b + 1, 5)`. The second parameter of `g` has the name `b` too."""
+
+        names, args = bound(EMPTY, b=0, c=7), (op("add", name("b"), value(1)), value(5))
+
+        for of_b, answer in ((0, True), (5, False)):
+            first = seen(is_now(of_b + 1), seen(is_now(of_b)), seen(is_now(1)))
+            condition = op("eq", name("a"), value(of_b + 1))
+            shown = "shown", seen(ONLY_TRUE, seen(is_now(of_b + 1), first), seen(is_now(of_b + 1)))
+            parts = seen(is_now(1), seen(is_now(0)), seen(is_now(1))), seen(is_now(5))
+
+            # A case of a name of the caller leaves the other names as they are.
+            far = "cases", "c", True, WHOLE, (is_now(7),), (shown,)
+
+            for proof in (shown, far):
+                with self.subTest(of_b=of_b, proof=proof[0]):
+                    self.assertEqual(answer, self.call(("a", "b"), condition, args, parts, proof, names))
+
+    def test_a_name_again_in_the_value_of_another(self) -> None:
+        """`let b = (let c = a; c)` and then `let c = 5`: the code of b is worked out again where c is known."""
+
+        code = "let", "c", name("a"), name("c")
+        names = bound(EMPTY, a=1, b=(is_now(1), code), c=5)
+
+        for number in (1, 5, 8):
+            again = seen(is_now(number), seen(is_now(1)), seen(is_now(number)))
+            self.assertEqual(number == 1, self.check(name("b"), seen(is_now(number), again), names))
+
+    def test_the_length_of_another_value(self) -> None:
+        """The same code twice has the same value only if it is a place."""
+
+        several = ("list", (None, ANYTHING, (ANYTHING, ANYTHING))),
+        read = "gives", several, ()
+        listed = bound(EMPTY, a=(several, None), i=(INT_FROM_0, None))
+        pairs = ("list", (None, several, ())),
+        known = bound(listed, p=(pairs, None))
+
+        for whole, answer in (
+                (name("a"), True), (read, False), (op("item", name("p"), value(0)), True), (op("item", name("p"), name("i")), False),
+                (op("item", name("p"), ("gives", INT_FROM_0, ())), False)):
+            codes = whole, value(0), op("len", whole)
+            parts = seen(several), seen(is_now(0)), seen(INT_FROM_0)
+            self.assertEqual(answer, self.ask("operation_in", "slice", codes, parts, several, known, (EVERYTHING,), 99), whole)
+
+    def test_shapes_that_are_not_compared(self) -> None:
+        one, two = (("range", 0, 1),), (("range", 0, 1), ("range", 5, 6))
+        text, number = (("text", "a"),), (("range", None, None),)
+
+        for answer, name_, *args in (
+                (False, "both_in", (("range", 0, 9),), two, one), (True, "both_in", (("range", 0, 9),), two, two),
+                (False, "changed", two, two, ("put", (0,), ("text", "a")), 0),
+                (False, "numbers_in", "power", one[0], one[0], ANYTHING),
+                (True, "items_in", (1, text, (number,)), 0, 3, number), (False, "items_in", (2, text, (number,)), 0, 3, number)):
+            more = (0,) if name_ in ("both_in", "items_in") else ()
+            self.assertEqual(answer, self.ask(name_, *args, (EVERYTHING,), *more, 99), (name_, args))
+
+        for answer, one_ in (
+                (True, is_now(1)), (False, number), (False, INT_FROM_0), (False, (("range", None, 0),)), (False, ()), (False, two),
+                (True, (("list", (1, (), (is_now(1),))),)), (False, (("list", (None, text, (is_now(1),))),)),
+                (False, (("list", (2, (), (is_now(1), number))),)), (False, (("list", (2, (), (number, is_now(1)))),))):
+            self.assertEqual(answer, self.ask("is_single", one_, 99), one_)
+
+        node = "seq", (value(1),)
+        self.assertTrue(self.check(node, seen(is_now(1), seen(is_now(1)))))
+        self.assertFalse(self.check(node, seen(is_now(5), seen(is_now(1)))))
+
+    def test_the_length_of_what_is_no_list(self) -> None:
+        lists = ("list", (2, ANYTHING, ())), ("list", (4, ANYTHING, (ANYTHING,) * 3))
+        ways = "lengths", (0,), (2,)
+        pair = lambda inner: (("list", (1, (), (inner,))),)
+        cases = pair((("list", (2, ANYTHING, ())),)), pair((("list", (None, ANYTHING, (ANYTHING,) * 3)),))
+
+        for answer, inner in ((True, (("list", (None, ANYTHING, ())),)), (False, lists), (False, (("range", 0, 1),))):
+            self.assertEqual(answer, self.ask("covers", pair(inner), cases, ways, (EVERYTHING,), 0, 99), inner)
+
+    def test_what_inspect_gives(self) -> None:
+        texts = (("text", "int"),)
+
+        for answer, top, items in (
+                (True, 2, (texts, is_now(1))), (True, None, (texts,)), (False, 2, (texts, is_now(2))), (False, 1, (texts,)),
+                (False, 3, (texts, is_now(1), ANYTHING)), (False, 0, ())):
+            out = ("list", (top, ANYTHING, items)),
+            self.assertEqual(answer, self.ask("operation_in", "inspect", (), (seen(is_now(1)),), out, EMPTY, (EVERYTHING,), 99), out)
+
+
+def functions_with_steps() -> Iterator[tuple[str, list[str]]]:
+    """The functions of ``shapes.sr`` that first look whether a step is left, with the types of their parameters."""
+
+    for name_, params, body in re.findall(r"^fn (\w+)\((.*?)\) -> .*?:\n(.*?)(?=^\S|\Z)", SOURCE.read_text(encoding="utf-8"), re.M | re.S):
+        if re.match(r"(    let .*\n)*    if deep < 1( or .*)?:\n", body):
+            yield name_, [one.partition(":")[2].strip() for one in params.split(",")]
 
 
 class Evidence(unittest.TestCase):

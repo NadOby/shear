@@ -794,11 +794,18 @@ fn is_place(node: Code, deep: int in 0..) -> bool:
         let parts = node.parts
         if node.kind == "item" and len(parts) == 2:
             let number = parts[1]
-            number[0] == "gives" and len(number.parts) == 0 and is_place(parts[0], deep - 1)
+            is_number(number, deep) and is_place(parts[0], deep - 1)
         else:
             node.kind == "len" and len(parts) == 1 and is_place(parts[0], deep - 1)
     else:
         node[0] == "arg"
+
+# Whether code is one known value. A cell can be read twice with different results.
+fn is_number(node: Code, deep: int in 0..) -> bool:
+    if node[0] == "gives":
+        len(node.parts) == 0 and is_single(node.shape, deep)
+    else:
+        false
 
 # The place that a name was read from, or else the same code.
 fn origin(node: Code, env: Env, deep: int in 0..) -> Code:
@@ -1116,7 +1123,10 @@ fn check(node: Code, seen: Seen, names: Env, outer: Env, ground: Ground, tail: b
         let parts = seen.parts
         match node:
             Arg:
-                if len(parts) == 0:
+                # A result of the function has an `End`, also if it is only a name.
+                if tail:
+                    false
+                elif len(parts) == 0:
                     is_known(names, node.name, out, types, deep)
                 else:
                     let meaning = meaning_in(names, node.name)

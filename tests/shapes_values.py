@@ -163,8 +163,11 @@ class Trial:
         except Stopped:
             return False
 
+        self.ended = self.mine[3] == (("any",),) and self.mine[5] is None  # nothing is said about the result
+
         try:
             self.follow(self.way, self.node, env)
+            self.expect(self.ended, "nothing was found about the result")
         except Stopped:
             pass
 
@@ -196,6 +199,7 @@ class Trial:
         if seen is not None and seen[0] == "end":
             _, inner, open_, guarantees = seen
             found = self.value(node, inner, env)
+            self.ended = True
             self.expect(open_ or self.has(self.mine[3], found), "the result", found)
 
             if guarantees != OPEN and self.mine[5] is not None:
@@ -349,12 +353,35 @@ def is_union(one: Any) -> bool:
         isinstance(shape, tuple) and shape and shape[0] in ("any", "kind", "text", "exact", "range", "list", "name") for shape in one)
 
 
+SEEN = {"plain": 3, "branch": 5, "calls": 6, "end": 4}  # with the number of parts, because a name can be the same word
+PROOFS = {"open": 1, "stays": 1, "shown": 2, "cases": 6}
+
+
+def is_one_of(kinds: dict[str, int], one: Any) -> bool:
+    return isinstance(one, tuple) and bool(one) and isinstance(one[0], str) and kinds.get(one[0]) == len(one)
+
+
+def is_learned(one: Any) -> bool:
+    return isinstance(one, tuple) and len(one) == 3 and is_union(one[1]) and is_one_of(PROOFS, one[2])
+
+
 def forged(rng: random.Random, way: Any) -> Any:
     """The evidence with a claim that is stronger, or another reason. It stays what ``Way`` says."""
 
     choices = []
+    found = [one for _, one in places(way)]
+    names = [one[1] if one[0] == "cases" else one[0] for one in found if is_learned(one) or is_one_of(PROOFS, one) and one[0] == "cases"]
 
     for path, one in places(way):
+        for kinds in (SEEN, PROOFS):
+            if is_one_of(kinds, one) and rng.random() < 0.3:
+                choices.append((path, rng.choice([other for other in found if is_one_of(kinds, other)])))
+
+        if is_one_of(SEEN, one) and one[0] == "end":
+            choices.append((path, one[1]))
+        elif is_learned(one):
+            choices.append((path, (rng.choice(names), *one[1:])))
+
         if one is True and path:
             choices.append((path, False))  # a claim that was open, or an answer
         elif is_range(one):
@@ -365,7 +392,9 @@ def forged(rng: random.Random, way: Any) -> Any:
             choices += [(path, one[:at] + one[at + 1:]) for at in range(len(one))]
         elif one == OPEN:
             choices.append((path, ("stays",)))
-        elif isinstance(one, tuple) and len(one) == 6 and one[0] == "cases":
+        elif is_one_of(PROOFS, one) and one[0] == "cases":
+            choices.append((path, (one[0], rng.choice(names), *one[2:])))
+            choices.append((path, (*one[:2], not one[2], *one[3:])))
             choices.append((path, (*one[:4], one[4][:-1], one[5][:-1])))
 
     path, part = rng.choice(choices)

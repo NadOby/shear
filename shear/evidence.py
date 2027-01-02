@@ -404,10 +404,17 @@ class Shapes:
 Env = dict[Any, tuple[Union, Any]]
 
 
+def is_number(node: Any) -> bool:
+    """Whether code is one known value. A cell can be read twice with different results."""
+
+    return node[0] == "gives" and not node[2] and len(node[1]) == 1 and (
+        node[1][0][0] in ("text", "exact") or node[1][0][0] == "range" and None is not node[1][0][1] == node[1][0][2])
+
+
 def is_place(node: Any) -> bool:
     """Whether code only reads a name, or a part or the length of it."""
 
-    while node[0] == "op" and (node[1] == "len" or node[1] == "item" and node[2][1][0] == "gives" and not node[2][1][2]):
+    while node[0] == "op" and (node[1] == "len" or node[1] == "item" and is_number(node[2][1])):
         node = node[2][0]
 
     return node[0] == "arg"
@@ -504,6 +511,7 @@ class Writer:
 
         if kind == "let":
             _, name, value, body = node
+
             first = self.code(value, next(steps), env, False)
 
             if not shape_of(first):

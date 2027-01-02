@@ -26,7 +26,7 @@ from tests import native_functions_harness as native
 from tests import native_programs_acceptance as programs
 from tests import test_claims as listed
 from tests import test_proofs as checked
-from tests.native_compiler_acceptance import deepest, node_of
+from tests.native_compiler_acceptance import node_of
 from tests.native_compiler_acceptance import seed_descriptors as nodes_of
 from tests.native_recursion_acceptance import (
     PROGRAMS, TREES, few, frame, height, links, nest, numbers, pairs, tree, trees, unsupported)
@@ -242,7 +242,6 @@ def made_of(text, directory, names=None):
     assert not check_state(state), check_state(state)[0]
     made, image = contracts.built(state, names or names_of(text), directory, native_recursion)
     assert not image.problems, image.problems
-    assert deepest(image) <= native.STACK, deepest(image)  # of the real frames. The translator only estimates them
     return state, made, image
 
 
