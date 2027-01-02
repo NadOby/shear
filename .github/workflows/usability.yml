@@ -19,6 +19,10 @@ on:
         description: "Attempts for each task"
         required: false
         default: "4"
+      times:
+        description: "How often to begin each task anew, as one time says little"
+        required: false
+        default: "3"
 
 permissions:
   contents: read
@@ -43,6 +47,7 @@ jobs:
       MODEL: ${{ matrix.model }}
       TASKS: ${{ inputs.tasks }}
       ATTEMPTS: ${{ inputs.attempts }}
+      TIMES: ${{ inputs.times }}
       OLLAMA_VERSION: "0.40.26"  # fixed, so that two runs can be compared
 
     steps:
@@ -70,7 +75,7 @@ jobs:
         run: |
           read -ra tasks <<< "$TASKS"
           python -B -m tools.usability.trial --model "$MODEL" --task "${tasks[@]}" --attempts "$ATTEMPTS" \
-            --out usability | tee -a "$GITHUB_STEP_SUMMARY"
+            --times "$TIMES" --out usability | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
         if: always()

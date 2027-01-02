@@ -1,6 +1,6 @@
 """Let a local model write SHEAR programs with only the help and the errors of the command.
 
-    python3 -B -m tools.usability.trial --model NAME [--task TASK ...] [--attempts N] [--out DIR]
+    python3 -B -m tools.usability.trial --model NAME [--task TASK ...] [--attempts N] [--times N] [--out DIR]
 
 The model gets the page of ``python3 -m shear --language`` and a task. Its program goes through ``--check`` and
 then through the cases of the task. What the command says goes back to the model, for a few attempts. Each
@@ -25,6 +25,7 @@ An attempt reaches, from worst to best:
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import os
 import re
@@ -50,16 +51,17 @@ BEGIN = re.compile(r"^[ \t]*(?:fn|record|type|cell|def|function|func)\b", re.M) 
 NAME = re.compile(r"^(?:fn|record|type) +(\w+)", re.M)
 PLACE = re.compile(r"line \d+, column \d+")
 STATUS = {1: REFUSED, 3: FAILS}
-# The first answer is nearly the most likely one. After a message there is more chance and another seed, because a model
-# that sees its own program often copies it, also if the hint is exact: in the first trial 29 of 39 answers after a
-# message were copies. The seeds are fixed, so that a run can be repeated. The page, a program and a
+# Each answer has a seed of its own and some chance, because a model that sees its own program often copies it, also if
+# the hint is exact: in the first trial, with one seed and a temperature of 0.2, 29 of 39 answers after a message were
+# copies. A seed does not repeat an answer on another computer. So a task runs several times, and only the sum counts.
+# The page, a program and a
 # message are about 2,500 tokens and the longest right answer about 600, so both limits leave room, also for a
 # moderate task. A larger context needs more memory and time.
 OPTIONS = {"num_ctx": 8192, "num_predict": 2000}
 
 
-def chance(attempt: int) -> dict:
-    return {**OPTIONS, "seed": 372 + attempt, "temperature": 0.2 if attempt == 1 else 0.7}
+def chance(time_: int, attempt: int) -> dict:
+    return {**OPTIONS, "seed": 1000 * time_ + attempt, "temperature": 0.7}
 
 
 class NoAnswer(Exception):
@@ -167,11 +169,11 @@ def fetch(url: str, seconds: int, body: dict | None = None) -> dict:
         raise NoAnswer(f"ollama at {url} gave no answer: {detail}") from None
 
 
-def ask(model: str, text: str, attempt: int, host: str, seconds: int) -> dict:
+def ask(model: str, text: str, time_: int, attempt: int, host: str, seconds: int) -> dict:
     """One answer of ollama, with its counts."""
 
     return fetch(f"{host}/api/generate", seconds, {"model": model, "stream": False, "prompt": text,
-                                                     "options": chance(attempt)})
+                                                     "options": chance(time_, attempt)})
 
 
 def about(model: str, host: str) -> dict:
@@ -182,10 +184,11 @@ def about(model: str, host: str) -> dict:
     return {"model": model, "digest": digest, "ollama": fetch(f"{host}/api/version", 30)["version"]}
 
 
-def trial(task: Task, attempts: int, out: Path, answer, language: str, record=lambda one: None) -> list[dict]:
-    """The attempts of one model at one task.
+def trial(task: Task, attempts: int, out: Path, answer, language: str, record=lambda one: None,
+          time_: int = 1) -> list[dict]:
+    """The attempts of one model at one task, for the first or a later ``time_``.
 
-    ``answer`` takes a question and the number of the attempt, and gives the reply of ollama. ``record`` gets each attempt as soon as it is over.
+    ``answer`` takes a question, the time and the number of the attempt, and gives the reply of ollama. ``record`` gets each attempt as soon as it is over.
     """
 
     found: list[dict] = []
@@ -193,11 +196,11 @@ def trial(task: Task, attempts: int, out: Path, answer, language: str, record=la
 
     for attempt in range(1, attempts + 1):
         began = time.monotonic()
-        one = {"task": task.name, "size": task.size, "attempt": attempt}
+        one = {"task": task.name, "size": task.size, "time": time_, "attempt": attempt}
         found.append(one)
 
         try:
-            reply = answer(question(task, program, said, language), attempt)
+            reply = answer(question(task, program, said, language), time_, attempt)
         except NoAnswer as error:
             one.update(reached="no answer", said="", full=str(error), seconds=round(time.monotonic() - began, 1))
             record(one)
@@ -205,7 +208,7 @@ def trial(task: Task, attempts: int, out: Path, answer, language: str, record=la
 
         answered = time.monotonic()
         new = program_in(reply["response"])
-        path = out / f"{task.name}_{attempt}.sr"
+        path = out / f"{task.name}_{time_}_{attempt}.sr"
         path.write_text(new, encoding="utf-8")
         path.with_suffix(".txt").write_text(reply["response"], encoding="utf-8")
         reached, message, full = judge(task, path) if new else ("none", "Your answer holds no program.", "")
@@ -231,6 +234,7 @@ def table(model: str, tasks: list[list[dict]]) -> str:
     """One line for each task, in Markdown."""
 
     lines = [f"### {model}", "", "| Task | Attempts | Reached | Seconds |", "| --- | --- | --- | --- |"]
+    later = [one for attempts in tasks for one in attempts[1:] if "same_program" in one]
 
     for one in tasks:
         reached = " → ".join(attempt["reached"] for attempt in one)
@@ -238,7 +242,8 @@ def table(model: str, tasks: list[list[dict]]) -> str:
 
     right = sum(one[-1]["reached"] == "right" for one in tasks)
     first = sum(one[0]["reached"] == "right" for one in tasks)
-    return "\n".join([*lines, "", f"{right} of {len(tasks)} right, {first} of them at the first attempt."])
+    return "\n".join([*lines, "", f"{right} of {len(tasks)} right, {first} of them at the first attempt. "
+                      f"{sum(one['same_program'] for one in later)} of {len(later)} later answers were copies."])
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -246,12 +251,13 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--model", required=True)
     parser.add_argument("--task", nargs="+", choices=[*TASKS], default=[name for name, one in TASKS.items() if one.size == "small"])
     parser.add_argument("--attempts", type=int, default=4, help="one without a message, and some to see if messages help")
+    parser.add_argument("--times", type=int, default=1, help="how often to begin each task anew")
     parser.add_argument("--seconds", type=int, default=600, help="for one answer of the model")
     parser.add_argument("--out", type=Path, default=ROOT / ".local" / "usability")
     options = parser.parse_args(arguments)
 
-    if options.attempts < 1:
-        parser.error("--attempts must be 1 or more")
+    if min(options.attempts, options.times) < 1:
+        parser.error("--attempts and --times must be 1 or more")
 
     host = os.environ.get("OLLAMA_HOST", "localhost:11434")
     host = host if host.startswith("http") else f"http://{host}"
@@ -271,11 +277,14 @@ def main(arguments: list[str] | None = None) -> int:
         def record(one: dict) -> None:
             log.write(json.dumps({**model, **one}, ensure_ascii=False) + "\n")
             log.flush()
-            print(f"{one['task']} {one['attempt']}: {one['reached']}, {one['seconds']:.0f} s", file=sys.stderr, flush=True)
+            print(f"{one['task']} {one['time']}.{one['attempt']}: {one['reached']}, {one['seconds']:.0f} s", file=sys.stderr, flush=True)
 
-        for name in options.task:
-            found.append(trial(TASKS[name], options.attempts, out,
-                               lambda text, attempt: ask(options.model, text, attempt, host, options.seconds), language, record))
+        def answer(text: str, *which: int) -> dict:
+            return ask(options.model, text, *which, host, options.seconds)
+
+        # All tasks once, then all again: a run that is stopped has something about each.
+        for time_, name in itertools.product(range(1, options.times + 1), options.task):
+            found.append(trial(TASKS[name], options.attempts, out, answer, language, record, time_))
 
     print(table(f"{options.model} ({model['digest']}, ollama {model['ollama']})", found))
     return int(any(one[-1]["reached"] == "no answer" for one in found))
