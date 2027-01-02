@@ -777,6 +777,43 @@ class Refusals(unittest.TestCase):
             parts = seen((("list", a),)), seen((("list", b),))
             self.assertEqual(answer, self.ask("operation_in", "concat", (), parts, (("list", big),), EMPTY, (EVERYTHING,), 99), (a, b, big))
 
+    def test_parts_of_a_list(self) -> None:
+        one, two, three, text = is_now(1), is_now(2), is_now(3), (("text", "a"),)
+        closed, longer = (3, (), (one, two, three)), (None, text, (one, two, three))
+        numbers, several = (("range", 1, 3),), (("range", 1, 3), *text)
+        some = ("range", 0, 2),  # not one number
+        end = None
+
+        for answer, whole, first, last, out in (
+                # from a number to a number
+                (True, closed, one, three, (2, (), (two, three))), (False, closed, one, three, (2, (), (one, three))),
+                (False, closed, one, three, (2, (), (two, one))), (False, closed, one, three, (2, (), (two, three, text))),
+                (False, closed, one, three, (1, numbers, ())), (True, closed, one, two, (1, (), (two,))),
+                (False, closed, one, two, (1, (), (three,))), (True, longer, two, is_now(5), (3, (), (three, text, text))),
+                (False, longer, two, is_now(5), (3, (), (three, text, one))), (True, closed, two, two, (0, (), ())),
+                (True, closed, one, is_now(4), (0, (), ())),  # there is no such slice
+                (True, closed, two, one, (0, (), ())), (False, longer, one, is_now(4), (0, (), ())),
+                # to the end
+                (True, closed, one, end, (2, (), (two, three))), (False, closed, one, end, (2, (), (one, three))),
+                (False, closed, one, end, (2, (), (two, one))), (False, closed, one, end, (1, numbers, (two,))),
+                (False, closed, one, end, (2, numbers, (two, three, three))), (False, closed, one, end, (None, two, ())),
+                (True, closed, one, end, (None, numbers, ())), (True, longer, one, end, (None, text, (two, three))),
+                (False, longer, one, end, (None, one, (two, three))), (False, longer, one, end, (None, several, (two, three, text))),
+                (False, longer, one, end, (2, text, (two, three))), (True, closed, is_now(4), end, (0, (), ())),
+                # from a number that may be negative
+                (True, closed, is_now(-1), three, (0, (), ())), (False, closed, (*is_now(-1), *one), three, (0, (), ())),
+                (False, closed, (("range", None, 1),), three, (0, (), ())),
+                # from or to somewhere
+                (True, closed, some, three, (3, numbers, ())), (False, closed, some, three, (3, two, ())),
+                (False, closed, some, three, (2, numbers, ())), (False, closed, some, three, (3, numbers, (numbers,))),
+                (True, longer, one, some, (None, several, ())), (False, longer, one, some, (None, numbers, ())),
+                (True, longer, some, end, (None, several, ())), (False, longer, some, end, (None, numbers, ()))):
+            names = bound(EMPTY, a=((("list", whole),), None))
+            codes = name("a"), value(0), op("len", name("a")) if last is end else value(0)
+            parts = seen((("list", whole),)), seen(first), seen(last or INT_FROM_0)
+            found = self.ask("operation_in", "slice", codes, parts, (("list", out),), names, (EVERYTHING,), 99)
+            self.assertEqual(answer, found, (whole, first, last, out))
+
     def test_a_length_from_around_a_call(self) -> None:
         """The caller calls `g(x, len(y))`, and the parameters of `g` are `y` and `n`. Then `n` is not the length of `y` in `g`."""
 
