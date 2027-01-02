@@ -511,9 +511,11 @@ class Program:
         return min(held.difference(owned), default=None)
 
     def concerned(self, entity: EntityID, *others: "Program") -> bool:
-        """Whether a function has types or can call one that has."""
+        """Whether a function has types or can call one that has, or uses code of another function beside such types."""
 
-        if _definition_of(self.state.values[entity]) is None:
+        programs = self, *others
+
+        if _definition_of(self.state.values[entity]) is None or not any(one.signatures for one in programs):
             return False
 
         if self.foreign(entity) is not None:
@@ -528,7 +530,7 @@ class Program:
             if relation is not None and relation.kind == "call":
                 targets.add(relation.roles.get("target"))
 
-        return any(not targets.isdisjoint(program.signatures) for program in (self, *others))
+        return any(not targets.isdisjoint(program.signatures) for program in programs)
 
 
 class _During:

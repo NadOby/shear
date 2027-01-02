@@ -16,9 +16,13 @@ from shear.constraints import (
 from shear.contracts import check_state
 from shear.lang import Function, LanguageError, define, links, load, run
 from shear.reconcile import ReconcileError, reconcile
+from shear.operations import CODE_ROLES
 from shear.relations import Relation, relation_of
+from shear.state import State
 from shear.syntax import parse, render_program
 from shear.transforms import transform_with_mapping
+from shear.values import Value
+from tests.test_claims import each_kind
 
 TREE = """\
 type Tree =
@@ -587,6 +591,44 @@ class ReviewTests(Case):
                 Runtime(wrong)
         # A program without contracts is not looked at.
         self.assertEqual((), check_state(changed(load(parse("fn g(x):\n    x\nfn m(x):\n    x\n")), {E("m"): body})))
+
+    def test_every_place_for_code(self):
+        """In each operation, each place that holds code can hold that of another function."""
+        seen = set()
+        for name, state in each_kind():
+            foreign = E("free/0.0")
+            for at in state.owned_children(E("f")):
+                node = relation_of(state.values[at])
+                for role in CODE_ROLES.get(node.kind, ()):
+                    held = node.roles[role]
+                    for wrong in (*((*held[:one], foreign, *held[one + 1:]) for one in range(len(held))),) if isinstance(held, tuple) else (foreign,):
+                        seen.add((node.kind, role))
+                        bad = changed(state, {at: Relation(node.kind, {**node.roles, role: wrong}, node.payload)})
+                        with self.subTest(name=name, kind=node.kind, role=role):
+                            self.assertIn("f has the code free/0.0, which it does not own", str(check_state(bad)[0]))
+        self.assertEqual({(kind, role) for kind, roles in CODE_ROLES.items() for role in roles}, seen)
+
+    def test_code_that_the_function_does_not_own_itself(self):
+        """The order matters, because the answers are remembered: the first one is the easiest to get wrong."""
+        state = program("fn need(a: int in 0..) -> int:\n    a\nfn m(x):\n    [need(1), x]\n")
+        self.assertEqual((), check_state(state))
+        owned = {owner: [*nodes] for owner, nodes in state.ownership.items()}
+        for name, literal, inside in (("a node of the function owns it", 1, {E("m/0.3"): [E("m/0.2")]}), ("no owner", 1, {}),
+                                      ("its content changes", "s", {})):
+            rest = {**owned, E("m"): [one for one in owned[E("m")] if one != E("m/0.2")], **inside}
+            values = {**state.values, E("m/0.2"): Value.create(E("m/0.2"), Relation("lit", {}, literal))}
+            with self.subTest(name):
+                self.assertIn("m has the code m/0.2, which it does not own", str(check_state(State.create(values, rest))[0]))
+
+    def test_a_program_without_types_can_still_update_itself(self):
+        for update in ("let d = activate(b = fn(): 2)\n    let e = x\n    b()", "let e = x\n    trial(b(), b = fn(): 2)"):
+            state = load(parse(f"fn g(x):\n    x\nfn b():\n    1\nfn m(x):\n    {update}\n"))
+            at, node = next((at, node) for at in state.owned_children(E("m")) if (node := relation_of(state.values[at])).kind == "let"
+                            and relation_of(state.values[node.roles["value"]]).kind == "arg")
+            state = changed(state, {at: Relation("let", {**node.roles, "value": E("g/0.0")}, node.payload)})
+            with self.subTest(update):
+                answer = run(Runtime(state), E("m"), 5, may_activate=True)
+                self.assertIn(2, answer if isinstance(answer, tuple) else (answer,))
 
     def test_a_type_cannot_become_a_function(self):
         state = program("type a = int\nfn main():\n    1\n")

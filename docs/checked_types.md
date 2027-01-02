@@ -40,6 +40,7 @@ types on function lines are not looked at.
 In a program with types, each function must own [all of its nodes](graph_form.md#4-node-identity-and-ownership). Program text
 always gives such a graph, but one built by hand may not. Why refuse it? The checker looks at the nodes that a function owns, so it
 would miss a call in other code, or a change of it. The hosted route refuses to run such code too.
+Defining the function again gives it code of its own.
 
 ## 2. How a claim is proven
 
