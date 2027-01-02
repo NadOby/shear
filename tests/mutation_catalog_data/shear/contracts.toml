@@ -1,4 +1,4 @@
-source_blob = "cfc2176849270cdbf37f2e47543e7ca5c0747986"
+source_blob = "ded68afe28a31564aca96aecb2fa0260c61c4a09"
 
 [[survivor]]
 kind = "constant"
@@ -80,16 +80,6 @@ check are only read from programs that run.
 """
 
 [[survivor]]
-kind = "return"
-source = "return False"
-occurrence = 4
-classification = "equivalent"
-reason = """
-Callers use the answer only as true or false, so None in place of False is
-unobservable.
-"""
-
-[[survivor]]
 kind = "boolean"
 source = "if self.quiet or store is None or not result or all(one.clauses.guarantees is None for one in ways):"
 occurrence = 0
@@ -150,26 +140,6 @@ The extra step looks up a shorter path that was looked up before.
 [[survivor]]
 kind = "return"
 source = "return False"
-occurrence = 6
-classification = "equivalent"
-reason = """
-Callers use the answer only as true or false, so None in place of False is
-unobservable.
-"""
-
-[[survivor]]
-kind = "return"
-source = "return False"
-occurrence = 7
-classification = "equivalent"
-reason = """
-Callers use the answer only as true or false, so None in place of False is
-unobservable.
-"""
-
-[[survivor]]
-kind = "return"
-source = "return False"
 occurrence = 5
 classification = "equivalent"
 reason = """
@@ -180,7 +150,27 @@ unobservable.
 [[survivor]]
 kind = "return"
 source = "return False"
-occurrence = 8
+occurrence = 6
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 4
+classification = "equivalent"
+reason = """
+Callers use the answer only as true or false, so None in place of False is
+unobservable.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return False"
+occurrence = 7
 classification = "equivalent"
 reason = """
 Callers use the answer only as true or false, so None in place of False is

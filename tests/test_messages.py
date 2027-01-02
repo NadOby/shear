@@ -14,7 +14,7 @@ from unittest import mock
 
 from shear import ContractRejected, EntityID, Runtime, contracts, facts
 from shear.command import main
-from shear.constraints import Named
+from shear.constraints import IsKind, Named, Rest
 from shear.lang import load, run
 from shear.problems import Problem, certain_failures, of_error, of_program
 from shear.relations import relation_of
@@ -442,7 +442,9 @@ class Places(unittest.TestCase):
 
     def test_an_item_that_the_search_gives_up_on(self):
         state = parse("record Numbers(items: int...)\n")
-        with mock.patch.object(facts, "judge", return_value=facts.SATISFIED):
+        failing = Rest(0, IsKind("int"))  # the search gave up on the whole, and then finds nothing wrong in the items
+        with (mock.patch.object(facts, "judge", return_value=facts.SATISFIED),
+              mock.patch.object(facts, "failing", return_value=failing)):
             self.assertEqual("", contracts._wrong_item(
                 facts.value(("a",)), Named(EntityID("Numbers")), facts.Types(state)))
 

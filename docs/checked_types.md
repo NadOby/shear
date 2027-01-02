@@ -72,9 +72,18 @@ Comparisons of integers also leave a *relation* between sums, such as
 products of two unknown numbers. The length of a tuple that is built, joined or sliced is a
 sum too. Its first 32 items are known as well, as far as their places are certain: `[x, ...s]`
 starts with `x`, followed by the items of `s`, and `s[1:]` starts with `s[1]`. What follows a part of
-unknown length is not known. A number times itself is not negative. A claim about integers holds if its opposite contradicts the relations, the ranges
-and the promises of the calls that are involved. So after `a < b`, the value `b - a` is an
-`int in 1..`. Products of sums are multiplied out, up to 16 parts.
+unknown length is not known. A number times itself is not negative. A claim about integers holds if its
+opposite contradicts the relations, the ranges and the promises of the calls that are involved. So after
+`a < b`, the value `b - a` is an `int in 1..`. Products of sums are multiplied out, up to 16 parts.
+
+The same holds for the parts of a value that is built, down to four levels: after `if n <= s.stock:`, the
+record `State(s.stock - n, s.gone)` keeps a type with `stock: int in 0..`. Without this, a program had to give
+the field a weaker type to be accepted ([#377](https://github.com/NadOby/shear/issues/377)). It does not
+hold for an item behind a part of unknown length, as in `[...all, State(a - b, 0)]`, for one that is joined
+to a named list, as in `p ++ [a - b]`, for the items after the first 32, and for an inline `if` as a part.
+There a function with a result type, such as `State`, can make the item. Only the shapes of a type that can
+still fit are tried, and the first proof that gives up ends the search, so that a type with hundreds of
+shapes takes little time.
 
 A guarantee may say something else in each case, as `result == none if x == none else result <= x`.
 Each case may hold several conditions, joined with `and`.
