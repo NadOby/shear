@@ -1853,48 +1853,41 @@ def _read(tokens: list[Token], wrong: list[SourceError], base: State | None) -> 
 
 
 def _certain(tokens: list[Token], wrong: list[SourceError], found: list[SourceError]) -> list[SourceError]:
-    """The errors in the order of the text, without those that may only follow from a wrong character.
+    """The errors in the order of the text, without those that only follow from a wrong character.
 
-    These are the ones after it in the same declaration, one at a name that it touches, as in ``f'x'``, and unknown names
-    that may be declared in the part of a line that was left out.
+    These are the parser's own error at the character, one at a name that it touches, as in ``f'x'``, and those about
+    names that may be declared in the part of a line that was left out. The parser reads no more of a declaration after
+    its first error, so there are no others.
     """
 
     places: dict[tuple[str | None, int, int], int] = {}
     doubtful: set[int] = set()
     hidden: set[str] = set()  # messages about names in lines that start at the left edge
-    doubt = False
     edge = None
 
     for index, token in enumerate(tokens):
-        before = tokens[index - 1] if index else None
-
-        if before is None or before.kind == "eof" or (
-                token.column == 1 and token.kind == "name" and before.kind in ("newline", "dedent")):
-            doubt = False
-
-        if token.column == 1:
-            edge = token.line
-
-        if token.kind == "wrong":
-            doubt = True
-            names = NAME.findall(token.value)
-
-            if before is not None and before.kind == "name" and (before.line, before.column + len(before.value)) == (
-                    token.line, token.column):
-                doubtful.add(index - 1)
-                names.append("".join(NAME.findall(before.value + token.value)[:2]))  # "fo$o" may be meant as "foo"
-
-            if token.line == edge:
-                hidden.update(text.format(name) for name in map(repr, names) for text in (
-                    "unknown name {}", "unknown type {}", "cannot assign to {}: it is not a cell"))
-
         here = token.file, token.line, token.column
 
         if token.kind != "eof" or here not in places:  # the end of a text has the place of its last line
             places[here] = index  # an indent has the place of the token after it, which counts
 
-        if doubt:
-            doubtful.add(index)
+        if token.column == 1:
+            edge = token.line
+
+        if token.kind != "wrong":
+            continue
+
+        doubtful.add(index)
+        names = NAME.findall(token.value)
+        before = tokens[index - 1]  # the eof at the end, if the text begins with the character
+
+        if before.kind == "name" and (before.line, before.column + len(before.value)) == (token.line, token.column):
+            doubtful.add(index - 1)
+            names.append("".join(NAME.findall(before.value + token.value)[:2]))  # "fo$o" may be meant as "foo"
+
+        if token.line == edge:
+            hidden.update(text.format(name) for name in map(repr, names) for text in (
+                "unknown name {}", "unknown type {}", "cannot assign to {}: it is not a cell"))
 
     def place(one: SourceError) -> int:
         return places[one.file, one.line, one.column]

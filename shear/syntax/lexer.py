@@ -124,7 +124,7 @@ def tokenize_files(files: Iterable[tuple[str, str]], wrong: list[SourceError] | 
         except ValueError as error:  # a limit of the host, such as the number of digits
             raise ValueError(f"{file}: {error}") from None
 
-        if wrong is not None and found:
+        if found:
             wrong += (one.within(file) for one in found)
 
     return tokens

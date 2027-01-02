@@ -1,4 +1,4 @@
-source_blob = "b967a32d6d22c2bc194c8298ff672ea9838ad8c1"
+source_blob = "8470a58228e011cb09c32703b968284debc49663"
 
 [[survivor]]
 kind = "constant"
@@ -101,4 +101,15 @@ reason = """
 This changes only generated DEDENT position metadata. Parsing structure is
 unchanged, and the syntax specification does not define the exact column of a
 synthetic DEDENT token.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "tokens.append(Token(\"newline\", None, number, 1))"
+occurrence = 0
+classification = "equivalent"
+reason = """
+This newline stands in for one in the part of a line that was left out after a
+wrong character. The parser has already stopped in the declaration before it,
+so no error is ever reported at its place, and its column is never read.
 """

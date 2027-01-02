@@ -152,9 +152,10 @@ def _advice(failure: Failure, state: State) -> str | None:
     relation = None if held is None else relation_of(held)
 
     if failure.note == "anything" and relation is not None and relation.kind == "call":
-        advice = (f"{relation.roles['target'].value} does not say what it gives. Write '-> TYPE' at the end of its function line, "
-                  "and the types of its parameters")
-        return f"{advice}. Or leave the types out here too" if failure.clause == "guarantees" else advice
+        name = relation.roles["target"].value
+        # The simplest way first: a small model took the other one and wrote the types at the call (GH-375).
+        simple = "Leave out '-> TYPE' here too, or write it" if failure.clause == "guarantees" else "Write '-> TYPE'"
+        return f"{name} does not say what it gives. {simple} where {name} is declared, with the types of its parameters"
 
     if failure.note == "anything":
         return ("nothing says what this value is. Give it a type where it comes from: a parameter on its function line, "

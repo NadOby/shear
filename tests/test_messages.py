@@ -172,6 +172,7 @@ class Hints(unittest.TestCase):
             # What the line closed stays closed, also if it opened as much again.
             ("fn f(a):\n    f([a,\n       a]) + f([a % 2\n\ndef g(a):\n    a\n",
              [(3, 19, percent), (5, 1, "expected a 'type', 'record', 'cell' or 'fn' declaration, found 'def'")]),
+            ("% a\nfn g(a):\n", [(1, 1, percent), (3, 1, "expected an indented block")]),
             # A name that the character touches belongs to it.
             ("fn f(a):\n    f'x'\n", [(2, 6, "unexpected character \"'\"")]),
             ("fn f(a):\n    b % 2\n", [(2, 5, "unknown name 'b'"), (2, 7, percent)]),
@@ -191,6 +192,9 @@ class Hints(unittest.TestCase):
                 parse_source([("one.sr", "fn f(a):\n    a % 2"), ("two.sr", last)])
             self.assertEqual([("one.sr", 2), ("two.sr", line)],
                              [(one.file, one.line) for one in (caught.exception, *caught.exception.others)])
+        with self.assertRaises(SourceError) as caught:
+            parse_source([("one.sr", "fn f(a):\n    a % 2\n    \"\n")])
+        self.assertEqual([2, 3], [one.line for one in (caught.exception, *caught.exception.others)])
 
     def test_a_wrong_character_and_deep_nesting(self):
         percent, deep = "fn f(a):\n    a % 2\n", f"fn g(a):\n    {'(' * 6000}1{')' * 6000}\n"
@@ -532,11 +536,12 @@ class Check(unittest.TestCase):
         self.assertIn("a.sr: line 4, column 5: f promises R and returns anything\n    hint: g does not say what it gives. ", err)
         # Following the hint is enough.
         self.assertEqual((0, ""), self.run_("--check", a=text.replace("g(a, b)", "g(a: R, b: R)").format(" -> R"))[::2])
-        self.assertIn("Or leave the types out here too", self.run_("--check", a=text.format(""))[2])
+        self.assertIn("Leave out '-> TYPE' here too, or write it where g is declared", err)
+        self.assertEqual((0, ""), self.run_("--check", a=text.format("").replace(" -> R", ""))[::2])
         # An argument has no type here that could be left out.
         _, _, err = self.run_("--check", a="fn h(n: int) -> int:\n    n\n\nfn g(a):\n    a\n\nfn f(a):\n    h(g(a))\n")
         self.assertIn("hint: g does not say what it gives. ", err)
-        self.assertNotIn("leave the types out", err)
+        self.assertIn("Write '-> TYPE' where g is declared", err)
         # It is not about a result that comes from elsewhere.
         _, _, err = self.run_("--check", a="fn f(a) -> int:\n    a\n")
         self.assertIn("hint: nothing says what this value is", err)
