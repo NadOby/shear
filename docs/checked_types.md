@@ -72,9 +72,15 @@ Comparisons of integers also leave a *relation* between sums, such as
 products of two unknown numbers. The length of a tuple that is built, joined or sliced is a
 sum too. Its first 32 items are known as well, as far as their places are certain: `[x, ...s]`
 starts with `x`, followed by the items of `s`, and `s[1:]` starts with `s[1]`. What follows a part of
-unknown length is not known. A number times itself is not negative. A claim about integers holds if its opposite contradicts the relations, the ranges
-and the promises of the calls that are involved. So after `a < b`, the value `b - a` is an
-`int in 1..`. Products of sums are multiplied out, up to 16 parts.
+unknown length is not known. A number times itself is not negative. A claim about integers holds if its
+opposite contradicts the relations, the ranges and the promises of the calls that are involved. So after
+`a < b`, the value `b - a` is an `int in 1..`. Products of sums are multiplied out, up to 16 parts.
+
+The same holds for the parts of a value that is built, down to four levels: after `if n <= s.stock:`, the
+record `State(s.stock - n, s.gone)` keeps a type with `stock: int in 0..`. Without this, a program had to give
+the field a weaker type to be accepted ([#377](https://github.com/NadOby/shear/issues/377)). It does not
+hold for an item behind a part of unknown length, as in `[...all, State(a - b, 0)]`. There a function with
+the result type `State` can make the item.
 
 A guarantee may say something else in each case, as `result == none if x == none else result <= x`.
 Each case may hold several conditions, joined with `and`.

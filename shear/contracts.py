@@ -28,7 +28,7 @@ from . import conditions, facts, linear
 from .canonical import CanonicalNode, canonicalize, canonical_serialize
 from .cells import cell_declaration
 from .conditions import CHECK, NO_CLAUSES, RESULT, Clauses, Code, code_of
-from .constraints import Constraint, ConstraintResult, IntRange, IsKind, Named, Part, Rest, kind_of
+from .constraints import AllOf, AnyOf, Constraint, ConstraintResult, IntRange, IsKind, Named, Part, Rest, kind_of
 from .facts import ANY, BOOL, INT, SATISFIED, UNKNOWN, VIOLATED, Exact, Fact, Kind, Range, Types
 from .identity import EntityID
 from .linear import Form
@@ -528,12 +528,11 @@ class _Walk:
         result = facts.judge(fact, constraint, types)
         self.gave_up = False
 
-        if (
-            result is SATISFIED
-            or self.closed and result is not VIOLATED
-            or result is not VIOLATED and self.within(node, constraint, scope, store, types)
-            or self.impossible(store)
-        ):
+        if result is UNKNOWN:
+            sharper = self.sharper(fact, node, constraint, scope, store, types)
+            fact, result = sharper, result if sharper is fact else facts.judge(sharper, constraint, types)
+
+        if result is SATISFIED or self.closed and result is not VIOLATED or self.impossible(store):
             return False
 
         if clause == "requires" and result is not VIOLATED and self.callee(contract).clauses.on_unknown == CHECK:
@@ -546,24 +545,68 @@ class _Walk:
             gave_up=self.gave_up and result is not VIOLATED))
         return False
 
-    def within(self, node: EntityID, constraint: Constraint, scope: Scope, store: Store, types: Types) -> bool:
-        """Whether relations show that an integer is in the range of its type."""
+    def sharper(self, fact: Fact, node: EntityID, constraint: Constraint, scope: Scope, store: Store,
+                types: Types) -> Fact:
+        """What is known about a value, with the ranges of its type that relations show for its integers."""
 
+        todo: list[tuple[tuple[int, ...], Constraint]] = [((), constraint)]
         seen = set()
 
-        while isinstance(constraint, Named) and constraint not in seen:
-            seen.add(constraint)
-            constraint = types.definition(constraint.entity)
+        while todo:
+            path, wanted = todo.pop()
 
-        if not isinstance(constraint, IntRange):
-            return False
+            if (path, wanted) in seen:
+                continue
 
-        found = self.sum(node, scope, store)
-        return (
-            found is not None
-            and (constraint.min is None or self.refuted(store, linear.less(found, linear.number(constraint.min))))
-            and (constraint.max is None or self.refuted(store, linear.less(linear.number(constraint.max), found)))
-        )
+            seen.add((path, wanted))
+
+            if isinstance(wanted, IntRange):
+                shown = self.shown(self.sum_inside(node, path, scope, store), wanted, store)
+                fact = fact if shown is None else facts.teach(fact, path, lambda old: facts.meet(old, (shown,)))
+            elif isinstance(wanted, Named):
+                definition = types.definition(wanted.entity)
+                todo += () if definition is None else ((path, definition),)
+            elif isinstance(wanted, (AllOf, AnyOf)):
+                todo += ((path, part) for part in reversed(wanted.parts))
+            elif isinstance(wanted, (Part, Rest)) and len(path) < DESCRIBED:
+                there = facts.certain(facts.follow(fact, path))  # a lesson about another part would claim that it exists
+                places = range(wanted.start, there) if isinstance(wanted, Rest) else (wanted.at,) * (wanted.at < there)
+                todo += (((*path, at), wanted.part) for at in reversed(places))
+
+        return fact
+
+    def shown(self, form: Form | None, wanted: IntRange, store: Store) -> Range | None:
+        """The part of a range that relations show for a sum, or None."""
+
+        if form is None:
+            return None
+
+        low, high = wanted.min, wanted.max
+
+        if low is not None and not self.refuted(store, linear.less(form, linear.number(low))):
+            low = None
+
+        if high is not None and not self.refuted(store, linear.less(linear.number(high), form)):
+            high = None
+
+        return None if low is None and high is None else Range(low, high)
+
+    def sum_inside(self, node: Any, path: tuple[int, ...], scope: Scope, store: Store) -> Form | None:
+        """The integer at a place inside the value of an expression, if there is such a place."""
+
+        for done, at in enumerate(path, 1):
+            front, _, rest = self.items(node, scope)
+
+            if at >= len(front):
+                if rest is None:
+                    return None
+
+                (symbol, before), skipped = rest
+                return self.sum_at((symbol, (*before, skipped + at - len(front), *path[done:])), store)
+
+            node = front[at]
+
+        return self.sum(node, scope, store)
 
     def claim(self, clause: str, program: Program, contract: EntityID, node: EntityID, condition: Any,
               scope: Scope, store: Store, must_fix: str) -> Failure | None:

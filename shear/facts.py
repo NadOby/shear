@@ -417,6 +417,12 @@ def part_at(fact: Fact, at: int) -> Fact:
     return union(*found)
 
 
+def certain(fact: Fact) -> int:
+    """How many parts every value of a fact has at least, as far as they are described one by one."""
+
+    return min((len(one.items) if isinstance(one, Tuple) else 0 for one in opened(fact)), default=0)
+
+
 def every_part(fact: Fact) -> Fact:
     """What any ``value[i]`` can be."""
 

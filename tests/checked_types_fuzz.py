@@ -140,11 +140,36 @@ class Writer:
                 inside, outside = outside, inside
             return (f"{pad}if {test.format(name)}:\n{self.block(kind, inside, depth - 1, indent + 1)}"
                     f"{pad}else:\n{self.block(kind, outside, depth - 1, indent + 1)}")
+        integers = [name for name, held in scope.items() if held.startswith("int") and "|" not in held]
+        if choice < 0.88 and integers and kind in ("Pair", "Tree", "Item"):
+            return self.difference(kind, scope, rng.choice(integers), rng.choice((*integers, "4")), pad)
         if choice < 0.9:
             return (f"{pad}if {self.condition(scope, 2)}:\n{self.block(kind, scope, depth - 1, indent + 1)}"
                     f"{pad}else:\n{self.block(kind, scope, depth - 1, indent + 1)}")
         cell, held = rng.choice((("count", "int in 0.."), ("best", "Item")))
         return f"{pad}{cell} = {self.expr(held, scope, 2)}\n" + self.block(kind, scope, depth - 1, indent)
+
+    def difference(self, kind, scope, a, b, pad):
+        """A part of a value that is right only because of a comparison before it."""
+        rng = self.rng
+        sign = rng.choice(("<=", "<"))
+        less, more = (f"{b} - {a}", f"{a} - {b}") if rng.random() < 0.85 else (f"{a} - {b}", f"{b} - {a}")
+
+        def made(part, room):
+            first = ""
+            if rng.random() < 0.3:
+                name = self.fresh()
+                first, part = f"{room}let {name} = {part}\n", name
+            text = f"Pair({part}, {self.expr('Item', scope, 1)})" if kind == "Pair" else f'Note("s", {part})'
+            if kind != "Pair" and rng.random() < 0.5:
+                text = rng.choice((f"Node({text}, Leaf(1))", f"Many(none, Leaf(2), {text})", f"Many({text}, Leaf(3))"))
+            if rng.random() < 0.3:
+                name = self.fresh()
+                return f"{first}{room}let {name} = {text}\n{room}{name}\n"
+            return f"{first}{room}{text}\n"
+
+        inner = pad + "    "
+        return f"{pad}if {a} {sign} {b}:\n{made(less, inner)}{pad}else:\n{made(more, inner)}"
 
     def function(self, name):
         params, result = self.lines[name]

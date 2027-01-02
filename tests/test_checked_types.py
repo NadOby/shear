@@ -12,7 +12,7 @@ from shear import ActivationRejected, ContractRejected, EntityID, Runtime
 from shear import contracts, facts, machine
 from shear.canonical import CanonicalNode
 from shear.constraints import (
-    AllOf, ConstraintResult, EvaluationContext, Evaluator, External, IntRange, IsKind, Length, Named, Rest)
+    AllOf, AnyOf, ConstraintResult, EvaluationContext, Evaluator, External, IntRange, IsKind, Length, Named, Rest)
 from shear.contracts import check_state
 from shear.lang import Function, LanguageError, define, links, load, run
 from shear.reconcile import ReconcileError, reconcile
@@ -598,6 +598,112 @@ class ReviewTests(Case):
         frame.release()
         runtime.activate(update)
         self.assertEqual(run(runtime, E("main"), "a"), "a")
+
+
+STATE = """\
+record State(stock: int in 0.., gone: int in 0..)
+record States(items: State...)
+record Small(n: int in 0..9)
+record After(name: str, more: int in 1..5...)
+type Event =
+    Out(n: int in 0..)
+    Both(state: State, n: int in 0..)
+    Nothing()
+"""
+
+
+class PartTests(Case):
+    """Relations between integers also prove the parts of a value (GH-377)."""
+
+    def guarded(self, line, yes, no="none", test="b <= a"):
+        return f"{STATE}fn f({line}:\n    if {test}:\n        {yes}\n    else:\n        {no}\n"
+
+    def test_a_difference_is_right_in_every_place(self):
+        line = "a: int in 0.., b: int in 0..) -> "
+        for result, yes in (
+            ("State | none", "State(a - b, 0)"),
+            ("State | none", "State(0, a - b)"),
+            ("State | none", "State(a - b, a - b + 1)"),
+            ("State | none", "let c = a - b\n        State(c, 0)"),
+            ("State | none", "let s = State(0, a - b)\n        s"),
+            ("State | none", "let s = State(0, a - b)\n        let t = s\n        t"),
+            ("State | none", "[7, a - b, 1][1:3]"),
+            ("State | none", "[a - b] ++ [b]"),
+            ("State | none", "let c = [7, a - b, 1]\n        c[1:3]"),
+            ("States | none", "let c = [State(0, a - b), State(0, 1)]\n        c"),
+            ("States | none", "let c = [State(0, 1), State(0, a - b)]\n        [State(1, 1), ...c]"),
+            ("Event | none", "Out(a - b)"),
+            ("Event | none", "Both(State(1, a - b), a - b)"),
+            ("States | none", "[State(1, 2), State(a - b, 0), State(0, a - b)]"),
+        ):
+            with self.subTest(yes):
+                self.accept(self.guarded(line + result, yes))
+
+    def test_an_argument_and_an_item_of_a_list(self):
+        self.accept(self.guarded("a: int in 0.., b: int in 0..)", "g(State(a - b, 0))") + "fn g(s: State):\n    s\n")
+        self.accept(self.guarded("s: State, n: int in 0..) -> State", "State(s.stock - n, s.gone)", "s", "n <= s.stock"))
+        # The new item comes before a list of unknown length.
+        self.accept(self.guarded("all: States, a: int in 0.., b: int in 0..) -> States", "[State(a - b, 0), ...all]", "all"))
+
+    def test_both_ends_of_a_range(self):
+        line = "a: int, b: int) -> Small | none"
+        self.accept(self.guarded(line, "Small(a - b)", test="b <= a and a - b < 10"))
+        self.accept(self.guarded(line, "Small(a - b)", test="b <= a and a <= b + 9"))
+        self.refuse(self.guarded(line, "Small(a - b)", test="b <= a and a <= b + 10"), result="unknown")
+        self.refuse(self.guarded(line, "Small(a - b)", test="b <= a + 1 and a <= b + 9"), result="unknown")
+        # One end is known from the range of a name, and the other one from the test.
+        self.accept(self.guarded("a: int in ..9, b: int in 0..) -> Small | none", "Small(a - b)"))
+
+    def test_the_items_after_others(self):
+        line = "a: int, b: int) -> After | none"
+        self.accept(self.guarded(line, '["x", 1, a - b]', test="b < a and a < b + 6"))
+        self.refuse(self.guarded(line, '["x", 1, a - b]', test="b <= a and a < b + 6"), result="unknown")
+        self.refuse(self.guarded(line, '["x", a - b, b - a]', test="b < a and a < b + 6"), result="unknown")
+
+    def test_what_is_wrong_stays_refused(self):
+        line = "a: int in 0.., b: int in 0..) -> "
+        for result, yes in (
+            ("State | none", "State(b - a, 0)"),
+            ("State | none", "State(a - b, b - a)"),
+            ("State | none", "State(a - b - 1, 0)"),
+            ("State | none", "[a - b]"),
+            ("State | none", "let s = State(0, b - a)\n        s"),
+            ("State | none", "let c = [a - b, b - a, 1]\n        c[1:3]"),
+            ("States | none", "let c = [State(a - b, b - a)]\n        c"),
+            ("Event | none", "Both(State(1, b - a), a - b)"),
+            ("States | none", "[State(a - b, 0), State(0, b - a)]"),
+        ):
+            with self.subTest(yes):
+                self.refuse(self.guarded(line + result, yes))
+        self.refuse(self.guarded(line + "State", "State(0, 0)", "State(a - b, 0)"))  # the other branch
+
+    def test_the_message_names_the_part_that_is_not_proven(self):
+        error = self.refuse(self.guarded("a: int in 0.., b: int in 0.., c: int) -> State", "State(a - b, c)", "State(0, 0)"))
+        self.assertIn("item [1] needs int in 0..", str(error))
+
+    def test_an_item_that_may_be_missing_is_not_claimed(self):
+        # The list may be empty, so the difference may be its first item or a later one.
+        self.refuse(STATE + "fn f(all: tuple, a: int in 0.., b: int in 0..) -> State | none:\n    if b <= a:\n"
+                    "        all ++ [a - b, 0]\n    else:\n        none\n")
+        self.refuse(self.guarded("a: int in 0.., b: int in 0.., n: int in 0..2) -> State | none", "[a - b, 0][0:n]"))
+
+    def test_a_type_that_contains_itself(self):
+        tree = "type Tree =\n    Leaf(n: int in 0..)\n    Node(left: Tree, right: Tree)\n"
+        body = "fn f(t: Tree, a: int in 0.., b: int in 0..) -> Tree:\n    if b <= a:\n        {}\n    else:\n        t\n"
+        self.accept(tree + body.format("Node(Node(t, Leaf(a - b)), t)"))
+        self.refuse(tree + body.format("Node(Node(t, Leaf(b - a)), t)"))
+
+    def test_a_type_that_is_itself_or_another(self):
+        """Text cannot say this, but a graph can."""
+        state = program("type Count = int in 0..\nfn f(a: int in 0.., b: int in 0..) -> Count:\n"
+                        "    if b <= a:\n        a - b\n    else:\n        0\n")
+        Runtime(changed(state, {E("Count"): AnyOf(Named(E("Count")), IntRange(0))}))
+
+    def test_four_levels(self):
+        tree = "type Tree =\n    Leaf(n: int in 0..)\n    Node(left: Tree)\n"
+        body = "fn f(a: int in 0.., b: int in 0..) -> Tree:\n    if b <= a:\n        {}\n    else:\n        Leaf(0)\n"
+        self.accept(tree + body.format("Node(Node(Node(Leaf(a - b))))"))
+        self.refuse(tree + body.format("Node(Node(Node(Node(Leaf(a - b)))))"), result="unknown")
 
 
 class GeneratedTests(unittest.TestCase):
