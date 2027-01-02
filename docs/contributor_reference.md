@@ -232,6 +232,7 @@ semantic and security gates.
   `python3 -m tools.usability.trial --model NAME` lets a model of ollama write the programs. The workflow
   `usability.yml` runs it by hand, one job for each model, so that it is fetched once. Its results decide no merge,
   because they differ from run to run. Each run writes its attempts, answers and programs to a directory of its own.
+  `--more tools/usability/examples.sr` adds worked examples to the page, to see whether a model needs more to learn from.
   The model never hears what a hidden case is. `attempts.jsonl` has it under `full`.
 - `cells.py`, `runtime.py`: `CellDeclaration(constraint, initial)`;
   `Runtime` holds cell content outside `StateID`, checks constraints

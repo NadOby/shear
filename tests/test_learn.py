@@ -89,5 +89,11 @@ class Language(Learn):
         self.assertLess(len(self.text), 4500)
 
 
+class Examples(Learn):
+    """What a model of the usability trial can get after the page."""
+
+    path = ROOT / "tools" / "usability" / "examples.sr"
+
+
 if __name__ == "__main__":
     unittest.main()
