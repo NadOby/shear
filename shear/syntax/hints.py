@@ -80,6 +80,7 @@ BLOCK = "a block starts after ':' on the next line, 4 spaces further right, with
 
 OPERATORS = {
     "|": "write 'or'",
+    "(": "to call a value, give it a name first: 'let f = VALUE', and then f(ARGUMENTS)",
     "=": "'=' changes a cell only. A list with another item is a new one: [...LIST[:i], ITEM, ...LIST[i + 1:]]",
 }
 

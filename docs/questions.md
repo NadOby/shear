@@ -126,8 +126,8 @@ random programs in native code, `reconcile` for several files, and conversions o
 | Half of a character in a string (`"\ud800"`), and a byte order mark | 2027-01, after step 5 | corrected with #383: an error with its place, and the mark is left out |
 | A cell whose first value does not have its type: `shear.explain` accepted the program, and `--check` said only the first such cell, without its place, and hid the contracts | 2027-01, after step 5 | corrected with [#384](https://github.com/NadOby/shear/issues/384) |
 | Fields and `match` on the value of a typed cell: refused, with a hint that nobody could follow | 2027-01, after step 5 | corrected with #384: `place.x` works, and `match` after `let s = shape` |
-| The name of a shape that does not exist, and mistakes deeper than three levels: the message does not help | 2027-01, after step 5 | open: [#386](https://github.com/NadOby/shear/issues/386) |
-| A parameter with the name of a function in another file: refused, and the message does not name the file | 2027-01, after step 5 | open: #386 |
+| The name of a shape that does not exist, and mistakes deeper than three levels: the message did not help | 2027-01, after step 5 | corrected with [#386](https://github.com/NadOby/shear/issues/386) |
+| A parameter with the name of a function in another file: refused, and the message did not name the file | 2027-01, after step 5 | still refused, and now it names both files (#386) |
 | Several updates in one loop of tail calls | 2027-01, after step 5 | works. A document said that it is refused, corrected with [#385](https://github.com/NadOby/shear/issues/385) |
 | Old program states after many updates | 2027-01, after step 5 | they stay in memory, [for a reason that is now written down](activation_model.md#2-activation-as-a-transition) |
 | `a <= b` in native code for the largest integer of 64 bits | 2027-01, after step 5 | refused, [now documented](bytecode.md#9-where-each-instruction-runs) |

@@ -78,6 +78,7 @@ class _Parser:
         self.tokens = tokens
         self.pos: int  # _declarations sets it
         self.kinds = _base_kinds(base)
+        self.globals: dict[str, Token] = {}  # every cell and function of the text, also those further down
         self.declared: dict[str, str] = {}
         self.places: dict[str, Token] = {}
         self.mode = _ORDINARY
@@ -171,6 +172,11 @@ class _Parser:
 
         if not self.is_op(value):
             hint = next((text for name, text in instead.items() if self.is_op(hints.SIGNS[name])), None)
+            before = self.peek(-1)
+
+            if hint is None and self.is_op("(") and before.kind == "op" and before.value in (")", "]"):  # f(1)(2)
+                hint = hints.OPERATORS["("]
+
             raise self.error(f"expected {value!r}", hint=hint)
 
         return self.next()
@@ -227,6 +233,7 @@ class _Parser:
 
                     if token.value in ("cell", "fn"):
                         self.kinds[tokens[index + 1].value] = token.value
+                        self.globals[tokens[index + 1].value] = token
                     else:
                         self.type_names.add(tokens[index + 1].value)
 
@@ -714,10 +721,11 @@ class _Parser:
             )
 
         if token.value in self.kinds:
+            place = self.globals.get(token.value)
+            other = place is not None and place.file != token.file
             raise self.error(
-                f"{token.value!r} is both a local and a global name",
-                token,
-            )
+                f"{token.value!r} is both a local and a global name" + (
+                    f", declared in {place.file}, line {place.line}" if other else ""), token)
 
     # -- blocks and statements ---------------------------------------------
 

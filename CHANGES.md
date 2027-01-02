@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
+- GH-386. Say [which item of a list is wrong](docs/checked_types.md#5-errors) also deep inside, with its whole place such as `item [1][2]`, and which names of shapes there are if a name is unknown. A parameter with the name of a function in another file names that file. `mk(3)(2)` gets a hint.
 - GH-385. Correct the documents after the first round of [questions](docs/questions.md#results). A program can activate [several times in one run](docs/metaprogramming.md#5-code-in-flight) if no waiting call holds the version before. More decisions say why, and the page of questions has the ones that were missing.
 - GH-384. Know the [types of cells](docs/syntax.md#3-expressions) in text: `place.x` works for `cell place: Point`, and `match` works after `let s = shape`. `--check` says every cell with a wrong first value at its place, together with the other problems, and `shear.explain` refuses such a program too.
 - GH-383. Say errors of SHEAR where errors of Python came out. Integers with [any number of digits](docs/syntax.md#decimal-conversion) can be compared inside lists, and an update can hold a deeply nested literal on the hosted route. Half of a character in a string is an error with its place, a byte order mark is left out, and `--check --json` always answers with JSON.

@@ -605,7 +605,7 @@ python3 -m shear programs/graph.sr programs/shared/graphs.sr reachable '[[1], [2
 - An error in the text names its file. The program itself does not know the files.
 - So a parameter cannot have the name of a function in another file, as in one file. Why: a name then means
   the same in every line, whoever reads it. The cost is that a new function can take a name that a
-  parameter elsewhere has. The error names the parameter and its file, but not yet the other file (#386).
+  parameter elsewhere has. The error names both files.
 
 Every argument that ends in `.sr` and follows the first file directly is a file too. In Python,
 `parse_files` takes pairs of a name and a text.

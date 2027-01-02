@@ -96,6 +96,14 @@ class Hints(unittest.TestCase):
         self.assertSays("import numbers\n", 1, 1,
                         "expected a 'type', 'record', 'cell' or 'fn' declaration, found 'import'", "command line")
 
+    def test_a_call_of_a_result(self):
+        for line, column, message in (
+            ("mk(3)(2)", 10, "unexpected '('"), ("[mk(3)(2)]", 11, "expected ']'"), ("mk(mk(3)(2))", 13, "expected ')'"),
+            ("[ref(mk)][0](2)", 17, "unexpected '('"), ("(ref(mk))(2)", 14, "unexpected '('"),
+        ):
+            self.assertSays(f"fn mk(n):\n    fn(x): x\n\nfn f():\n    {line}\n", 5, column, message, "'let f = VALUE'")
+        self.assertEqual(None, refused("fn f(a):\n    [1 (a)]\n")[0][3])
+
     def test_outside_functions(self):
         for word in ("let", "const"):
             self.assertSays(f"{word} limit = 10\n", 1, 1,
@@ -522,10 +530,10 @@ class Check(unittest.TestCase):
         head = "record Run(value: str, count: int in 1..)\nrecord Runs(items: Run...)\n\nfn f(a: int) -> Runs:\n    "
         place = "a.sr: line 5, column 5: f promises Runs and returns tuple; "
         for body, says in (
-            ('[["a", 1], ["b", 0]]', 'item [1] is ("b", ...), not Run; item [1] is 0, not int in 1..'),
+            ('[["a", 1], ["b", 0]]', 'item [1] is ("b", ...), not Run; item [1][1] is 0, not int in 1..'),
             ('[["a", 1], 3, 4]', "item [1] is 3, not Run"),
-            ('[["a", 1], ["b"]]', 'item [1] is ("b",), not Run; item [1] is missing'),
-            ('[["a", a]]', 'item [0] needs Run and gets ("a", ...); item [1] needs int in 1.. and gets int'),
+            ('[["a", 1], ["b"]]', 'item [1] is ("b",), not Run; item [1][1] is missing'),
+            ('[["a", a]]', 'item [0] needs Run and gets ("a", ...); item [0][1] needs int in 1.. and gets int'),
         ):
             self.assertSays(head + body + "\n", place + says)
         self.assertSays("record Numbers(items: int...)\n\nfn f(a: Numbers) -> Numbers:\n    [...a, \"x\"]\n",
@@ -542,28 +550,29 @@ class Check(unittest.TestCase):
         # The entrance knows the value, so it says the same.
         status, _, err = self.run_("g", '[["a", 1], ["b", 0]]', a=head.replace("f(a: int) -> Runs", "g(a: Runs)") + "a\n")
         self.assertEqual(3, status)
-        self.assertIn('gets tuple; item [1] is tuple, not Run; item [1] is 0, not int in 1..', err)
+        self.assertIn('gets tuple; item [1] is tuple, not Run; item [1][1] is 0, not int in 1..', err)
 
     def test_which_item_breaks_a_shape(self):
         head = ("type Event =\n    In(n: int in 0..)\n    Out(who: str, n?: int)\n    Stop\n\ntype Other = Event | int\n\n"
                 "record Events(items: Event...)\n\n")
         for given, says in (
-            ('[["in", -1]]', "item [0] is tuple, not Event; item [1] is -1, not int in 0.."),
-            ('[["in", 1], ["in"]]', "item [1] is tuple, not Event; item [1] is missing"),
-            ('[["in", 1, 2]]', "item [0] is tuple, not Event; item [2] is too much"),
-            ('[["out", "x", "y"]]', 'item [0] is tuple, not Event; item [2] is "y", not int'),
-            ('[["out", 1]]', "item [0] is tuple, not Event; item [1] is 1, not str"),
-            ('[["out", 1, 2]]', "item [0] is tuple, not Event; item [1] is 1, not str"),
-            ('[["out", "x", 1, 2]]', "item [0] is tuple, not Event; item [3] is too much"),
-            ('[["stop", 1]]', "item [0] is tuple, not Event; item [1] is too much"),
-            ('[["other", 1]]', "item [0] is tuple, not Event"),
+            ('[["in", -1]]', "item [0] is tuple, not Event; item [0][1] is -1, not int in 0.."),
+            ('[["in", 1], ["in"]]', "item [1] is tuple, not Event; item [1][1] is missing"),
+            ('[["in", 1, 2]]', "item [0] is tuple, not Event; item [0][2] is too much"),
+            ('[["out", "x", "y"]]', 'item [0] is tuple, not Event; item [0][2] is "y", not int'),
+            ('[["out", 1]]', "item [0] is tuple, not Event; item [0][1] is 1, not str"),
+            ('[["out", 1, 2]]', "item [0] is tuple, not Event; item [0][1] is 1, not str"),
+            ('[["out", "x", 1, 2]]', "item [0] is tuple, not Event; item [0][3] is too much"),
+            ('[["stop", 1]]', "item [0] is tuple, not Event; item [0][1] is too much"),
+            ('[["other", 1]]', 'item [0] is tuple, not Event; item [0][0] is "other", not "in" | "out" | "stop"'),
             ("[[]]", "item [0] is tuple, not Event"),
             ("[7]", "item [0] is 7, not Event"),
         ):
             with self.subTest(given):
                 status, _, err = self.run_("f", given, a=head + "fn f(events: Events):\n    events\n")
                 self.assertEqual((3, f"f failed: events of f needs Events and gets tuple; {says} (at f/0.0)\n"), (status, err))
-        for given, says in (('["in", -3]', "; item [1] is -3, not int in 0.."), ('["a", 1]', "")):
+        for given, says in (('["in", -3]', "; item [1] is -3, not int in 0.."),
+                            ('["In", 3]', '; item [0] is "In", not "in" | "out" | "stop"'), ("[]", "")):
             _, _, err = self.run_("f", given, a=head + "fn f(other: Other):\n    other\n")
             self.assertEqual(f"f failed: other of f needs Other and gets tuple{says} (at f/0.0)\n", err)
         _, _, err = self.run_("--check", a=head + "fn f(n: int) -> Event:\n    In(n)\n")
@@ -597,11 +606,37 @@ class Check(unittest.TestCase):
         head = "record One(n: int)\nrecord Two(a: One)\nrecord Three(a: Two)\nrecord Four(a: Three)\n\n"
         step = "; item [0] is tuple, not {}"
         for name, given, says in (
-            ("Three", '[[["x"]]]', step.format("Two") + step.format("One") + '; item [0] is "x", not int'),
-            ("Four", '[[[["x"]]]]', step.format("Three") + step.format("Two") + step.format("One")),
+            ("Three", '[[["x"]]]', step.format("Two") + '; item [0][0][0] is "x", not int'),
+            ("Four", '[[[["x"]]]]', step.format("Three") + '; item [0][0][0][0] is "x", not int'),
         ):
             _, _, err = self.run_("f", given, a=f"{head}fn f(a: {name}):\n    a\n")
             self.assertEqual(f"f failed: a of f needs {name} and gets tuple{says} (at f/0.0)\n", err)
+
+    def test_a_mistake_far_inside(self):
+        head = "type Links =\n    End\n    Link(value: int, rest: Links)\n\n"
+        given = '["link", "x", ["end"]]'
+        for depth, place in (
+            (0, ""), (1, "; item [2] is tuple, not Links"), (2, "; item [2] is tuple, not Links"),
+            (7, "; item [2] is tuple, not Links"), (8, "; item [2] is tuple, not Links"),
+        ):
+            value = given
+            for _ in range(depth):
+                value = f'["link", 1, {value}]'
+            where = "[2]" * depth + "[1]" if depth < 8 else "[2][2][2]...[2][2][1], 9 lists deep,"
+            _, _, err = self.run_("f", value, a=head + "fn f(a: Links):\n    a\n")
+            self.assertEqual(f'f failed: a of f needs Links and gets tuple{place}; item {where} is "x", not int (at f/0.0)\n', err)
+        for _ in range(100):  # the search ends somewhere, and says how far it got
+            given = f'["link", 1, {given}]'
+        _, _, err = self.run_("f", given, a=head + "fn f(a: Links):\n    a\n")
+        self.assertIn("; item [2][2][2]...[2][2][2], 50 lists deep, is tuple, not Links (at", err)
+
+    def test_where_an_item_stands(self):
+        for path, says in (
+            ((1,), "item [1]"), ((1, 0), "item [1][0]"), ((None,), "an item"), ((None, 2), "item [2] of an item"),
+            ((0, None), "an item of item [0]"), ((None, None), "an item of an item"),
+            ((3, None, 1, 2), "item [1][2] of an item of item [3]"),
+        ):
+            self.assertEqual(says, contracts._place_text(path))
 
     def test_what_is_for_people_makes_no_failure_different(self):
         f = EntityID("f")
