@@ -34,8 +34,9 @@ it with the help of its [proven contract](docs/experimental/GH-329.md). GH-331
 [explains a program](docs/checked_types.md#8-explaining-a-program): all contracts and how each claim is
 established. The second realistic program finds
 [connected components](docs/experimental/GH-275.md#connected-components) and runs natively; its page lists
-the gaps that it found. Steps 1 to 5 of the order of work are done, the last one with a
-[usability trial](docs/roadmap_active.md#what-the-first-usability-trial-showed). What comes next is in the [order of work](docs/roadmap_active.md#order-of-work). The
+the gaps that it found. Steps 1 to 6 of the order of work are done. Step 5 was a
+[usability trial](docs/roadmap_active.md#what-the-first-usability-trial-showed), and since step 6 a small
+[checker](docs/experimental/GH-391.md) confirms each proof about sums of integers. What comes next is in the [order of work](docs/roadmap_active.md#order-of-work). The
 design of [comments in the graph](https://github.com/NadOby/shear/issues/307) is approved
 with low priority. The graph is the baseline: each text form has one meaning in it.
 

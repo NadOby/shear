@@ -1,4 +1,4 @@
-source_blob = "385da436722d3dc830676973f81ed660628524dc"
+source_blob = "946b0224e9d2eab59426c61a86e883533f5d8091"
 
 [[survivor]]
 kind = "constant"
@@ -142,10 +142,31 @@ gets another unit. Only signs and quotients are used, so nothing changes.
 """
 
 [[survivor]]
-kind = "return"
-source = "return False"
-occurrence = 0
-classification = "equivalent"
+kind = "constant"
+source = "@dataclass(frozen=True)"
+occurrence = 1
+classification = "unspecified"
 reason = """
-The callers only ask whether the answer is true.
+This occurrence is _Apart. It is a record inside one search and no value of a program.
+Nothing changes one or uses it as a key, so the flag only guards later edits.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "@dataclass(frozen=True)"
+occurrence = 2
+classification = "unspecified"
+reason = """
+This occurrence is _Found. It is a record inside one search and no value of a program.
+Nothing changes one or uses it as a key, so the flag only guards later edits.
+"""
+
+[[survivor]]
+kind = "compare"
+source = "todo += [half and replace(half, apart=sorted(half.apart, key=lambda one: one.form in tried)) for half in halves]"
+occurrence = 0
+classification = "unspecified"
+reason = """
+Which of several forms is split first is not specified. Those that were not tried yet
+come first, which only saves work. Every proof that comes out is confirmed.
 """

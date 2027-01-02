@@ -214,10 +214,12 @@ semantic and security gates.
 - `facts.py`, `linear.py`, `conditions.py`, `contracts.py`: contracts of functions
   (`docs/checked_types.md`). `facts` describes the possible values of an expression and
   judges them against a constraint; `linear` decides whether sums of integers can satisfy
-  some relations; `conditions` holds the clauses of a `with` block and makes the function
+  some relations, and writes down why not; `conditions` holds the clauses of a `with` block and makes the function
   that checks a condition at run time; `contracts` follows each function and proves its calls and results, also for
   code that is still running. `runtime` imports it when it checks, because it reads graph
   form.
+- `proof.py`, `proof.sr`: the same small checker in Python and in SHEAR. It confirms the steps of `linear`
+  (`docs/experimental/GH-391.md`). Change both together: `tests/test_proofs.py` compares them.
 - `explain/`: prints the contracts of a program and how each claim is established, by observing
   the walk of `contracts`. `python3 -m shear.explain FILE.sr ...`.
 - `command.py`: runs a function of a program in one or more files.
