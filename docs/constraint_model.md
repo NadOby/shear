@@ -573,6 +573,10 @@ of the subject and counts it as Unknown where it is met again. A Satisfied or
 Violated result is kept, and another pass follows only if the last one added
 such a result and the answer is still Unknown. Evaluation therefore always
 ends, and shapes that share a recursive part cost no more than separate ones.
+A part that the subject uses in several places is one part, so the definition
+of a name is evaluated on it once and the answer holds for all places. With a
+budget, a subject that shares its parts can therefore get an answer where an
+equal one without sharing stays Unknown.
 Every use of a name takes one budget step, and so does every constraint of a
 definition each time it is evaluated. An External evaluator may be called again
 in a later pass.

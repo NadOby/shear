@@ -68,6 +68,7 @@ LANES: dict[str, tuple[str, ...]] = {
         "test_bytecode",
         "test_bytecode_regressions",
         "test_closures",
+        "test_shared_parts",
         "test_data_graph_form",
         "test_data_is_opaque",
         "test_data_ops",

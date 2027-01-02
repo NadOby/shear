@@ -9,6 +9,7 @@ from .canonical import (
     CanonicalNode,
     SemanticRecord,
     _node,
+    canonical_equal,
     canonical_serialize,
     canonicalize,
 )
@@ -36,6 +37,21 @@ def _decode_structure(value: Any) -> Any:
         }
 
     return value
+
+
+def _captures(value: Any) -> Any:
+    """Decode the pairs of names and values, but not the values.
+
+    A captured value stays canonical, so its shared parts stay shared.
+    """
+
+    if not isinstance(value, CanonicalNode) or value[1] not in ("tuple", "list"):
+        return None
+
+    return [
+        pair[2] if isinstance(pair, CanonicalNode) and pair[1] == "tuple" else pair
+        for pair in value[2]
+    ]
 
 
 def _entity(value: Any) -> EntityID | None:
@@ -106,10 +122,9 @@ class Closure(SemanticRecord):
                 "closure parameter and capture names overlap"
             )
 
-        captures = tuple(
-            (name, canonicalize(value))
-            for name, value in captures
-        )
+        # All at once, so a part that several captures share stays shared.
+        values = canonicalize(tuple(value for _, value in captures))[2]
+        captures = tuple(zip(capture_names, values))
 
         object.__setattr__(self, "params", params)
         object.__setattr__(self, "captures", captures)
@@ -129,10 +144,7 @@ class Closure(SemanticRecord):
         if not isinstance(other, Closure):
             return NotImplemented
 
-        return (
-            canonical_serialize(self)
-            == canonical_serialize(other)
-        )
+        return canonical_equal(self.canonical_node(), other.canonical_node())
 
     def __hash__(self) -> int:
         return hash(canonical_serialize(self))
@@ -160,7 +172,7 @@ def closure_value(value: Any) -> Closure | None:
         return None
 
     params = _decode_structure(params_value)
-    captures = _decode_structure(captures_value)
+    captures = _captures(captures_value)
 
     try:
         return Closure(

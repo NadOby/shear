@@ -29,7 +29,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .canonical import canonical_serialize, canonicalize
+from .canonical import canonical_equal, canonicalize
 from .identity import EntityID
 from .lang import _decode, _definition_of
 from .relations import Relation, relation_of
@@ -119,9 +119,9 @@ class _Function:
                 return None
 
             if kind == "eq":
-                value = canonical_serialize(
-                    canonicalize(left.value)
-                ) == canonical_serialize(canonicalize(right.value))
+                value = canonical_equal(
+                    canonicalize(left.value), canonicalize(right.value)
+                )
             elif not (_is_int(left.value) and _is_int(right.value)):
                 return None
             elif kind == "lt":

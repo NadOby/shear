@@ -163,6 +163,29 @@ of the host language. For example, the Python reference model must treat
 `True` and `1` as distinct values even though Python considers them equal,
 because their canonical serializations differ.
 
+**Decided:**
+
+A part that a value uses in several places is handled once. After
+`let b = [a, a]` the value `b` uses `a` twice, and after twenty such steps there
+are twenty lists but a million places. Canonicalization keeps such sharing, and
+equality compares two parts once, without writing the canonical bytes. So the
+time of `==`, of writing a cell, of checking a type and of making a closure
+follows the number of different parts. Why: trees that share their parts are the
+usual way to build data without changing it, and work for each place would make
+them useless. Sharing is no part of the meaning: two values with the same
+content are equal, whether their parts are shared or not.
+
+The canonical bytes still name a part once for each place, so these follow the
+number of places:
+
+- the identity of a value that is part of a program state, and the hash of a
+  closure. Why: identities are made from the canonical bytes, and other bytes
+  would change all of them. A program text has no shared parts;
+- a key of a map, because the bytes of the keys decide their order;
+- a result that is printed, because the text names every place;
+- `==` in [native code](experimental/GH-359.md), for two values that were built
+  separately.
+
 ## 7. Current implementation model
 
 The Python reference implementation currently represents these identities as

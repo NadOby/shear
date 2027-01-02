@@ -18,7 +18,7 @@ step, for all other loops. A size routine also reports the kind and length of th
 result, so a result of unfixed size can be a CONCAT operand.
 
 Limits: equality refuses, as unsupported, values nested over 128 levels (last
-elements are free); temporary tuples of one size routine may take 2048 bytes;
+elements are free), and compares a shared part again in each place; temporary tuples of one size routine may take 2048 bytes;
 a result of unfixed size, or a tuple with such a part or of unknown length,
 cannot otherwise be read by the size routine, so reading one is refused; a prefix
 recursion of DEEPEST calls or more is unsupported; prefix recursions cannot reach

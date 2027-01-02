@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import Any, Callable, Iterable, Iterator
 
-from .canonical import CanonicalNode, canonical_serialize, canonicalize
+from .canonical import CanonicalNode, canonical_digest, canonical_serialize, canonicalize
 from .constraints import (
     KINDS, AllOf, AnyOf, Constraint, ConstraintResult, EvaluationContext, IntRange, IsKind,
     Length, Named, Not, OneOf, Part, Rest, Role, constraint_of, kind_of,
@@ -112,7 +112,9 @@ def _exact(value: Any) -> Any:
     if type(value) is int:
         return Range(value, value)
 
-    return Exact(value, canonical_serialize(value), kind_of(value))
+    # The bytes of a list name a shared part once for each use, its digest only once.
+    key = canonical_digest(value) if isinstance(value, tuple) else canonical_serialize(value)
+    return Exact(value, key, kind_of(value))
 
 
 def value(content: Any) -> Fact:

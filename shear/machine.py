@@ -6,7 +6,7 @@ from contextvars import ContextVar
 from typing import Any, Callable, Mapping
 
 from . import bytecode, contracts, machine_semantics
-from .canonical import CanonicalNode, canonical_serialize, canonicalize
+from .canonical import CanonicalNode, canonical_equal, canonicalize
 from .closures import Closure
 from .constraints import _HOST_FAILURES, EvaluationContext, _is_host_failure, kind_of
 from .identity import EntityID
@@ -118,9 +118,7 @@ def _semantically_equal(left: Any, right: Any) -> bool:
     if type(left) in _PRIMITIVES and type(right) in _PRIMITIVES:
         return type(left) is type(right) and left == right
 
-    return canonical_serialize(canonicalize(left)) == canonical_serialize(
-        canonicalize(right)
-    )
+    return canonical_equal(canonicalize(left), canonicalize(right))
 
 
 def _items(value: Any) -> tuple[Any, ...] | None:

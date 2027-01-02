@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .canonical import canonical_serialize
+from .canonical import canonical_equal
 from .values import Value
 
 
@@ -12,14 +12,12 @@ def semantic_equal(
 ) -> bool:
     """Compare semantic content, independently of entity identity.
 
-    Comparison uses canonical serialization so that distinct semantic types
-    that Python treats as equal (for example ``True`` and ``1``) remain
+    Comparison follows canonical serialization so that distinct semantic
+    types that Python treats as equal (for example ``True`` and ``1``) remain
     distinct.
     """
 
-    return canonical_serialize(left.content) == canonical_serialize(
-        right.content
-    )
+    return canonical_equal(left.content, right.content)
 
 
 def same_entity(
