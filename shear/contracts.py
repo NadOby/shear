@@ -172,8 +172,8 @@ def _fact_text(fact: Fact) -> str:
     return "anything" if set(fact) == set(ANY) else " | ".join(texts[:6]) + (" | ..." if len(texts) > 6 else "")
 
 
-def _meant(whole: facts.Tuple, constraint: Constraint, types: Types) -> Constraint:
-    """The shape of a type that a list certainly has in mind, or the type itself if that is not certain."""
+def _meant(whole: facts.Tuple, constraint: Constraint, types: Types) -> Constraint | None:
+    """The shape of a type that a list certainly has in mind, or None if that is not certain."""
 
     todo, seen, lists = [constraint], set(), []
 
@@ -206,7 +206,7 @@ def _meant(whole: facts.Tuple, constraint: Constraint, types: Types) -> Constrai
     parts = sorted(({part for part in one.parts if not isinstance(part, Length)} for one in named), key=len)
 
     if not named or named != possible or not all(one <= other for one, other in zip(parts, parts[1:])):
-        return constraint
+        return None
 
     return next((one for one in named if not any(
         isinstance(part, Length) and facts.judge((whole,), part, types) is VIOLATED for part in one.parts)),
@@ -223,7 +223,10 @@ def _wrong_item(fact: Fact, constraint: Constraint, types: Types, deeper: int = 
         return None
 
     if isinstance(failed, (Named, AnyOf)):
-        failed = facts.failing(fact, _meant(whole, failed, types), types)
+        if (meant := _meant(whole, failed, types)) is None:
+            return None
+
+        failed = facts.failing(fact, meant, types)
 
     if isinstance(failed, Length) and failed.max is not None and len(whole.items) > failed.max:
         return WrongItem(f"; item [{failed.max}] is too much")

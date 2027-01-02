@@ -431,7 +431,8 @@ class Places(unittest.TestCase):
             self.assertEqual([text], [*map(str, of_error(["a.sr", "b.sr"], caught.exception, other))])
 
     def test_what_is_known_about_a_text_does_not_change(self):
-        for one, name in ((parse_source([("one.sr", "")]), "state"), (Problem("odd"), "message")):
+        for one, name in ((parse_source([("one.sr", "")]), "state"), (Problem("odd"), "message"),
+                          (contracts.WrongItem("; item [0] is missing"), "text")):
             with self.assertRaises(FrozenInstanceError):
                 setattr(one, name, None)
 
@@ -591,6 +592,21 @@ class Check(unittest.TestCase):
         self.assertIn(" and returns tuple\n", err)
         _, _, err = self.run_("--check", a=head + 'fn f(c: bool | str) -> S | T:\n    ["in", c]\n')
         self.assertNotIn("inspect", err)  # an int would not be right here, and it cannot be one
+
+    def test_three_lists_inside_each_other(self):
+        head = "record One(n: int)\nrecord Two(a: One)\nrecord Three(a: Two)\nrecord Four(a: Three)\n\n"
+        step = "; item [0] is tuple, not {}"
+        for name, given, says in (
+            ("Three", '[[["x"]]]', step.format("Two") + step.format("One") + '; item [0] is "x", not int'),
+            ("Four", '[[[["x"]]]]', step.format("Three") + step.format("Two") + step.format("One")),
+        ):
+            _, _, err = self.run_("f", given, a=f"{head}fn f(a: {name}):\n    a\n")
+            self.assertEqual(f"f failed: a of f needs {name} and gets tuple{says} (at f/0.0)\n", err)
+
+    def test_what_is_for_people_makes_no_failure_different(self):
+        f = EntityID("f")
+        one = contracts.Failure("requires", f, (f, f), facts.VIOLATED, "caller", item=contracts.WrongItem("; item [0] is missing"))
+        self.assertEqual(one, contracts.Failure("requires", f, (f, f), facts.VIOLATED, "caller"))
 
     def test_an_item_of_several_kinds(self):
         head = "record L(a: int, b: int)\nrecord Ls(items: L...)\nrecord Ns(items: int...)\n\n"
