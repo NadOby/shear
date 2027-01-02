@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 
 from experiments import native_contracts, native_recursion
 from shear import EntityID
+from shear.claims import question
 from shear.contracts import check_state
 from shear.examples.compiler_source import first_compiler_state
 from shear.hosted_bootstrap.seed import SOURCE_PATH, compiler_source_state
@@ -23,6 +24,7 @@ from shear.syntax import parse
 from tests import native_contracts_acceptance as contracts
 from tests import native_functions_harness as native
 from tests import native_programs_acceptance as programs
+from tests import test_claims as listed
 from tests import test_proofs as checked
 from tests.native_compiler_acceptance import node_of
 from tests.native_compiler_acceptance import seed_descriptors as nodes_of
@@ -771,6 +773,16 @@ def proofs(seed, questions, directory):
     assert not any(found), found
 
 
+def claims(seed, programs, directory):
+    """shear/claims.sr as native code lists the claims of every program here and of random ones (GH-401)."""
+    _, made, image = made_of((EXAMPLES.parent / "claims.sr").read_text(encoding="utf-8"), directory)
+    states = [state for _, state in listed.programs()] + [*listed.random_programs(seed, programs)]
+    cases = [("claims", question(state, entity)) for state in states for entity in listed.functions_of(state)]
+    tally = compare_calls(made, image, cases, None)
+    assert tally == {"ok": len(cases)}, tally
+    print(f"the claims: {tally}", flush=True)
+
+
 def compiler(directory):
     """shear/compiler.sr as native code compiles each node of itself, of the first compiler and of every kind (GH-395)."""
     text = SOURCE_PATH.read_text(encoding="utf-8")
@@ -808,6 +820,7 @@ def main():
         broken(rng, Path(directory) / "broken")
         generated(options.seed, options.programs, Path(directory) / "random")
         proofs(options.seed, 200, Path(directory) / "proofs")
+        claims(options.seed, 50, Path(directory) / "claims")
         compiler(Path(directory) / "compiler")
     print(f"native results passed in {time.monotonic() - start:.0f} s")
 

@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
+- GH-401. List [every claim that contracts make](docs/experimental/GH-401.md) with a SHEAR program, so that one that `contracts.py` forgets is found. Both agree on all programs here and on random ones, also as native code. Loading a program does not change.
 - GH-395. Write [the compiler as a program with types](docs/experimental/GH-395.md). `shear/compiler.sr` replaces the Python code that built it, and the hosted route compiles with it. Its contracts are proven when it is pinned and in the tests, and it compiles itself as native code. Its pinned identity changed once. The first compiler stays as text, and the tests compare both.
 - GH-391. Confirm [every proof about sums of integers](docs/experimental/GH-391.md). The search writes down its steps, and a small checker repeats them, so a mistake in the search cannot make a false claim pass. Ranges, kinds and shapes are still decided without a proof. The checker is written in SHEAR, with contracts of its own, and also runs as native code. A copy in Python does the work when a program is loaded, because it is much faster there.
 - GH-392. Refuse functions with `on_unknown: check` on [every way to native code](docs/bytecode.md#9-where-each-instruction-runs). One of them dropped the check, so native code could give a result where the Python machine gives an error.

@@ -1,0 +1,112 @@
+# Every claim that the contracts of a program make about the code of one function (GH-401).
+#
+# The checker in contracts.py decides whether the claims hold. This program only says which ones there are,
+# so that none is forgotten. It knows nothing about values: it also lists the claims of code that is never
+# reached. claims.py describes the code for it.
+
+# Code in the shape that matters here. `at` is the node.
+type Node =
+    Let(value: Node, body: Node)
+    Seq(items: Node...)
+    If(cond: Node, yes: Node, no: Node)
+    Call(at, target, args: Node...)
+    Closure(at, body: Node)
+    # An error. It never has a value, so it is no result.
+    Fails(parts: Node...)
+    # Any other operation. None of its parts is the result of the function.
+    Other(at, parts: Node...)
+
+record Nodes(items: Node...)
+
+# For each parameter, whether it has a type.
+record Typed(items: bool...)
+
+# What the contract of the function `name` has: types, conditions, and a type of its result.
+record Contract(name, needs: Typed, requires: bool, result: bool, guarantees: bool)
+record Contracts(items: Contract...)
+
+# A call in a closure is `closed`. It is checked when it happens, and here only refused if it can never be right.
+type Claim =
+    # An argument of a call has the type of its parameter.
+    Argument(at, name, number: int in 0.., closed: bool)
+    # The arguments of a call keep the condition of the function.
+    Requires(at, name, closed: bool)
+    # A call has as many arguments as the function has parameters. Listed only if that is wrong.
+    Arity(at, name, closed: bool)
+    # The value of this node is a result of the function, and has its type.
+    Result(at)
+    # And it keeps what the function guarantees.
+    Guarantees(at)
+
+# The claims that are found, the last one first. Each one points to those before it, so adding one copies nothing.
+type Claims = Found | none
+record Found(claim: Claim, before: Claims)
+
+# done with one more claim if it is `wanted`.
+fn with_claim(done: Claims, wanted: bool, claim: Claim) -> Claims:
+    if wanted:
+        Found(claim, done)
+    else:
+        done
+
+# The claims about the arguments from number i on.
+fn with_arguments(done: Claims, at, name, needs: Typed, closed: bool, i: int in 0..) -> Claims:
+    if i < len(needs):
+        let more = with_claim(done, needs[i], Argument(at, name, i, closed))
+        with_arguments(more, at, name, needs, closed, i + 1)
+    else:
+        done
+
+# The claims of one call of `name`, without those inside its arguments. Its contract is looked for from i on.
+# A function without a contract claims nothing.
+fn with_call(done: Claims, at, name, count: int in 0.., closed: bool, all: Contracts, i: int in 0..) -> Claims:
+    if i < len(all):
+        let called = all[i]
+        if called.name == name:
+            if count == len(called.needs):
+                let more = with_arguments(done, at, name, called.needs, closed, 0)
+                with_claim(more, called.requires, Requires(at, name, closed))
+            else:
+                with_claim(done, true, Arity(at, name, closed))
+        else:
+            with_call(done, at, name, count, closed, all, i + 1)
+    else:
+        done
+
+# The claims about a node whose value is a result of the function.
+fn with_result(done: Claims, at, mine: Contract, tail: bool) -> Claims:
+    let more = with_claim(done, tail and mine.result, Result(at))
+    with_claim(more, tail and mine.guarantees, Guarantees(at))
+
+# The claims of some code after those in done. If it is the `tail`, its value is a result of the function.
+fn walk(node: Node, done: Claims, tail: bool, closed: bool, mine: Contract, all: Contracts) -> Claims:
+    match node:
+        Let:
+            walk(node.body, walk(node.value, done, false, closed, mine, all), tail, closed, mine, all)
+        Seq:
+            each(node.items, done, tail, closed, mine, all)
+        If:
+            let cond = walk(node.cond, done, false, closed, mine, all)
+            walk(node.no, walk(node.yes, cond, tail, closed, mine, all), tail, closed, mine, all)
+        Call:
+            let args = each(node.args, done, false, closed, mine, all)
+            let more = with_call(args, node.at, node.target, len(node.args), closed, all, 0)
+            with_result(more, node.at, mine, tail)
+        Closure:
+            with_result(walk(node.body, done, false, true, mine, all), node.at, mine, tail)
+        Fails:
+            each(node.parts, done, false, closed, mine, all)
+        Other:
+            with_result(each(node.parts, done, false, closed, mine, all), node.at, mine, tail)
+
+# The same for several nodes in order. Only the last one can be the tail.
+fn each(nodes: Nodes, done: Claims, tail: bool, closed: bool, mine: Contract, all: Contracts) -> Claims:
+    if 0 < len(nodes):
+        let first = walk(nodes[0], done, tail and len(nodes) == 1, closed, mine, all)
+        each(nodes[1:], first, tail, closed, mine, all)
+    else:
+        done
+
+# The claims in the body of a function with the contract `mine`. `all` has the contracts of the program.
+fn claims(body: Node, mine: Contract, all: Contracts) -> Claims:
+    walk(body, none, true, false, mine, all)

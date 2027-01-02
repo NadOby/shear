@@ -38,9 +38,16 @@ Write two or three small programs for each new native feature. After each step, 
 [questions to ask](questions.md). The first time is before step 6 and covers steps 1 to 5. It was planned after
 step 4, but step 5 tests the same things from outside, and its results belong into the same round.
 
-Steps 1 to 7 are done. Steps [6](experimental/GH-391.md) and [7](experimental/GH-395.md) have pages with their results. Step 8 is next and needs a plan first. Three things that waited for
-step 6 are due too: the questions above, and two of the open points below, about cells and functions as values in native code and about
-[#341](https://github.com/NadOby/shear/issues/341).
+Steps 1 to 7 are done. Steps [6](experimental/GH-391.md) and [7](experimental/GH-395.md) have pages with their results. Step 8 has a plan that the owner accepted: Python
+searches and writes down what it found, and a small SHEAR program checks it. Why not write the search in SHEAR too? It is large, step 12
+needs it anyway, and it need not be trusted if its answers are checked. Step 8 has three parts:
+
+- A: a SHEAR program lists every claim. [Done](experimental/GH-401.md).
+- B: Python writes down a fact for each node, such as "an integer from 0". SHEAR checks ranges, kinds and shapes.
+- C: SHEAR makes the relations between integers itself, from the conditions around a place, and then calls the checker of step 6.
+
+Three things that waited for step 6 are due too: the questions above, and two of the open points below, about cells and functions as
+values in native code and about [#341](https://github.com/NadOby/shear/issues/341). Both can wait until step 10, because step 8 needs neither.
 
 There is no C program in between that starts native code. Programs that start by themselves
 wait until SHEAR makes them without Python. Until then the tests load the native code.
@@ -54,11 +61,11 @@ needs a plan that the owner accepts first.
   [measured it](experimental/GH-359.md#what-copying-a-table-costs): fine up to a few thousand items, and a tree that
   shares its parts stays fast after that. So nothing asks for it yet. Measure again before step 10.
 - A limit for the size of built data. Native code cannot walk a tree that another function built, because no
-  contract can say how high it is or how many parts it has. A program can pass a limit along instead. The
-  compiler steps 8, 10 and 11 build trees and walk them, so decide before step 8 whether contracts get a word for it.
+  contract can say how high it is or how many parts it has. A program can pass a limit along instead. Step 8
+  only walks data that it gets from outside, which native code can measure. Steps 10 and 11 build trees and walk them, so decide before step 10 whether contracts get a word for it.
 - Cells, functions as values and functions that replace themselves in native code. The compiler
-  may not need them, but programs that change while they run are a goal of SHEAR. Decide after
-  step 6 whether they come before step 10.
+  may not need them, but programs that change while they run are a goal of SHEAR. Decide
+  before step 10, together with #341.
 - Tools for agents and editors. `--check` shows all problems with file, line and hint, also as data. The stronger
   model of step 5 called it for each of its programs, 9 times in all. Answers about callers and contracts are
   still missing. A language server could be a thin layer over the same functions. Decide with a larger interactive
