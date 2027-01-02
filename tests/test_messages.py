@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import re
 import sys
 import time
 import unittest
@@ -14,7 +15,7 @@ from unittest import mock
 from shear import ContractRejected, EntityID, Runtime, contracts, facts
 from shear.command import main
 from shear.constraints import Named
-from shear.lang import load
+from shear.lang import load, run
 from shear.problems import Problem, certain_failures, of_error, of_program
 from shear.relations import relation_of
 from shear.syntax import SourceError, hints, parse, parser
@@ -140,9 +141,56 @@ class Hints(unittest.TestCase):
         self.assertEqual([], refused("fn f(print):\n    print\n"))
 
     def test_characters_of_other_languages(self):
-        for text, column, hint in (("a / 2", 7, "no division"), ("a % 2", 7, "The remainder is what is left"), ("a && a", 7, "'and'"),
+        for text, column, hint in (("a / 2", 7, "no division"), ("a % 2", 7, "'a if a < b else remainder(a - b, b)'"), ("a && a", 7, "'and'"),
                                    ("!a", 5, "'not'"), ("'x'", 5, "double quotes"), ("a; a", 6, "own line")):
             self.assertSays(f"fn f(a):\n    {text}\n", 2, column, f"unexpected character {text[column - 5]!r}", hint)
+
+    def test_a_wrong_character_hides_no_other_problem(self):
+        percent = "unexpected character '%'"
+        for text, wanted in (
+            # What comes before it in the same function, and what other functions have.
+            ("fn f(a: No):\n    a % 2\n\nfn g(a):\n    b\n", [(1, 9, "unknown type 'No'"), (2, 7, percent), (5, 5, "unknown name 'b'")]),
+            # What comes after it may only follow from it.
+            ("fn f(a):\n    let b = a % 2\n    b + c\n\nfn g(a):\n    a\n", [(2, 15, percent)]),
+            # One for each line, and the line may open or close anything.
+            ("fn f(a):\n    f(a % 2 % 3)\n    f([a,\n       a % 2])\n\nfn g(a):\n    b\n",
+             [(2, 9, percent), (4, 10, percent)]),
+            ("fn f(a):\n    f(a % 2)\n\nfn g(a):\n    b\n", [(2, 9, percent), (5, 5, "unknown name 'b'")]),
+            ("type T =\n    % A\n\nfn g(a):\n    b\n", [(2, 5, percent)]),
+            ("% a\nfn g(a):\n    b\n", [(1, 1, percent), (3, 5, "unknown name 'b'")]),
+            ("fn g(a):\n    b\n%", [(2, 5, "unknown name 'b'"), (3, 1, percent)]),
+            # Another error of a token ends the reading, with what was found before.
+            ("fn f(a):\n    a % 2\n\nfn g(a):\n    \"x\n", [(2, 7, percent), (5, 5, "unterminated or invalid string")]),
+        ):
+            with self.subTest(text):
+                self.assertEqual(wanted, [one[:3] for one in refused(text)])
+
+    def test_a_wrong_character_in_one_of_several_files(self):
+        with self.assertRaises(SourceError) as caught:
+            parse_source([("one.sr", "fn f(a):\n    b\n"), ("two.sr", "fn g(a):\n    a % 2\n"), ("three.sr", "fn h(a):\n    c\n")])
+        self.assertEqual([("one.sr", 2), ("two.sr", 2), ("three.sr", 2)],
+                         [(one.file, one.line) for one in (caught.exception, *caught.exception.others)])
+
+    def test_a_function_inside_a_function(self):
+        for text, column, sign in (("fn g(b):\n        b", 8, "'('"), ("let g(b) = b", 10, "'='"), ("let rec g(b) = b", 13, "'='")):
+            self.assertSays(f"fn f(a):\n    {text}\n    a\n", 2, column, f"expected {sign}", "inside another one")
+        for text in ("let g 1", "let mut g = 1"):
+            self.assertIsNone(refused(f"fn f(a):\n    {text}\n    a\n")[0][3])
+        self.assertIsNone(refused("fn f(a):\n    fn[a]\n")[0][3])
+
+    def test_if_with_then(self):
+        self.assertSays("fn f(a):\n    let b = if a then 1 else 2\n    b\n", 2, 13, "unexpected 'if'", "'A if CONDITION else B'")
+        self.assertIsNone(refused("fn f(a):\n    (else)\n")[0][3])
+
+    def test_the_functions_that_hints_show(self):
+        text = ""
+        for hint in (hints.CHARACTERS["%"], hints.CHARACTERS["/"]):
+            head, line = re.search(r"'(fn .*?:)' with the line '(.*?)'", hint).groups()
+            text += f"{head}\n    {line}\n\n"
+        runtime = Runtime(load(parse(text)))
+        for a in range(8):
+            for b in (1, 2, 5):
+                self.assertEqual((a % b, a // b), tuple(run(runtime, EntityID(name), a, b) for name in ("remainder", "divided")))
 
     def test_types_of_other_languages(self):
         for name, hint in (("list", "the type of a list is 'tuple'"), ("string", "'str'"), ("float", "whole numbers"),
@@ -428,6 +476,16 @@ class Check(unittest.TestCase):
         status, _, err = self.run_("g", '[["a", 1], ["b", 0]]', a=head.replace("f(a: int) -> Runs", "g(a: Runs)") + "a\n")
         self.assertEqual(3, status)
         self.assertIn('gets tuple; item [1] is tuple, not Run; item [1] is 0, not int in 1..', err)
+
+    def test_lists_with_plus(self):
+        for sides in ("[a] + f(a)", "f(a) + [a]", "a + [1]", "[...a, 1] + a", "[] + a"):
+            with self.subTest(sides):
+                status, _, err = self.run_("--check", a=f"fn f(a):\n    {sides}\n")
+                self.assertEqual(1, status)
+                self.assertEqual("a.sr: line 2, column 5: '+' gets a list in f\n"
+                                 "    hint: '+' is for numbers. Lists are joined with [...a, ...b]\n", err)
+        for fine in ("len([a]) + 1", "a - 1", "[a + 1]", "a + 1"):
+            self.assertEqual((0, ""), self.run_("--check", a=f"fn f(a):\n    {fine}\n")[::2])
 
     def test_a_wrong_number_of_arguments_without_types(self):
         text = "fn scan(items, i, total):\n    total\n\nfn none_of():\n    1\n\nfn f(a):\n    scan(a, [], scan(a, 1)) + none_of(2)\n"

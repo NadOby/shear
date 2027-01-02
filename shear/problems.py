@@ -12,6 +12,7 @@ from .lang import Function, function_at
 from .relations import relation_of
 from .runtime import ContractRejected, Runtime
 from .state import State
+from .syntax import hints
 from .syntax.lexer import SourceError, Token
 from .syntax.parser import Source
 
@@ -96,7 +97,7 @@ def _parameters(code: Function) -> str:
 
 
 def certain_failures(paths: Sequence[str], source: Source, state: State) -> list[Problem]:
-    """What fails if it ever runs: a call with a wrong number of arguments, and a name that is taken.
+    """What fails if it ever runs: a call with a wrong number of arguments, a list with ``+``, and a name that is taken.
 
     The program is not refused for them, as it may never get there, or change before that.
     """
@@ -107,6 +108,10 @@ def certain_failures(paths: Sequence[str], source: Source, state: State) -> list
     for caller in sorted(state.values):
         for node in state.owned_children(caller):
             relation = relation_of(state.values[node])
+
+            if relation is not None and relation.kind == "add" and any(
+                    _is_list(state, side) for side in relation.roles.values()):
+                found.append(_at(source.token(caller, node), paths, f"'+' gets a list in {caller.value}", hints.JOIN))
 
             if relation is None or relation.kind != "call":
                 continue
@@ -125,6 +130,13 @@ def certain_failures(paths: Sequence[str], source: Source, state: State) -> list
                     f"{_parameters(code)}. This fails if it runs, unless the program replaces {target.value} before"))
 
     return sorted(found, key=_order)
+
+
+def _is_list(state: State, node: EntityID) -> bool:
+    """Whether a node is a list as it is written. Some lists are written as a ``concat`` of others."""
+
+    relation = relation_of(state.values[node])
+    return relation.kind in ("tuple", "concat") or relation.kind == "lit" and isinstance(relation.payload, tuple)
 
 
 def _truth(state: State, node: EntityID) -> bool:

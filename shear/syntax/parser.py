@@ -23,7 +23,7 @@ from ..relations import Relation, relation_of
 from ..state import State
 from ..values import Value
 from . import hints
-from .lexer import RESERVED, SourceError, Token, tokenize, tokenize_files
+from .lexer import RESERVED, SourceError, Token, together, tokenize, tokenize_files
 from .forms import _FALSE, _ONE, _TRUE, _ZERO, _map_links
 from .types import (
     BUILTIN,
@@ -447,8 +447,7 @@ class _Parser:
                 break
 
         if errors:
-            errors[0].others = tuple(errors[1:])
-            raise errors[0]
+            raise together(errors)
 
         for name, used in used_by.items():
             used.update(self.extra.get(name, {}))
@@ -790,7 +789,10 @@ class _Parser:
                 f"let name {name.value!r} is already in scope", name,
                 "a name keeps its value to the end of its block. Use another name, also if it is a parameter"))
 
-        self.expect_op("=", colon="a let has no type. Types belong to function lines, cells and fields")
+        if self.peek().kind == "name" and self.is_op("(", 1):  # as in "let rec f(x)", but not "let mut x"
+            raise self.error("expected '='", hint=hints.INSIDE)
+
+        self.expect_op("=", paren=hints.INSIDE, colon="a let has no type. Types belong to function lines, cells and fields")
         value = (
             self.write()
             if self.at_write()
@@ -1458,7 +1460,7 @@ class _Parser:
             # Raw data is code as data: its names are names of the code built.
             return self.in_mode(_HOLES, lambda: _map_links(data, self.use_raw))
 
-        raise self.error(f"unexpected {name!r}", token)
+        raise self.error(f"unexpected {name!r}", token, hints.IF if name == "if" else None)
 
     def use_raw(self, name: str) -> str:
         if name in self.kinds and name != FUNCTION_ROLE:
@@ -1469,6 +1471,9 @@ class _Parser:
     def fn_value(self, token: Token) -> Any:
         if self.mode == _HOLES:
             raise self.error("fn inside quote is not supported; use raw", token)
+
+        if self.peek().kind == "name":
+            raise self.error("expected '('", hint=hints.INSIDE)
 
         self.expect_op("(")
         params = self.params()
@@ -1798,7 +1803,71 @@ def parse(text: str, base: State | None = None) -> State:
     names resolve against ``base`` too. Raises ``SourceError``.
     """
 
-    return _Parser(tokenize(text), base).run(base)
+    wrong: list[SourceError] = []
+
+    try:
+        tokens = tokenize(text, wrong)
+    except SourceError as error:
+        raise together([*wrong, error]) from None
+
+    return _read(tokens, wrong, base)[1]
+
+
+def _read(tokens: list[Token], wrong: list[SourceError], base: State | None) -> tuple[_Parser, State]:
+    """Read a program. ``wrong`` holds the errors of the tokens of this kind."""
+
+    parser = None
+
+    try:
+        parser = _Parser(tokens, base)
+        state = parser.run(base)
+    except SourceError as error:
+        if not wrong:
+            raise
+
+        raise together(_certain(tokens, wrong, [error, *error.others])) from None
+    except RecursionError:
+        if wrong:
+            raise together(wrong) from None
+
+        if parser is None or parser.pos >= len(tokens) or tokens[0].file is None:  # a text alone: the caller says it
+            raise
+
+        raise parser.error("the program is nested too deeply") from None
+
+    if wrong:  # pragma: no cover - the grammar has no place for such a token
+        raise together(wrong)
+
+    return parser, state
+
+
+def _certain(tokens: list[Token], wrong: list[SourceError], found: list[SourceError]) -> list[SourceError]:
+    """The errors in the order of the text, without those that may only follow from a wrong character.
+
+    These are the ones after it in the same declaration.
+    """
+
+    places: dict[tuple[str | None, int, int], int] = {}
+    doubtful: set[int] = set()
+    doubt = False
+
+    for index, token in enumerate(tokens):
+        if token.column == 1 and token.kind == "name" and (not index or tokens[index - 1].kind in ("newline", "dedent", "eof")):
+            doubt = False
+
+        doubt = doubt or token.kind == "wrong"
+        here = token.file, token.line, token.column
+
+        if token.kind != "eof" or here not in places:  # the end of a text has the place of its last line
+            places[here] = index  # an indent has the place of the token after it, which counts
+
+        if doubt:
+            doubtful.add(index)
+
+    def place(one: SourceError) -> int:
+        return places[one.file, one.line, one.column]
+
+    return sorted([*wrong, *(one for one in found if place(one) not in doubtful)], key=place)
 
 
 def parse_files(files: Iterable[tuple[str, str]]) -> State:
@@ -1815,12 +1884,6 @@ def parse_files(files: Iterable[tuple[str, str]]) -> State:
 def parse_source(files: Iterable[tuple[str, str]]) -> Source:
     """As ``parse_files``, and also where everything was written."""
 
-    parser = _Parser(tokenize_files(files), None)
-
-    try:
-        state = parser.run(None)
-        return Source(state, parser.written, parser.bodies, tuple(parser.again))
-    except RecursionError:
-        if parser.pos >= len(parser.tokens):
-            raise
-        raise parser.error("the program is nested too deeply") from None
+    wrong: list[SourceError] = []
+    parser, state = _read(tokenize_files(files, wrong), wrong, None)
+    return Source(state, parser.written, parser.bodies, tuple(parser.again))

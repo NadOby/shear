@@ -36,11 +36,14 @@ class SourceError(ValueError):
         self.column = column
         self.hint = hint
 
+    def within(self, file: str) -> SourceError:
+        return SourceError(self.message, self.line, self.column, file, self.hint)
+
 
 @dataclass(frozen=True)
 class Token:
-    """One token. ``kind`` is name, int, string, op, newline, indent, dedent
-    or eof; a backquoted name has ``quoted`` set and is never a keyword.
+    """One token. ``kind`` is name, int, string, op, newline, indent, dedent,
+    eof or wrong, which is a character that no token has; a backquoted name has ``quoted`` set and is never a keyword.
     """
 
     kind: str
@@ -103,26 +106,41 @@ def _scan_name(line: str, start: int, number: int) -> tuple[str, int]:
     raise SourceError("unterminated name", number, start + 1)
 
 
-def tokenize_files(files: Iterable[tuple[str, str]]) -> list[Token]:
-    """The tokens of several texts, given with their names. Each text keeps its eof token."""
+def tokenize_files(files: Iterable[tuple[str, str]], wrong: list[SourceError] | None = None) -> list[Token]:
+    """The tokens of several texts, given with their names. Each text keeps its eof token. ``wrong`` is as in ``tokenize``."""
 
     tokens: list[Token] = []
 
     for file, text in files:
+        found: list[SourceError] | None = None if wrong is None else []
+
         try:
-            tokens += (replace(token, file=file) for token in tokenize(text))
+            tokens += (replace(token, file=file) for token in tokenize(text, found))
         except SourceError as error:
-            raise SourceError(error.message, error.line, error.column, file, error.hint) from None
+            raise together([*(wrong or ()), *(one.within(file) for one in (*(found or ()), error))]) from None
         except ValueError as error:  # a limit of the host, such as the number of digits
             raise ValueError(f"{file}: {error}") from None
+
+        if wrong is not None and found:
+            wrong += (one.within(file) for one in found)
 
     return tokens
 
 
-def tokenize(text: str) -> list[Token]:
+def together(errors: list[SourceError]) -> SourceError:
+    """The first error, with the others."""
+
+    errors[0].others = tuple(errors[1:])
+    return errors[0]
+
+
+def tokenize(text: str, wrong: list[SourceError] | None = None) -> list[Token]:
     """Split program text into tokens, with INDENT and DEDENT for blocks.
 
     Inside parentheses, brackets and braces the end of a line and the next indentation mean nothing.
+
+    A character that no token has is an error. With a list ``wrong`` it goes there and the rest of its line is left
+    out, so that the other lines can still be read.
     """
 
     tokens: list[Token] = []
@@ -155,6 +173,7 @@ def tokenize(text: str) -> list[Token]:
                 raise SourceError("inconsistent indentation", number, indent + 1)
 
         pos = indent
+        outer = [*opened]
 
         while pos < len(line):
             char = line[pos]
@@ -205,12 +224,20 @@ def tokenize(text: str) -> list[Token]:
                         pos += len(op)
                         break
                 else:
-                    raise SourceError(f"unexpected character {char!r}", number, column, hint=hints.CHARACTERS.get(char))
+                    error = SourceError(f"unexpected character {char!r}", number, column, hint=hints.CHARACTERS.get(char))
+
+                    if wrong is None:
+                        raise error
+
+                    wrong.append(error)
+                    tokens.append(Token("wrong", char, number, column))
+                    opened = outer  # what the line opened may be closed in the part that is left out
+                    break
 
         if not opened:
             tokens.append(Token("newline", None, number, len(line) + 1))
 
-    if opened:
+    if opened and not wrong:  # the part that is left out may have closed it
         raise SourceError(f"{opened[-1].value!r} is never closed", opened[-1].line, opened[-1].column)
 
     last = len(lines)
