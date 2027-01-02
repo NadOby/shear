@@ -589,7 +589,8 @@ class _Walk:
         todo: list[tuple[tuple[int, ...], Constraint]] = [((), constraint)]
         named = set()  # only a name can lead to itself
 
-        while todo and not self.gave_up:  # each proof that gives up takes long, and one is enough to refuse the value
+        # A proof that gives up takes long, so it is the last one. Another shape of a union might still be proven.
+        while todo and not self.gave_up:
             path, wanted = todo.pop()
             here = facts.follow(fact, path)
 
