@@ -3,6 +3,7 @@
     python3 -m shear FILE.sr ...                           list the functions
     python3 -m shear FILE.sr ... FUNCTION [ARGUMENT ...]   run one and print its result
     python3 -m shear --check [--json] FILE.sr ...          say all that is wrong, without a run
+    python3 -m shear --language                            show the language in one page
 
 A program can be in several files, in any order. Together they are one program.
 
@@ -19,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from pathlib import Path
 from typing import Any
 
 from .canonical import CanonicalNode
@@ -145,6 +147,10 @@ def _main(arguments: list[str]) -> int:
     def say(status: int, message: object) -> int:
         _tell(message)
         return status
+
+    if arguments == ["--language"]:
+        print((Path(__file__).parent / "language.sr").read_text(encoding="utf-8"), end="")
+        return DONE
 
     check, as_data = arguments[:1] == ["--check"], arguments[1:2] == ["--json"]
 

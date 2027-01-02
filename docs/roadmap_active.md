@@ -25,7 +25,7 @@ Each step makes the next one possible or cheaper.
 | 2 | Revise the whole documentation ([#339](https://github.com/NadOby/shear/issues/339)) | Some decisions and additions are hardly documented, and some old text misleads. Every later step starts from it |
 | 3 | Share functions and types between files ([#356](https://github.com/NadOby/shear/issues/356)). The loader joins the files, without new syntax | Every new program now copies its types from the last one |
 | 4 | Recursion with a limited depth and nested data in native code, designed together. The Python machine gets rid of its own limit for deep data ([#295](https://github.com/NadOby/shear/issues/295)) | The safe depth usually comes from the depth of the data. All later steps walk trees |
-| 5 | First usability trial: an agent gets only the command, its help and its errors, and writes a program | It finds unclear errors while they are cheap to change. It does not need a native compiler. Small local coding models take part too: if one of them gets by, the help and the errors are good enough, and many runs cost nothing. The runs are started by hand in CI, one for each model and task, and never block a merge. Programs that work can enter the [corpus](corpus.md#5-programs-on-disk) |
+| 5 | First usability trial: an agent gets only the command, its help and its errors, and writes a program | It finds unclear errors while they are cheap to change. It does not need a native compiler. Small local coding models take part too: if one of them gets by, the help and the errors are good enough, and many runs cost nothing. The runs are started by hand in CI, one job for each model, and never block a merge. Programs that work can enter the [corpus](corpus.md#5-programs-on-disk) |
 | 6 | Proof checker in SHEAR. The Python search writes down its steps, the checker confirms them | It is small, and a mistake in the search can no longer make a false claim pass |
 | 7 | The source of the SHEAR compiler in `.sr` files, with the same graph. [#251](https://github.com/NadOby/shear/issues/251) asks for readable views of it, which is a smaller step | It needs step 3. Later steps add more compiler parts beside it |
 | 8 | Collect the claims of a program in SHEAR | With step 6, all that must be trusted about contracts is in SHEAR |
@@ -57,6 +57,11 @@ needs a plan that the owner accepts first.
 - Tools for agents and editors. Agents probably gain most from one command that shows all problems
   with file and line, the same as data, and answers about callers and contracts. A language server
   could be a thin layer over the same functions. Decide with the results of step 5.
+- A compiler that documents itself, as in the language Blood. Pages such as [learn.sr](learn.sr) and the output of
+  `python3 -m shear --language` are written by hand today, and tests only check that their examples are right. Later
+  they can be made from what the compiler itself knows: its constructs, instructions, contracts and hints. Then
+  a new construct cannot be left out of the help. Look at it when the parser is written in SHEAR (step 11), because
+  the grammar is then data that a program can read.
 - Which compiler machinery a native program carries so that it can change itself, and whether the
   machine written in SHEAR is part of it. The compiler alone may be enough. An interpreter could
   also help an editor or incremental compilation. Investigate it after step 6, before the point

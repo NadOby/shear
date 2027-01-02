@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
+- GH-373. Let small models write programs with only the help and the errors of the command, in a [usability trial](docs/contributor_reference.md) that is started by hand. `python3 -m shear --language` prints the language in one page.
 - GH-352. Say [all that is wrong with a program](docs/syntax.md#9-running-a-program) without running it: `python3 -m shear --check FILE.sr ...`, also as data with `--json`. Refused contracts name file, line and column. Hints say what to write instead of `return`, loops, `list` and other habits from other languages. Calls with a wrong number of arguments are found without types.
 - GH-366. Say where a [`let` name](docs/syntax.md#4-blocks) can be used again, and write two conditions of the constraint evaluator with `or`.
 - GH-370. Add three programs that [agents wrote](docs/corpus.md#5-programs-on-disk) with only the guide: [summary.sr](programs/summary.sr), [ledger.sr](programs/ledger.sr) and [rle.sr](programs/rle.sr). Most of them run as native code. `decode` in `rle.sr` does not, because a short list of runs can stand for any number of items.

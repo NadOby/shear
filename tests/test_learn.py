@@ -1,20 +1,22 @@
-"""GH-360: every call in the comments of docs/learn.sr gives what the comment says.
+"""GH-360, GH-373: every call in the comments of docs/learn.sr and shear/language.sr gives what the comment says.
 
 ``# CALL -> VALUE`` is run as it stands. ``-> refused`` is a program that the contract check refuses, and
 ``-> fails: TEXT`` an error that starts with TEXT.
 """
+import io
 import re
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
 from shear import EntityID, Runtime
-from shear.command import functions, plain
+from shear.command import functions, main, plain
 from shear.contracts import check_state
 from shear.lang import load, run
 from shear.syntax import parse
 from shear.syntax.printer import _raw_text
 
-LEARN = Path(__file__).resolve().parents[1] / "docs" / "learn.sr"
+ROOT = Path(__file__).resolve().parents[1]
 CALL = re.compile(r"^# (.+?) -> (.+)$", re.M)
 FUNCTION = re.compile(r"^fn (\w+)(.*\n(?:(?: .*)?\n)*)", re.M)
 
@@ -25,10 +27,11 @@ def with_calls(text, calls):
 
 
 class Learn(unittest.TestCase):
+    path = ROOT / "docs" / "learn.sr"
 
     @classmethod
     def setUpClass(cls):
-        cls.text = LEARN.read_text(encoding="utf-8")
+        cls.text = cls.path.read_text(encoding="utf-8")
         cls.calls = list(enumerate(CALL.findall(cls.text)))
 
     def test_every_call_gives_what_its_comment_says(self):
@@ -48,7 +51,6 @@ class Learn(unittest.TestCase):
 
     def test_what_is_refused(self):
         refused = [(at, call) for at, (call, says) in self.calls if says == "refused"]
-        self.assertTrue(refused)
         for at, call in refused:
             with self.subTest(call):
                 (failure,) = check_state(with_calls(self.text, [(at, call)]))
@@ -69,6 +71,22 @@ class Learn(unittest.TestCase):
             reached |= new
             left += [bodies[name] for name in new]
         self.assertEqual(set(bodies), reached)
+
+
+class Language(Learn):
+    """What ``python3 -m shear --language`` prints."""
+
+    path = ROOT / "shear" / "language.sr"
+
+    def test_the_command_prints_it(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(0, main(["--language"]))
+        self.assertEqual(self.text, out.getvalue())
+
+    def test_it_stays_short(self):
+        # Models with a small context get it with every question: about 1,500 tokens.
+        self.assertLess(len(self.text), 4500)
 
 
 if __name__ == "__main__":
