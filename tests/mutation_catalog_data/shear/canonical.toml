@@ -32,3 +32,13 @@ reason = """
 The line is reached only for an integer with more digits than the host prints.
 So the value is never 0, and "less than 0" and "less than 1" give the same answer.
 """
+
+[[survivor]]
+kind = "constant"
+source = "count = value.bit_length() // 7  # about half of the digits"
+occurrence = 0
+classification = "equivalent"
+reason = """
+Only says where the digits are cut in two. The low part is filled with zeros to
+the same count, so the digits are the same for every count above 0.
+"""

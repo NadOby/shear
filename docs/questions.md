@@ -64,6 +64,7 @@ Spend at most a few hours on one scan. Stop when the questions are done, and say
 
 **Values**
 
+- Is a value that is used in several places handled once, or once for each use?
 - Empty lists, lists in lists, a value shared by two places, a list of 100,000 items, a hundred
   thousand levels.
 - 0, -1, the largest and smallest number of 64 bits, and the next one after each.
@@ -91,17 +92,25 @@ Spend at most a few hours on one scan. Stop when the questions are done, and say
 
 - An error in the middle: what has changed by then, and can the program go on?
 - Too little room, too deep, too long, never ending.
-- Does the message name the place and say what to write instead?
+- Can an error of the host come out instead of one of SHEAR? Can `catch` handle it?
+- Does the message name the place and say what to write instead? Can the reader do what the hint says
+  there, and is the program accepted afterwards?
+- Does one error hide others of another kind?
 
 **Around it**
 
 - Does text that is printed and read again give the same graph?
 - Do the three routes agree? If one refuses, does the table of instructions say so?
 - Does the time or the size double with each small addition?
+- Do running a program, `--check` and `shear.explain` give the same verdict?
+- What stays in memory after a thousand repetitions?
+- Are the sentences with "always", "every" and "at most" still true?
+- Does a change in a shared file break a program that did not change?
 
 ## Results
 
-Areas asked about so far: none. The first is chosen before step 6.
+Areas asked about so far: steps 1 to 5 of the order of work, and cells and activation (2027-01). Left out:
+random programs in native code, `reconcile` for several files, and conversions of cells.
 
 | Case | Found | State |
 | --- | --- | --- |
@@ -117,4 +126,12 @@ Areas asked about so far: none. The first is chosen before step 6.
 | Half of a character in a string (`"\ud800"`), and a byte order mark | 2027-01, after step 5 | corrected with #383: an error with its place, and the mark is left out |
 | A cell whose first value does not have its type: `shear.explain` accepted the program, and `--check` said only the first such cell, without its place, and hid the contracts | 2027-01, after step 5 | corrected with [#384](https://github.com/NadOby/shear/issues/384) |
 | Fields and `match` on the value of a typed cell: refused, with a hint that nobody could follow | 2027-01, after step 5 | corrected with #384: `place.x` works, and `match` after `let s = shape` |
+| The name of a shape that does not exist, and mistakes deeper than three levels: the message does not help | 2027-01, after step 5 | open: [#386](https://github.com/NadOby/shear/issues/386) |
+| A parameter with the name of a function in another file: refused, and the message does not name the file | 2027-01, after step 5 | open: #386 |
+| Several updates in one loop of tail calls | 2027-01, after step 5 | works. A document said that it is refused, corrected with [#385](https://github.com/NadOby/shear/issues/385) |
+| Old program states after many updates | 2027-01, after step 5 | they stay in memory, [for a reason that is now written down](activation_model.md#2-activation-as-a-transition) |
+| `a <= b` in native code for the largest integer of 64 bits | 2027-01, after step 5 | refused, [now documented](bytecode.md#9-where-each-instruction-runs) |
+| Types and functions in four files that need each other | 2027-01, after step 5 | works, test added with #385 |
+| Cells and updates inside recursion and `catch` | 2027-01, after step 5 | works, and the Python machine and the hosted route agree. Tests added with #385 |
+| Code that a program builds with a name that is no text: the Python machine gives an error that `catch` handles, and the hosted route ends the run | 2027-01, by a review | open: [#389](https://github.com/NadOby/shear/issues/389) |
 | Data of thousands of levels | 2027-01 | corrected on the Python machine ([#295](https://github.com/NadOby/shear/issues/295)) |
