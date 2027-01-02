@@ -24,8 +24,7 @@ from typing import Any
 from ..canonical import CanonicalNode
 from ..examples.compiler_source import NODE_LOWERED
 from ..identity import EntityID
-from ..lang import INVALID_KIND, NODE_KINDS, _decode
-from ..lang import plain as _plain
+from ..lang import INVALID_KIND, NODE_KINDS, _decode, _plain
 from ..operations import OPERATIONS, Shape
 from ..relations import Relation, relation_of
 from ..state import State

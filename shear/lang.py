@@ -205,10 +205,10 @@ def _decode(node: Any) -> Any:
         node = opened[-1][1].pop()
 
 
-IDENTITIES = {"entity_id": EntityID, "version_id": VersionID, "state_id": StateID}
+_IDENTITIES = {"entity_id": EntityID, "version_id": VersionID, "state_id": StateID}
 
 
-def plain(value: Any) -> Any:
+def _plain(value: Any) -> Any:
     """A canonical value as the plain Python value it encodes. Nested data does not use the host's stack."""
 
     opened: list[tuple[str, list[Any], list[Any]]] = []  # kind, parts to do (last first), parts done
@@ -219,8 +219,8 @@ def plain(value: Any) -> Any:
         if isinstance(value, CanonicalNode):
             tag, payload = value[1], value[2]
 
-            if tag in IDENTITIES:
-                value = IDENTITIES[tag](payload)
+            if tag in _IDENTITIES:
+                value = _IDENTITIES[tag](payload)
             elif tag in ("tuple", "list"):
                 parts = tag, payload
             elif tag == "map":
