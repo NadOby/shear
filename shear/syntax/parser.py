@@ -683,7 +683,7 @@ class _Parser:
             if self.more():
                 continue
 
-            self.expect_op(")", equals="a parameter has no default value. The caller gives every one")
+            self.expect_op(")", dots=hints.ITEMS, equals="a parameter has no default value. The caller gives every one")
             return names
 
     def check_local(self, token: Token) -> None:
@@ -742,7 +742,7 @@ class _Parser:
                 _, name, value, token = item
 
                 if index == len(items) - 1:
-                    raise self.error("a let must be followed by a statement", token)
+                    raise self.error("a let must be followed by a statement", token, hints.LAST)
 
                 nodes.append(self.placed(token, ("let", name, value, self.fold(items[index + 1:]))))
                 break
@@ -1478,6 +1478,10 @@ class _Parser:
         self.expect_op("(")
         params = self.params()
         self.expect_op(":")
+
+        if self.peek().kind == "newline":
+            raise self.error("unexpected newline", hint=hints.INSIDE)
+
         body = self.in_mode(_HOLES, self.expr)
         return ("function", ("lit", tuple(params)), ("quote", body))
 

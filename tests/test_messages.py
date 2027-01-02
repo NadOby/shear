@@ -173,10 +173,20 @@ class Hints(unittest.TestCase):
 
     def test_a_function_inside_a_function(self):
         for text, column, sign in (("fn g(b):\n        b", 8, "'('"), ("let g(b) = b", 10, "'='"), ("let rec g(b) = b", 13, "'='")):
-            self.assertSays(f"fn f(a):\n    {text}\n    a\n", 2, column, f"expected {sign}", "inside another one")
+            self.assertSays(f"fn f(a):\n    {text}\n    a\n", 2, column, f"expected {sign}", "Move it below this function")
         for text in ("let g 1", "let mut g = 1"):
             self.assertIsNone(refused(f"fn f(a):\n    {text}\n    a\n")[0][3])
         self.assertIsNone(refused("fn f(a):\n    fn[a]\n")[0][3])
+
+    def test_a_function_value_with_a_block(self):
+        self.assertSays("fn f(a):\n    let g = fn(b):\n        b\n    g(a)\n", 2, 19, "unexpected newline", "Move it below this function")
+
+    def test_a_list_as_a_parameter(self):
+        self.assertSays("fn f(a: int...) -> int:\n    1\n", 1, 12, "expected ')'", "record NAME(items: TYPE...)")
+
+    def test_a_let_at_the_end_of_a_block(self):
+        self.assertSays("fn f(a):\n    if a:\n        let b = 1\n    else:\n        2\n", 3, 9, "a let must be followed by a statement",
+                        "'let NAME = A if CONDITION else B'")
 
     def test_if_with_then(self):
         self.assertSays("fn f(a):\n    let b = if a then 1 else 2\n    b\n", 2, 13, "unexpected 'if'", "'A if CONDITION else B'")
@@ -184,10 +194,11 @@ class Hints(unittest.TestCase):
 
     def test_the_functions_that_hints_show(self):
         text = ""
-        for hint in (hints.CHARACTERS["%"], hints.CHARACTERS["/"]):
+        for hint in (hints.CHARACTERS["%"], hints.CHARACTERS["/"], hints.NAMES["for"]):
             head, line = re.search(r"'(fn .*?:)' with the line '(.*?)'", hint).groups()
             text += f"{head}\n    {line}\n\n"
         runtime = Runtime(load(parse(text)))
+        self.assertEqual(9, run(runtime, EntityID("total"), (2, 3, 4), 0, 0))
         for a in range(8):
             for b in (1, 2, 5):
                 self.assertEqual((a % b, a // b), tuple(run(runtime, EntityID(name), a, b) for name in ("remainder", "divided")))
@@ -483,7 +494,7 @@ class Check(unittest.TestCase):
                 status, _, err = self.run_("--check", a=f"fn f(a):\n    {sides}\n")
                 self.assertEqual(1, status)
                 self.assertEqual("a.sr: line 2, column 5: '+' gets a list in f\n"
-                                 "    hint: '+' is for numbers. Lists are joined with [...a, ...b]\n", err)
+                                 "    hint: '+' is for numbers. Write [x, y, ...REST] instead of [x, y] + REST\n", err)
         for fine in ("len([a]) + 1", "a - 1", "[a + 1]", "a + 1"):
             self.assertEqual((0, ""), self.run_("--check", a=f"fn f(a):\n    {fine}\n")[::2])
 

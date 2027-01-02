@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 
-_LOOP = ("SHEAR has no loops. A function of its own goes through the list: 'fn go(items, i, done):'. If i < len(items) "
-         "it calls itself as 'go(items, i + 1, NEXT)', else it gives done. The first call is 'go(items, 0, START)'")
+_LOOP = ("SHEAR has no loops. Write a second function below this one, not inside it, that calls itself with the next values. "
+         "To add up a list: 'fn total(items, i, sum):' with the line "
+         "'total(items, i + 1, sum + items[i]) if i < len(items) else sum', and call total(items, 0, 0)")
 _OPERATOR = ("SHEAR has no division. For numbers from 0 on, write 'fn divided(a, b):' with the line "
              "'0 if a < b else 1 + divided(a - b, b)'")
 _MUTABLE = "a name for a value is 'let NAME = VALUE'. It never changes"
@@ -68,11 +69,13 @@ CHARACTERS = {
 OUTSIDE = dict.fromkeys(("let", "var", "const"), "outside functions, a fixed value is a function: 'fn NAME(): VALUE', "
                         "with VALUE on its own line")
 
-SIGNS = {"brace": "{", "equals": "=", "paren": "(", "colon": ":"}
-INSIDE = ("a function cannot be declared inside another one. Write 'fn NAME(PARAMETERS):' at the left edge, and give it "
-          "all that it uses as parameters")
+SIGNS = {"brace": "{", "equals": "=", "paren": "(", "dots": "..", "colon": ":"}
+INSIDE = ("a function cannot be inside another one. Move it below this function, to the left edge without spaces before "
+          "'fn NAME(PARAMETERS):', and give it all that it uses as parameters")
 IF = "an if inside a line is 'A if CONDITION else B', without 'then'"
-JOIN = "'+' is for numbers. Lists are joined with [...a, ...b]"
+JOIN = "'+' is for numbers. Write [x, y, ...REST] instead of [x, y] + REST"
+LAST = ("a block ends with its result, and a name is gone when its block ends. Write the value without 'let NAME ='. "
+        "To choose a value, write 'let NAME = A if CONDITION else B'")
 BLOCK = "a block starts after ':' on the next line, 4 spaces further right, without '{' and '}'"
 
 OPERATORS = {

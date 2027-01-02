@@ -4,10 +4,13 @@
 #     python3 -m shear FILE.sr FUNCTION ARGUMENT    runs a function and prints its result
 #
 # A program is a list of functions. It cannot print or read anything. Blocks are indented by 4 spaces.
+# Each function stands at the left edge, and NEVER INSIDE another function. It knows only its own parameters.
+# A program has only what it declares itself. The functions and types on this page are examples and not a library.
 # Values: 5, -3, true, false, none, "text", and lists such as [1, [2, 3]].
 # Numbers are whole. + - * exist, / and % do not. Compare with == != < <= > >= and join with and, or, not.
 
 # A function gives the value of its last line. There is no `return`. An `if` always has an `else`.
+# Write `elif`, not `else if`.
 fn larger(a: int, b: int) -> int:
     if a < b:
         b
@@ -26,14 +29,15 @@ fn sign(n: int) -> int:
 
 # sign(-7) -> -1
 
-# `let` names a value, which never changes. The short `if` is an expression.
+# `let` names a value, which never changes: there is no `count = count + 1`. The short `if` has no `then`.
 fn distance(a: int, b: int) -> int:
     let d = a - b
     d if 0 <= d else 0 - d
 
 # distance(3, 10) -> 7
 
-# There are NO LOOPS. A function calls itself as its last step, and what changes is a parameter.
+# There are NO LOOPS, so no `for` and no `while`. Write two functions. The first goes through the list: it calls
+# itself as its last step, and what changes is a parameter. The second starts it.
 # Types can be left out. They are int, bool, str, tuple (any list), ranges such as int in 0.. and int in 1..10,
 # and `int | none` for a number or none. In a record with `...` all items have the type, here numbers only.
 record Numbers(items: int...)
@@ -44,13 +48,13 @@ fn sum_from(numbers: Numbers, i: int in 0.., total: int) -> int:
     else:
         total
 
-# The function that others call starts the loop.
 fn sum(numbers: Numbers) -> int:
     sum_from(numbers, 0, 0)
 
 # sum([4, 5, 6]) -> 15
 
 # Lists: items[0], items[1:3], items[1:], len(items). [...a, x] is a new list: all of a, then x.
+# [x, ...a] is x, then all of a. Lists are not joined with +.
 fn doubled(items, i, done):
     if i < len(items):
         doubled(items, i + 1, [...done, items[i] * 2])
