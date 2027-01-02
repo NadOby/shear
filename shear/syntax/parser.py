@@ -6,7 +6,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Iterable, Mapping
 
-from ..cells import CellDeclaration, cell_declaration
+from ..cells import CellDeclaration, cell_declaration, cells_of
 from ..conditions import CHECK, NAMES as CLAUSE_NAMES, REFUSE, RESULT, Clauses, problem
 from ..constraints import AnyOf, Constraint, IntRange, IsKind, Named, OneOf
 from ..identity import EntityID
@@ -94,6 +94,7 @@ class _Parser:
         self.written: dict[int, tuple[Any, Token]] = {}  # where each expression starts, by its identity
         self.again: list[SourceError] = []  # each ``let`` with a name that is taken
         self.bodies: dict[str, tuple[Any, Token, dict[str, None]]] = {}
+        self.firsts: dict[str, Token] = {}  # where the first value of each cell is written
         self.records: dict[str, Shape] = {}
         self.variant_shapes: dict[str, list[Shape]] = {}
         found = self._prescan()
@@ -233,7 +234,7 @@ class _Parser:
         return found
 
     def _declarations(self, base: State | None, found: list[tuple[str, int]]) -> None:
-        """Read types and result types, which function bodies may use before they appear."""
+        """Read types, result types and the types of cells, which function bodies may use before they appear."""
 
         if base is not None:
             described = read(base)
@@ -242,6 +243,7 @@ class _Parser:
             self.results.update(
                 (function.value, signature.result) for function, signature in described.signatures.items()
             )
+            self.results.update((cell.value, held.constraint) for cell, held in cells_of(base).items())
 
             for word, index in found:  # the text replaces these
                 name = self.tokens[index + 1].value
@@ -292,6 +294,15 @@ class _Parser:
                         self.results[self.tokens[index + 1].value] = self.type_expr()
                     except SourceError:
                         pass  # the function is read again below, which says it in its place
+
+            if word == "cell":
+                self.pos = index + 2
+
+                try:
+                    self.expect_op(":")
+                    self.results[self.tokens[index + 1].value] = self.type_expr()
+                except SourceError:
+                    pass  # as for a function
 
         self.pos = 0
 
@@ -526,6 +537,7 @@ class _Parser:
         constraint = self.type_expr()
 
         self.expect_op("=")
+        self.firsts[name.value] = self.peek()
         initial = self.data()
         self.end_of_statement()
         return name.value, CellDeclaration(constraint, initial)
@@ -853,8 +865,14 @@ class _Parser:
         declared = self.env.variant(name) if name in self.locals else None
 
         if declared is None:
-            hint = f"give {name!r} a type with shapes, as in '{name}: TYPE' on the function line"
-            raise self.error("match needs a variant", subject, hint if name in self.locals else None)
+            hint = None
+
+            if name in self.locals:
+                hint = f"give {name!r} a type with shapes, as in '{name}: TYPE' on the function line"
+            elif self.kinds.get(name) == "cell":
+                hint = f"a cell may change meanwhile. Read it once with 'let NAME = {name}' and match NAME"
+
+            raise self.error("match needs a variant", subject, hint)
 
         type_name = self.env.names[name][0]
         self.expect_op(":")
@@ -1108,6 +1126,11 @@ class _Parser:
 
         if info is None:
             hint = "give it a type where it comes from, such as a record on the function line"
+
+            if self.mode != _ORDINARY:
+                hint = "nothing has a type inside a quote or 'fn(...)'. Write the number of the part, as in VALUE[0]"
+            elif node[:1] == ("read",):
+                hint = f"give the cell {node[1]!r} a record as its type"
 
             if token.value in ("length", "size"):
                 hint += ". The length of a list or a text is len(VALUE)"
@@ -1765,6 +1788,7 @@ class Source:
     state: State
     _written: Mapping[int, tuple[Any, Token]]
     _bodies: Mapping[str, tuple[Any, Token, Mapping[str, None]]]
+    _firsts: Mapping[str, Token]
     again: tuple[SourceError, ...] = ()  # each ``let`` with a name that is taken: it fails when it runs
     _found: dict[str, list[Token]] = field(default_factory=dict)  # the places of each function that was asked for
 
@@ -1772,9 +1796,13 @@ class Source:
         """Where a node of the loaded program starts, or the name of its function.
 
         A node that no text stands for, such as a part of ``x != y``, has the place of what it is in.
+        For a cell it is where its first value starts.
         """
 
         name = function.value
+
+        if name in self._firsts:
+            return self._firsts[name]
 
         if name not in self._bodies:
             return None
@@ -1918,4 +1946,4 @@ def parse_source(files: Iterable[tuple[str, str]]) -> Source:
 
     wrong: list[SourceError] = []
     parser, state = _read(tokenize_files(files, wrong), wrong, None)
-    return Source(state, parser.written, parser.bodies, tuple(parser.again))
+    return Source(state, parser.written, parser.bodies, parser.firsts, tuple(parser.again))

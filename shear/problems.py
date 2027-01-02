@@ -5,12 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Sequence
 
-from .contracts import Failure
+from .contracts import Failure, check_state, wrong_cells
 from .facts import UNKNOWN, Types, kinds
 from .identity import EntityID
 from .lang import Function, _decode, function_at
 from .relations import relation_of
-from .runtime import ContractRejected, Runtime
+from .runtime import CellContentRejected, ContractRejected, Runtime
 from .state import State
 from .syntax import hints
 from .syntax.lexer import SourceError, Token
@@ -53,10 +53,13 @@ def of_error(paths: Sequence[str], error: Exception, source: Source | None = Non
     if isinstance(error, SourceError):
         return [Problem(one.message, one.file, one.line, one.column, one.hint) for one in (error, *error.others)]
 
-    if isinstance(error, ContractRejected) and source is not None:
+    if isinstance(error, (CellContentRejected, ContractRejected)) and source is not None:
+        known = state or source.state
+        # The runtime stops at the first wrong cell, before it looks at the contracts.
+        failures = error.failures if isinstance(error, ContractRejected) else (*wrong_cells(known), *check_state(known))
         found = [
-            _at(source.token(*one.where), paths, one.text(), _advice(one, state or source.state))
-            for one in error.failures if one.clause != "arity"  # which is among the certain failures
+            _at(source.token(*one.where), paths, one.text(), _advice(one, known))
+            for one in failures if one.clause != "arity"  # which is among the certain failures
         ]
         return sorted(dict.fromkeys(found), key=_order)
 
@@ -187,6 +190,9 @@ def _kind_first(failure: Failure, node: EntityID, state: State) -> str | None:
 
 def _advice(failure: Failure, state: State) -> str | None:
     """Where to look for what is missing, for a claim that is not proven."""
+
+    if failure.clause == "cell":  # its first value is known, so nothing can be missing
+        return None
 
     held = state.values.get(failure.where[1])
     relation = None if held is None else relation_of(held)

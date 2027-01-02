@@ -274,7 +274,8 @@ python3 -m shear.explain programs/graph.sr programs/shared/graphs.sr reachable
   as if they held, except one that contradicts what is known. So look at the first refused part first.
 - `python3 -m shear --check` is shorter: it says only what is wrong, with [line and column](syntax.md#9-running-a-program).
 - It also works for a program that is refused, and says which claims are the reason. The verdict is
-  always about the whole program.
+  always about the whole program, with the first values of its cells. So it is the same as that of
+  `python3 -m shear`.
 - Explaining never changes what is accepted. `shear/explain/` follows the same walk as the checker and
   writes down its claims.
 

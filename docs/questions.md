@@ -115,4 +115,6 @@ Areas asked about so far: none. The first is chosen before step 6.
 | An integer of more than 4300 digits inside a list: `==` gave an error of Python that `catch` could not handle | 2027-01, after step 5 | corrected with [#383](https://github.com/NadOby/shear/issues/383) |
 | An update with a literal of 600 levels: worked on the Python machine and failed in Python on the hosted route | 2027-01, after step 5 | corrected with #383 |
 | Half of a character in a string (`"\ud800"`), and a byte order mark | 2027-01, after step 5 | corrected with #383: an error with its place, and the mark is left out |
+| A cell whose first value does not have its type: `shear.explain` accepted the program, and `--check` said only the first such cell, without its place, and hid the contracts | 2027-01, after step 5 | corrected with [#384](https://github.com/NadOby/shear/issues/384) |
+| Fields and `match` on the value of a typed cell: refused, with a hint that nobody could follow | 2027-01, after step 5 | corrected with #384: `place.x` works, and `match` after `let s = shape` |
 | Data of thousands of levels | 2027-01 | corrected on the Python machine ([#295](https://github.com/NadOby/shear/issues/295)) |

@@ -242,7 +242,9 @@ The parser and the printer use the same rules for what is known about a name:
 - A closure knows the types of what it captures. Quotes and `fn` values know
   nothing, and there `If(a)` calls a parameter `If`: types never change the
   meaning of code as data.
-- The value of a cell has no known type. `let` does not add one.
+- A read of a cell has the type of the cell, so `place.x` works after `cell place: Point = [1, 2]`. Why:
+  every write is checked, so the cell never holds anything else. For `match` read the cell once, as in
+  `let s = shape`, because the cell may change between two reads.
 - `type N = T` is another name for `T` in declarations. Fields and `match` need
   `T` itself.
 
@@ -644,6 +646,8 @@ way, so a program that reads the output always gets JSON.
 - A wrong number of arguments, a list that is written beside `+`, and a `let` with a name that is taken are problems
   even if no function has a type. Every command says them, but only `--check` has a status for them. The program is
   not refused, because such a place may never be reached, and a program can change before it gets there.
+- Every cell whose first value does not have its type is a problem at that value, and the contracts of
+  functions are said too. The program is refused for one such cell, and the other problems were hidden before.
 - A hint shows code where the program needs another shape, as for loops and the remainder. Small models did not get
   from a description to a program. A hint never changes what is accepted.
 - The places are kept beside the program, and the graph does not know them.
