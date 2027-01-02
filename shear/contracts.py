@@ -210,9 +210,7 @@ def _meant(whole: facts.Tuple, constraint: Constraint, types: Types) -> Constrai
     if not named or named != possible or not all(one <= other for one, other in zip(parts, parts[1:])):
         return None
 
-    return next((one for one in named if not any(
-        isinstance(part, Length) and facts.judge((whole,), part, types) is VIOLATED for part in one.parts)),
-        max(named, key=lambda one: len(one.parts)))
+    return max(named, key=lambda one: len(one.parts))
 
 
 def _wrong_item(fact: Fact, constraint: Constraint, types: Types, deeper: int = 3) -> WrongItem | None:
