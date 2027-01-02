@@ -333,7 +333,7 @@ class Rules(unittest.TestCase):
                 ("inside", (none,), (one,), self.types, 0), ("inside", (one,), (none,), self.types, 0),
                 ("inside", (pair,), (("list", (None, (one,), ((one,),))),), self.types, 0),
                 ("covers", (none,), ((one,),), WHOLE, self.types, 0),
-                ("covers", (pair,), ((pair,),), ("lengths", (0,), (1,)), self.types, 0),
+                ("covers", (pair,), ((one,),), ("lengths", (0,), (1,)), self.types, 0),
                 ("covers", (("list", (1, (), ((one,),))),), ((one,),), ("shapes", (0,), (none,)), self.types, 0),
                 ("operation_in", "len", (), (("plain", (none,), ()),), (one,), ("empty",), self.types),
                 ("operation_in", "item", (), (("plain", (none,), ()), ("plain", (one,), ())), (one,), ("empty",), self.types),

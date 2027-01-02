@@ -36,7 +36,7 @@ established. The second realistic program finds
 [connected components](docs/experimental/GH-275.md#connected-components) and runs natively; its page lists
 the gaps that it found. Steps 1 to 7 of the order of work are done. Step 5 was a
 [usability trial](docs/roadmap_active.md#what-the-first-usability-trial-showed), and since step 6 a small
-[checker](docs/experimental/GH-391.md) confirms each proof about sums of integers. Of step 8, part A is done: a SHEAR program [lists every claim](docs/experimental/GH-401.md). What comes next is in the [order of work](docs/roadmap_active.md#order-of-work). The
+[checker](docs/experimental/GH-391.md) confirms each proof about sums of integers. Of step 8, parts A and B are done: one SHEAR program [lists every claim](docs/experimental/GH-401.md), and another [checks ranges, kinds and shapes](docs/experimental/GH-406.md). What comes next is in the [order of work](docs/roadmap_active.md#order-of-work). The
 design of [comments in the graph](https://github.com/NadOby/shear/issues/307) is approved
 with low priority. The graph is the baseline: each text form has one meaning in it.
 
