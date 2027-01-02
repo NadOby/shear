@@ -43,7 +43,7 @@ from ..relations import relation_of
 from ..state import State
 from ..syntax import parse
 
-SOURCE = Path(__file__).resolve().parents[1] / "compiler.sr"
+SOURCE = Path(__file__).with_name("first_compiler.sr")
 
 LOWER = EntityID("lower")
 UPPER = EntityID("upper")

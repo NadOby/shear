@@ -22,28 +22,22 @@ import json
 from pathlib import Path
 
 from .. import bytecode
-from ..examples._support import program
-from ..examples.compiler_source import (
-    COMPILE_NODE,
-    EVALS,
-    LOWER,
-    SEQ_CODE,
-    UPPER,
-    compiler_entities,
-)
+from ..examples.compiler_source import COMPILE_NODE, EVALS, LOWER, SEQ_CODE
 from ..identity import EntityID, StateID, VersionID
 from ..lang import _definition_of, load
 from ..relations import relation_of
 from ..state import State
+from ..syntax import parse
 from .descriptors import SUPPORTED_KINDS
 from .errors import AdmissionRejected
 from .trace import DECLARED_SEED, HOST_LOWER, Trace
 
+SOURCE_PATH = Path(__file__).resolve().parents[1] / "compiler.sr"
 MANIFEST_PATH = Path(__file__).with_name("manifest.json")
 SCHEMA_VERSION = 1
 
 ROOTS = tuple(sorted(
-    (LOWER, UPPER, EVALS, SEQ_CODE, COMPILE_NODE),
+    (LOWER, EVALS, SEQ_CODE, COMPILE_NODE),
     key=lambda entity: entity.value,
 ))
 
@@ -81,7 +75,7 @@ class SeedManifest:
 def compiler_source_state() -> State:
     """The canonical SHEAR compiler source, loaded; never modified."""
 
-    return load(program(compiler_entities()))
+    return load(parse(SOURCE_PATH.read_text(encoding="utf-8")))
 
 
 def derive(state: State) -> SeedManifest:

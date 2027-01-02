@@ -1,204 +1,293 @@
-fn child(x, mode):
-    if mode == 0:
+# The compiler of SHEAR, written in SHEAR. It turns an expression into instructions (docs/bytecode.md).
+#
+# lower_op makes every decision. Two functions call it:
+# - lower(e), mode 0: an expression as code(f) gives it, with names of links. Each instruction
+#   that goes on with a child holds the chunk of that child.
+# - compile_node(d), mode 1: one node of a loaded program, described by the host. Children and
+#   targets are entities.
+#
+# quote, unquote, function, activate, trial and invalid have a chunk in mode 1 only. In mode 0 they
+# are unknown operations.
+#
+# The program is pinned: after a change run `python3 -m shear.hosted_bootstrap.seed_cli --write`.
+
+type Expr =
+    Lit(value)
+    Arg(name)
+    Eq(left: Child, right: Child)
+    If(test: Child, yes: Child, no: Child)
+    Seq(steps: Child...)
+    Call(target, args: Child...)
+    Tuple(items: Child...)
+    Inspect(value: Child)
+    Record(kind: Child, fields: Child)
+    Len(of: Child)
+    Item(of: Child, at: Child)
+    Slice(of: Child, start: Child, end: Child)
+    Concat(left: Child, right: Child)
+    Let(name, value: Child, body: Child)
+    Ref(target, problem...)
+    Closure(params: tuple, captures: tuple, body: Child)
+    Apply(function: Child, args: Child...)
+    Applyv(function: Child, args: Child)
+    Linksof(target, problem...)
+    Read(cell)
+    Write(cell, value: Child)
+    Code(target, problem...)
+    Catch(body: Child, kinds?)
+    Raise(kind: Child, detail: Child)
+    Label(name, body: Expr)
+    Quote(template, holes: Child...)
+    Unquote(code: Child)
+    Function(params: Child, body: Child)
+    Activate(links: tuple, targets: tuple, values: Children)
+    Trial(links: tuple, targets: tuple, problem, target, args: Children, values: Children)
+    Invalid(problem)
+    Add(left: Child, right: Child)
+    Sub(left: Child, right: Child)
+    Mul(left: Child, right: Child)
+    Lt(left: Child, right: Child)
+
+type Child = entity | Expr
+
+type Mode = 0 | 1
+
+record Children(parts: Child...)
+
+record Descriptor(e: Expr, origin: tuple)
+
+type Instruction =
+    EVAL(code)
+    GOTO(code)
+    BRANCH(yes, no)
+    LIT(value)
+    ARG(name)
+    READ(cell)
+    WRITE(cell)
+    REF(target, problem?)
+    LINKS(target, problem?)
+    CODE(target, problem?)
+    TUPLE(for: str)
+    INT(for: str)
+    REFCHECK
+    LETCHECK(name)
+    LETBIND(name, body)
+    CLOSURE(body, params, captures)
+    QUOTE(template, holes: int)
+    FUNCTION
+    CALL(target, count: int)
+    APPLY(count: int)
+    APPLYV
+    ACTIVATE(links: tuple, targets: tuple)
+    TRIAL(links: tuple, targets: tuple, problem, target, count: int)
+    CATCH(body, kinds)
+    FAIL
+    RAISE(problem)
+    INSPECT
+    RECORD
+    MKTUPLE(count: int)
+    LEN
+    ITEM
+    SLICE
+    CONCAT
+    EQ
+    ADD
+    SUB
+    MUL
+    LT
+    POP
+    END
+
+record Tail(problem?)
+
+record Instructions(steps: Instruction...)
+
+fn lower_op(e: Expr, mode: Mode) -> Instructions:
+    match e:
+        Lit:
+            [LIT(e.value), END]
+        Arg:
+            [ARG(e.name), END]
+        Eq:
+            [EVAL(child(e.left, mode)), EVAL(child(e.right, mode)), EQ, END]
+        If:
+            [EVAL(child(e.test, mode)), BRANCH(child(e.yes, mode), child(e.no, mode)), END]
+        Seq:
+            if len(e.steps) == 0:
+                failure("seq needs at least one expression")
+            else:
+                [...seq_code(e.steps, 0, mode), END]
+        Call:
+            [...evals(e.args, 0, [], mode), CALL(e.target, len(e.args)), END]
+        Tuple:
+            [...evals(e.items, 0, [], mode), MKTUPLE(len(e.items)), END]
+        Inspect:
+            [EVAL(child(e.value, mode)), INSPECT, END]
+        Record:
+            [EVAL(child(e.kind, mode)), EVAL(child(e.fields, mode)), RECORD, END]
+        Len:
+            [EVAL(child(e.of, mode)), TUPLE("len"), LEN, END]
+        Item:
+            [
+                EVAL(child(e.of, mode)),
+                TUPLE("item"),
+                EVAL(child(e.at, mode)),
+                INT("item"),
+                ITEM,
+                END,
+            ]
+        Slice:
+            [
+                EVAL(child(e.of, mode)),
+                TUPLE("slice"),
+                EVAL(child(e.start, mode)),
+                INT("slice"),
+                EVAL(child(e.end, mode)),
+                INT("slice"),
+                SLICE,
+                END,
+            ]
+        Concat:
+            [
+                EVAL(child(e.left, mode)),
+                TUPLE("concat"),
+                EVAL(child(e.right, mode)),
+                TUPLE("concat"),
+                CONCAT,
+                END,
+            ]
+        Let:
+            [
+                LETCHECK(e.name),
+                EVAL(child(e.value, mode)),
+                LETBIND(e.name, child(e.body, mode)),
+                END,
+            ]
+        Ref:
+            [["REF", e.target, ...named_tail(e, mode)], END]
+        Closure:
+            [CLOSURE(child(e.body, mode), e.params, e.captures), END]
+        Apply:
+            [
+                EVAL(child(e.function, mode)),
+                REFCHECK,
+                ...evals(e.args, 0, [], mode),
+                APPLY(len(e.args)),
+                END,
+            ]
+        Applyv:
+            [
+                EVAL(child(e.function, mode)),
+                REFCHECK,
+                EVAL(child(e.args, mode)),
+                TUPLE("applyv"),
+                APPLYV,
+                END,
+            ]
+        Linksof:
+            [["LINKS", e.target, ...named_tail(e, mode)], END]
+        Read:
+            [READ(e.cell), END]
+        Write:
+            [EVAL(child(e.value, mode)), WRITE(e.cell), END]
+        Code:
+            [["CODE", e.target, ...named_tail(e, mode)], END]
+        Catch:
+            [CATCH(child(e.body, mode), none if len(e) == 2 else e.kinds), END]
+        Raise:
+            [EVAL(child(e.kind, mode)), EVAL(child(e.detail, mode)), FAIL, END]
+        Label:
+            lower_op(e.body, mode)
+        Add:
+            arithmetic("add", ADD, e.left, e.right, mode)
+        Sub:
+            arithmetic("sub", SUB, e.left, e.right, mode)
+        Mul:
+            arithmetic("mul", MUL, e.left, e.right, mode)
+        Lt:
+            arithmetic("lt", LT, e.left, e.right, mode)
+        else:
+            if mode == 1:
+                lower_node(e)
+            else:
+                failure("unknown operation")
+
+fn lower_node(e: Expr) -> Instructions:
+    match e:
+        Quote:
+            [...evals(e.holes, 0, [], 1), QUOTE(e.template, len(e.holes)), END]
+        Unquote:
+            [GOTO(child(e.code, 1)), END]
+        Function:
+            [EVAL(child(e.params, 1)), EVAL(child(e.body, 1)), FUNCTION, END]
+        Activate:
+            if len(e.links) == len(e.values):
+                [...evals(e.values, 0, [], 1), ACTIVATE(e.links, e.targets), END]
+            else:
+                failure("activate needs link/value pairs")
+        Trial:
+            if len(e.links) == len(e.values):
+                [
+                    ...evals(e.args, 0, [], 1),
+                    ...evals(e.values, 0, [], 1),
+                    TRIAL(e.links, e.targets, e.problem, e.target, len(e.args)),
+                    END,
+                ]
+            else:
+                evals(e.args, 0, [], 1) ++ failure("trial needs link/value pairs")
+        Invalid:
+            failure(e.problem)
+        else:
+            failure("unknown operation")
+
+fn arithmetic(
+    name: str, instruction: Instruction, left: Child, right: Child, mode: Mode
+) -> Instructions:
+    [EVAL(child(left, mode)), INT(name), EVAL(child(right, mode)), INT(name), instruction, END]
+
+fn failure(problem) -> Instructions:
+    [RAISE(problem), END]
+
+fn lower(e: Expr) -> Instructions:
+    lower_op(e, 0)
+
+fn compile_node(d: Descriptor) -> Instructions:
+    lower_op(d.e, 1)
+
+# In mode 0 a chunk holds the chunk of each child, in mode 1 the child itself. Only mode 1 has
+# children that are entities. In mode 0 such a child becomes code that fails when it is reached.
+fn child(x: Child, mode: Mode):
+    if mode == 1:
+        x
+    elif inspect(x)[0] == "tuple":
         lower(x)
     else:
-        x
+        failure("a child must be an expression")
 
-fn compile_node(d):
-    lower_op(d[0], 1)
-
-fn evals(e, i, acc, mode):
+fn evals(e: Children, i: int in 0.., acc: Instructions, mode: Mode) -> Instructions:
+    with {
+        requires: i <= len(e),
+        guarantees: len(result) == len(acc) + len(e) - i,
+    }
     if i < len(e):
-        evals(e, i + 1, [...acc, ["EVAL", child(e[i], mode)]], mode)
+        evals(e, i + 1, [...acc, EVAL(child(e[i], mode))], mode)
     else:
         acc
 
-fn lower(e):
-    lower_op(e, 0)
-
-fn lower_op(e, mode):
-    let op = e[0]
-    let up = upper(op)
-    if up == none:
-        if op == "lit":
-            [["LIT", e[1]]] ++ [raw(["lit", ["END"]])]
-        elif op == "arg":
-            [["ARG", e[1]]] ++ [raw(["lit", ["END"]])]
-        elif op == "eq":
-            [["EVAL", child(e[1], mode)], ["EVAL", child(e[2], mode)], ["EQ"]] ++ [raw(["lit", ["END"]])]
-        elif op == "if":
-            [
-                ["EVAL", child(e[1], mode)],
-                ["BRANCH", child(e[2], mode), child(e[3], mode)],
-            ] ++ [raw(["lit", ["END"]])]
-        elif op == "seq":
-            if len(e) == 1:
-                [["RAISE", "seq needs at least one expression"]] ++ [raw(["lit", ["END"]])]
-            else:
-                [...seq_code(e, 1, mode), raw(["lit", ["END"]])]
-        elif op == "call":
-            evals(e, 2, raw(["lit", []]), mode) ++ [["CALL", e[1], len(e) - 2]] ++ [raw(["lit", ["END"]])]
-        elif op == "tuple":
-            evals(e, 1, raw(["lit", []]), mode) ++ [["MKTUPLE", len(e) - 1]] ++ [raw(["lit", ["END"]])]
-        elif op == "inspect":
-            [["EVAL", child(e[1], mode)], ["INSPECT"]] ++ [raw(["lit", ["END"]])]
-        elif op == "record":
-            [
-                ["EVAL", child(e[1], mode)],
-                ["EVAL", child(e[2], mode)],
-                ["RECORD"],
-            ] ++ [raw(["lit", ["END"]])]
-        elif op == "len":
-            [["EVAL", child(e[1], mode)], ["TUPLE", "len"], ["LEN"]] ++ [raw(["lit", ["END"]])]
-        elif op == "item":
-            [
-                ["EVAL", child(e[1], mode)],
-                ["TUPLE", "item"],
-                ["EVAL", child(e[2], mode)],
-                ["INT", "item"],
-                ["ITEM"],
-            ] ++ [raw(["lit", ["END"]])]
-        elif op == "slice":
-            [
-                ["EVAL", child(e[1], mode)],
-                ["TUPLE", "slice"],
-                ["EVAL", child(e[2], mode)],
-                ["INT", "slice"],
-                ["EVAL", child(e[3], mode)],
-                ["INT", "slice"],
-                ["SLICE"],
-            ] ++ [raw(["lit", ["END"]])]
-        elif op == "concat":
-            [
-                ["EVAL", child(e[1], mode)],
-                ["TUPLE", "concat"],
-                ["EVAL", child(e[2], mode)],
-                ["TUPLE", "concat"],
-                ["CONCAT"],
-            ] ++ [raw(["lit", ["END"]])]
-        elif op == "let":
-            [
-                ["LETCHECK", e[1]],
-                ["EVAL", child(e[2], mode)],
-                ["LETBIND", e[1], child(e[3], mode)],
-            ] ++ [raw(["lit", ["END"]])]
-        elif op == "ref":
-            [["REF", e[1], ...named_tail(e, mode)]] ++ [raw(["lit", ["END"]])]
-        elif op == "closure":
-            [["CLOSURE", child(e[3], mode), e[1], e[2]]] ++ [raw(["lit", ["END"]])]
-        elif op == "apply":
-            [
-                ["EVAL", child(e[1], mode)],
-                ["REFCHECK"],
-                ...[...evals(e, 2, raw(["lit", []]), mode), ["APPLY", len(e) - 2]],
-                raw(["lit", ["END"]]),
-            ]
-        elif op == "applyv":
-            [
-                ["EVAL", child(e[1], mode)],
-                ["REFCHECK"],
-                ["EVAL", child(e[2], mode)],
-                ["TUPLE", "applyv"],
-                ["APPLYV"],
-            ] ++ [raw(["lit", ["END"]])]
-        elif op == "linksof":
-            [["LINKS", e[1], ...named_tail(e, mode)]] ++ [raw(["lit", ["END"]])]
-        elif op == "read":
-            [["READ", e[1]]] ++ [raw(["lit", ["END"]])]
-        elif op == "write":
-            [["EVAL", child(e[2], mode)], ["WRITE", e[1]]] ++ [raw(["lit", ["END"]])]
-        elif op == "code":
-            [["CODE", e[1], ...named_tail(e, mode)]] ++ [raw(["lit", ["END"]])]
-        elif op == "catch":
-            [["CATCH", child(e[1], mode), none if len(e) == 2 else e[2]]] ++ [raw(["lit", ["END"]])]
-        elif op == "raise":
-            [
-                ["EVAL", child(e[1], mode)],
-                ["EVAL", child(e[2], mode)],
-                ["FAIL"],
-            ] ++ [raw(["lit", ["END"]])]
-        elif op == "label":
-            lower_op(e[2], mode)
-        elif op == "quote":
-            if mode == 1:
-                evals(e, 2, raw(["lit", []]), mode) ++ [["QUOTE", e[1], len(e) - 2]] ++ [raw(["lit", ["END"]])]
-            else:
-                [["RAISE", "unknown operation"]] ++ [raw(["lit", ["END"]])]
-        elif op == "unquote":
-            if mode == 1:
-                [["GOTO", child(e[1], mode)]] ++ [raw(["lit", ["END"]])]
-            else:
-                [["RAISE", "unknown operation"]] ++ [raw(["lit", ["END"]])]
-        elif op == "function":
-            if mode == 1:
-                [
-                    ["EVAL", child(e[1], mode)],
-                    ["EVAL", child(e[2], mode)],
-                    ["FUNCTION"],
-                ] ++ [raw(["lit", ["END"]])]
-            else:
-                [["RAISE", "unknown operation"]] ++ [raw(["lit", ["END"]])]
-        elif op == "activate":
-            if mode == 1:
-                if len(e[1]) == len(e[3]):
-                    evals(e[3], 0, raw(["lit", []]), mode) ++ [
-                        ["ACTIVATE", e[1], e[2]],
-                    ] ++ [raw(["lit", ["END"]])]
-                else:
-                    [["RAISE", "activate needs link/value pairs"]] ++ [raw(["lit", ["END"]])]
-            else:
-                [["RAISE", "unknown operation"]] ++ [raw(["lit", ["END"]])]
-        elif op == "trial":
-            if mode == 1:
-                if len(e[1]) == len(e[6]):
-                    evals(e[5], 0, raw(["lit", []]), mode) ++ evals(e[6], 0, raw(["lit", []]), mode) ++ [
-                        ["TRIAL", e[1], e[2], e[3], e[4], len(e[5])],
-                    ] ++ [raw(["lit", ["END"]])]
-                else:
-                    evals(e[5], 0, raw(["lit", []]), mode) ++ [
-                        ["RAISE", "trial needs link/value pairs"],
-                    ] ++ [raw(["lit", ["END"]])]
-            else:
-                [["RAISE", "unknown operation"]] ++ [raw(["lit", ["END"]])]
-        elif op == "invalid":
-            if mode == 1:
-                [["RAISE", e[1]]] ++ [raw(["lit", ["END"]])]
-            else:
-                [["RAISE", "unknown operation"]] ++ [raw(["lit", ["END"]])]
-        else:
-            [["RAISE", "unknown operation"]] ++ [raw(["lit", ["END"]])]
+fn seq_code(e: Children, i: int in 0.., mode: Mode) -> Instructions:
+    with {
+        requires: i < len(e),
+    }
+    if i == len(e) - 1:
+        [GOTO(child(e[i], mode))]
     else:
-        [
-            ["EVAL", child(e[1], mode)],
-            ["INT", op],
-            ["EVAL", child(e[2], mode)],
-            ["INT", op],
-            [up],
-        ] ++ [raw(["lit", ["END"]])]
+        [EVAL(child(e[i], mode)), POP, ...seq_code(e, i + 1, mode)]
 
-fn named_tail(e, mode):
+fn named_tail(e: Expr, mode: Mode) -> Tail:
     if mode == 0:
-        raw(["lit", []])
+        []
     else:
         [e[2]]
 
 fn self_lower():
-    lower(code(lower)[1])
-
-fn seq_code(e, i, mode):
-    if i == len(e) - 1:
-        [["GOTO", child(e[i], mode)]]
-    else:
-        [["EVAL", child(e[i], mode)], ["POP"], ...seq_code(e, i + 1, mode)]
-
-fn upper(op):
-    if op == "add":
-        "ADD"
-    elif op == "sub":
-        "SUB"
-    elif op == "mul":
-        "MUL"
-    elif op == "lt":
-        "LT"
-    else:
-        none
+    apply(ref(lower), [code(lower)[1]])
