@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from typing import Any, Mapping
 
 from .identity import EntityID, StateID, VersionID
@@ -179,18 +180,28 @@ def canonicalize(value: Any) -> Any:
 
     Containers that are still open are kept in a list, so nested data does
     not use the host's stack.
+
+    A part that is used in several places is converted once, and the result
+    uses it in the same places. Data built from n shared pairs has n parts
+    but 2**n places, so work for each place would never end.
     """
 
     # Kind, parts to do (last first), parts done, and the end of a list or map.
-    opened: list[tuple[str, list[Any], list[Any], _End | None]] = []
+    opened: list[tuple[str, list[Any], list[Any], _End | None, Any]] = []
     within: set[int] = set()
+    # Finished containers and records by id, kept so that no other object gets the id.
+    finished: dict[int, tuple[Any, CanonicalNode]] = {}
 
     while True:
         if isinstance(value, CanonicalNode):
             pass
 
+        elif id(value) in finished:
+            value = finished[id(value)][1]
+
         elif isinstance(value, SemanticRecord):
-            value = value.canonical_node()
+            record, value = value, value.canonical_node()
+            finished[id(record)] = record, value
 
         elif value is None or isinstance(value, (bool, int, str)):
             pass
@@ -220,13 +231,13 @@ def canonicalize(value: Any) -> Any:
                 value = _closed(kind, [])
             else:
                 end = None if kind == "tuple" else _opened(value, within)
-                opened.append((kind, parts, [], end))
+                opened.append((kind, parts, [], end, value))
                 value = parts.pop()
                 continue
 
         # One value is finished. It closes every container that it ends.
         while opened:
-            kind, parts, done, end = opened[-1]
+            kind, parts, done, end, container = opened[-1]
             done.append(value)
 
             if parts:
@@ -235,11 +246,103 @@ def canonicalize(value: Any) -> Any:
 
             opened.pop()
             value = _closed(kind, done)
+            finished[id(container)] = container, value
 
             if end is not None:
-                within.remove(id(end.container))
+                within.remove(id(container))
         else:
             return value
+
+
+def canonical_equal(left: Any, right: Any) -> bool:
+    """Whether two canonical contents serialize to the same bytes.
+
+    The bytes name a shared part once for each use. Here two parts that were
+    compared belong to one group and are not compared again, so the time
+    follows the number of different parts. Assuming that they are equal is
+    safe: any difference found elsewhere ends the whole comparison.
+    """
+
+    pending = [(left, right)]
+    groups: dict[int, int] = {}  # of parts by id; the two contents keep the parts alive
+
+    def group(part: Any) -> int:
+        found = id(part)
+
+        while (above := groups.get(found, found)) != found:
+            groups[found] = groups.get(above, above)
+            found = above
+
+        return found
+
+    while pending:
+        left, right = pending.pop()
+
+        if left is right:
+            continue
+
+        if isinstance(left, tuple) and isinstance(right, tuple):
+            if len(left) != len(right):
+                return False
+
+            one, other = group(left), group(right)
+
+            if one != other:
+                groups[one] = other
+                pending += zip(left, right)
+
+        elif _plain_or_tuple(left) and _plain_or_tuple(right):
+            if type(left) is not type(right) or left != right:
+                return False
+
+        # One that the host made, such as its own kind of integer.
+        elif canonical_serialize(left) != canonical_serialize(right):
+            return False
+
+    return True
+
+
+def _plain_or_tuple(value: Any) -> bool:
+    return type(value) in _PLAIN or isinstance(value, tuple)
+
+
+_PLAIN = frozenset({type(None), bool, int, str})
+
+
+def canonical_digest(content: Any) -> bytes:
+    """A short name for what ``canonicalize`` returns: equal for equal bytes, and only for them.
+
+    It is made from the names of the parts, so a shared part is read once. It
+    is no semantic identity: those are made from the canonical bytes.
+    """
+
+    names: dict[int, bytes] = {}
+    pending = [content]
+
+    def name(part: Any) -> bytes:
+        if isinstance(part, tuple):
+            return b"U" + names[id(part)]
+
+        return b"P" + _encode_bytes(canonical_serialize(part))
+
+    while pending:
+        part = pending[-1]
+
+        if not isinstance(part, tuple) or id(part) in names:
+            pending.pop()
+            continue
+
+        missing = [
+            item for item in part
+            if isinstance(item, tuple) and id(item) not in names
+        ]
+
+        if missing:
+            pending += missing
+        else:
+            names[id(part)] = sha256(b"".join(map(name, part))).digest()
+
+    return sha256(name(content)).digest()
 
 
 def _closed(kind: str, done: list[Any]) -> CanonicalNode:

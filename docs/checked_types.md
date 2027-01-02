@@ -189,6 +189,10 @@ A fact that does not apply is left out. The text of the exception says the same 
 - A running program can change code with `activate`, but not types.
 - Checks at run time are not part of the hosted compiler's artifacts or of native code.
   The VM and the compiler written in SHEAR do not know types on function lines.
+- What the checker knows about one list holds at most 2000 alternatives, and a part counts in each
+  place. So a tree that one function writes out with more than about eight lines like
+  `let b = Node(a, a)` is refused: its inner parts are forgotten. Build it with a function that
+  declares its result. Why a limit: without one, such lines would double the work each time.
 - The checker is Python, like the rest of the reference model.
 
 `shear/facts.py` holds what is known about values, `shear/linear.py` decides about sums

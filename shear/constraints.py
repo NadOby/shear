@@ -12,6 +12,7 @@ from .canonical import (
     CanonicalNode,
     SemanticRecord,
     _node,
+    canonical_equal,
     canonical_serialize,
     canonicalize,
 )
@@ -581,22 +582,15 @@ class OneOf(Constraint):
         subject: Any,
         evaluation: _Evaluation,
     ) -> ConstraintResult:
-        # Most answers need no serialization, which would read all of a
-        # nested subject again at each of its levels.
+        # Most answers need no comparison, which would read all of a nested
+        # subject again at each of its levels.
         outline = _outline(subject)
         alike = [value for value in self.values if _outline(value) == outline]
 
         if not alike:
             return ConstraintResult.VIOLATED
 
-        encoded = canonical_serialize(subject)
-
-        return _result(
-            any(
-                canonical_serialize(value) == encoded
-                for value in alike
-            )
-        )
+        return _result(any(canonical_equal(value, subject) for value in alike))
 
 
 def _set_of_constraints(

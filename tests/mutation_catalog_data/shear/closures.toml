@@ -1,4 +1,4 @@
-source_blob = "cd8de399076ef319c41fff2a3e18112c896f93f7"
+source_blob = "56cd45cd59267eff5b7bb771e85cff4860ced705"
 
 [[survivor]]
 kind = "boolean"
@@ -43,4 +43,15 @@ reason = """
 Closure equality is specified between closure semantic values by their code
 identities, parameters and captured semantic values. Python reflected equality
 dispatch against unrelated host objects is not part of the closure contract.
+"""
+
+[[survivor]]
+kind = "return"
+source = "return value"
+occurrence = 1
+classification = "unspecified"
+reason = """
+Reached only for a node of another kind, such as bytes, where the parameters
+or captures of a closure should be. canonical_node never makes one, and what
+a node that a host forged this way means is not specified.
 """

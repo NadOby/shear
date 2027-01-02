@@ -47,7 +47,7 @@ def holds(fact, value, types):
         elif isinstance(one, facts.Kind):
             return True
         elif isinstance(one, facts.Exact):
-            if one.key == canonical_serialize(value):
+            if canonical_serialize(one.value) == canonical_serialize(value):
                 return True
         elif isinstance(one, facts.Range):
             if (one.low is None or one.low <= value) and (one.high is None or value <= one.high):
