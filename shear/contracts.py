@@ -280,8 +280,8 @@ def _wrong_item(fact: Fact, constraint: Constraint, types: Types) -> WrongItem |
 
     left = ITEM_PARTS
 
-    while left > 0 or len(path) < 3:  # each step looks at all that is inside
-        left -= _parts(fact, max(left, 0))
+    while left or len(path) < 3:  # each step looks at all that is inside
+        left -= _parts(fact, left)
         found = _one_wrong(fact, constraint, types)
 
         if found is None:
