@@ -1,7 +1,6 @@
 """Let a local model write SHEAR programs with only the help and the errors of the command.
 
-    python3 -B -m tools.usability.trial --model NAME [--task TASK ...] [--attempts N] [--times N] [--more FILE]
-                                         [--out DIR]
+    python3 -B -m tools.usability.trial --model NAME [--task TASK ...] [--attempts N] [--times N] [--out DIR]
 
 The model gets the page of ``python3 -m shear --language`` and a task. Its program goes through ``--check`` and
 then through the cases of the task. What the command says goes back to the model, for a few attempts. Each
@@ -253,7 +252,6 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--task", nargs="+", choices=[*TASKS], default=[name for name, one in TASKS.items() if one.size == "small"])
     parser.add_argument("--attempts", type=int, default=4, help="one without a message, and some to see if messages help")
     parser.add_argument("--times", type=int, default=1, help="how often to begin each task anew")
-    parser.add_argument("--more", type=Path, help="a file that the model gets after the page, such as tools/usability/examples.sr")
     parser.add_argument("--seconds", type=int, default=600, help="for one answer of the model")
     parser.add_argument("--out", type=Path, default=ROOT / ".local" / "usability")
     options = parser.parse_args(arguments)
@@ -273,9 +271,6 @@ def main(arguments: list[str] | None = None) -> int:
     out = (options.out / re.sub(r"[^\w.-]", "_", options.model) / time.strftime("%Y-%m-%d_%H%M%S")).resolve()
     out.mkdir(parents=True)
     language = shear("--language")[1]
-
-    if options.more is not None:
-        language += "\n\n" + options.more.read_text(encoding="utf-8")
     found = []
 
     with (out / "attempts.jsonl").open("w", encoding="utf-8") as log:

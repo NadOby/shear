@@ -488,6 +488,16 @@ class Check(unittest.TestCase):
         self.assertEqual(3, status)
         self.assertIn('gets tuple; item [1] is tuple, not Run; item [1] is 0, not int in 1..', err)
 
+    def test_a_called_function_without_a_result_type(self):
+        text = "record R(items: int...)\n\nfn f(a: R) -> R:\n    g(a, [])\n\nfn g(a, b){}:\n    b\n"
+        _, _, err = self.run_("--check", a=text.format(""))
+        self.assertIn("a.sr: line 4, column 5: f promises R and returns anything\n    hint: g does not say what it gives. ", err)
+        # Following the hint is enough.
+        self.assertEqual((0, ""), self.run_("--check", a=text.replace("g(a, b)", "g(a: R, b: R)").format(" -> R"))[::2])
+        # It is not about a result that comes from elsewhere.
+        _, _, err = self.run_("--check", a="fn f(a) -> int:\n    a\n")
+        self.assertIn("hint: nothing says what this value is", err)
+
     def test_lists_with_plus(self):
         for sides in ("[a] + f(a)", "f(a) + [a]", "a + [1]", "[...a, 1] + a", "[] + a"):
             with self.subTest(sides):

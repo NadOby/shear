@@ -104,3 +104,85 @@ fn checked(n: int):
     raise("negative", n) if n < 0 else n
 
 # catch(checked(3)) -> ["ok", 3]
+
+# More examples.
+# To go through a list, write a second function at the left edge. Its parameters are what changes.
+
+fn add_up(n: int) -> int:
+    add_up_from(n, 0)
+
+fn add_up_from(n: int, total: int) -> int:
+    if n > 0:
+        add_up_from(n - 1, total + n * n)
+    else:
+        total
+
+# add_up(3) -> 14
+
+fn largest(items):
+    largest_from(items, 1, items[0])
+
+fn largest_from(items, i, best):
+    if i < len(items):
+        let x = items[i]
+        if x > best:
+            largest_from(items, i + 1, x)
+        else:
+            largest_from(items, i + 1, best)
+    else:
+        best
+
+# largest([4, 9, 2]) -> 9
+
+# It can stop early: then it does not call itself again.
+fn all_below(items, limit):
+    all_below_from(items, limit, 0)
+
+fn all_below_from(items, limit, i):
+    if i == len(items):
+        true
+    elif items[i] >= limit:
+        false
+    else:
+        all_below_from(items, limit, i + 1)
+
+# all_below([1, 5], 9) -> true
+# all_below([1, 5], 5) -> false
+
+# A list is built in a parameter. It starts as [] and gets one item more in each call.
+fn sums(a, b):
+    sums_from(a, b, 0, [])
+
+fn sums_from(a, b, i, result):
+    if i < len(a):
+        sums_from(a, b, i + 1, [...result, a[i] + b[i]])
+    else:
+        result
+
+# sums([1, 2], [10, 20]) -> [11, 22]
+
+fn reverse(items):
+    reverse_from(items, 0, [])
+
+fn reverse_from(items, i, result):
+    reverse_from(items, i + 1, [items[i], ...result]) if i < len(items) else result
+
+# reverse([1, 2, 3]) -> [3, 2, 1]
+
+fn remainder(a, b):
+    if a < b:
+        a
+    else:
+        remainder(a - b, b)
+
+# remainder(17, 5) -> 2
+
+fn name_of(day):
+    if day == 0:
+        "sunday"
+    elif day == 6:
+        "saturday"
+    else:
+        "weekday"
+
+# name_of(6) -> "saturday"

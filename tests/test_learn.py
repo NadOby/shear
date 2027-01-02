@@ -85,14 +85,8 @@ class Language(Learn):
         self.assertEqual(self.text, out.getvalue())
 
     def test_it_stays_short(self):
-        # Models with a small context get it with every question: about 1,500 tokens.
-        self.assertLess(len(self.text), 4500)
-
-
-class Examples(Learn):
-    """What a model of the usability trial can get after the page."""
-
-    path = ROOT / "tools" / "usability" / "examples.sr"
+        # Models with a small context get it with every question: about 2,000 tokens.
+        self.assertLess(len(self.text), 6000)
 
 
 if __name__ == "__main__":

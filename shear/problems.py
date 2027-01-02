@@ -15,6 +15,7 @@ from .state import State
 from .syntax import hints
 from .syntax.lexer import SourceError, Token
 from .syntax.parser import Source
+from .syntax.types import read
 
 
 @dataclass(frozen=True)
@@ -149,15 +150,23 @@ def _truth(state: State, node: EntityID) -> bool:
 def _advice(failure: Failure, state: State) -> str | None:
     """Where to look for what is missing, for a claim that is not proven."""
 
+    held = state.values.get(failure.where[1])
+    relation = None if held is None else relation_of(held)
+
+    if failure.note == "anything" and relation is not None and relation.kind == "call":
+        target = relation.roles["target"]
+        signature = read(state).signatures.get(target)
+
+        if function_at(state, target) is not None and (signature is None or signature.result is None):
+            return (f"{target.value} does not say what it gives. Write '-> TYPE' at the end of its function line, and the types of "
+                    "its parameters. Or leave the types out here too")
+
     if failure.note == "anything":
         return ("nothing says what this value is. Give it a type where it comes from: a parameter on its function line, "
                 "a result after '->', or the items of a list with 'record NAME(items: TYPE...)'")
 
     if failure.result is not UNKNOWN:
         return None
-
-    held = state.values.get(failure.where[1])
-    relation = None if held is None else relation_of(held)
 
     advice = ("this is not proven, but it may still be true. Say what is missing with an 'if' before this place, "
               "a 'requires' of this function or a 'guarantees' of one that it calls")

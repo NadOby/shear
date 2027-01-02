@@ -46,7 +46,7 @@ class Tasks(unittest.TestCase):
                     self.assertEqual(wanted, given)
 
     def test_no_answer_is_in_the_help_or_in_the_corpus(self):
-        shown = [ROOT / "shear/language.sr", ROOT / "tools/usability/examples.sr", *(ROOT / "docs").rglob("*.md"), ROOT / "docs/learn.sr", *(ROOT / "programs").rglob("*.sr")]
+        shown = [ROOT / "shear/language.sr", *(ROOT / "docs").rglob("*.md"), ROOT / "docs/learn.sr", *(ROOT / "programs").rglob("*.sr")]
         for path in shown:
             text = path.read_text(encoding="utf-8")
             for task in tasks.TASKS.values():
@@ -207,15 +207,6 @@ class Trial(unittest.TestCase):
                          [(one["task"], one["reached"]) for one in log])
         self.assertEqual(("abc", "1.2", 7), (log[0]["digest"], log[0]["ollama"], log[0]["tokens_out"]))
         self.assertIn("| clamp | 2 | case → no answer |", out)
-
-    def test_more_after_the_page(self):
-        asked = []
-        more = self.out / "more.sr"
-        more.write_text("# MORE\n", encoding="utf-8")
-        self.run_main(lambda model, text, *_: asked.append(text) or {"response": ""}, "--task", "clamp", "--attempts", "1",
-                      "--more", str(more))
-        self.assertLess(asked[0].index("# The SHEAR language in one page"), asked[0].index("# MORE"))
-        self.assertLess(asked[0].index("# MORE"), asked[0].index("# Task"))
 
     def test_a_whole_run(self):
         solutions = (ROOT / "tools/usability/solutions.sr").read_text(encoding="utf-8")
