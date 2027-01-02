@@ -541,6 +541,53 @@ class Check(unittest.TestCase):
         self.assertEqual(3, status)
         self.assertIn('gets tuple; item [1] is tuple, not Run; item [1] is 0, not int in 1..', err)
 
+    def test_which_item_breaks_a_shape(self):
+        head = ("type Event =\n    In(n: int in 0..)\n    Out(who: str, n?: int)\n    Stop\n\ntype Other = Event | int\n\n"
+                "record Events(items: Event...)\n\n")
+        for given, says in (
+            ('[["in", -1]]', "item [0] is tuple, not Event; item [1] is -1, not int in 0.."),
+            ('[["in", 1], ["in"]]', "item [1] is tuple, not Event; item [1] is missing"),
+            ('[["in", 1, 2]]', "item [0] is tuple, not Event; item [2] is too much"),
+            ('[["out", "x", "y"]]', 'item [0] is tuple, not Event; item [2] is "y", not int'),
+            ('[["out", 1]]', "item [0] is tuple, not Event; item [1] is 1, not str"),
+            ('[["out", 1, 2]]', "item [0] is tuple, not Event; item [1] is 1, not str"),
+            ('[["out", "x", 1, 2]]', "item [0] is tuple, not Event; item [3] is too much"),
+            ('[["stop", 1]]', "item [0] is tuple, not Event; item [1] is too much"),
+            ('[["other", 1]]', "item [0] is tuple, not Event"),
+            ("[[]]", "item [0] is tuple, not Event"),
+            ("[7]", "item [0] is 7, not Event"),
+        ):
+            with self.subTest(given):
+                status, _, err = self.run_("f", given, a=head + "fn f(events: Events):\n    events\n")
+                self.assertEqual((3, f"f failed: events of f needs Events and gets tuple; {says} (at f/0.0)\n"), (status, err))
+        for given, says in (('["in", -3]', "; item [1] is -3, not int in 0.."), ('["a", 1]', "")):
+            _, _, err = self.run_("f", given, a=head + "fn f(other: Other):\n    other\n")
+            self.assertEqual(f"f failed: other of f needs Other and gets tuple{says} (at f/0.0)\n", err)
+        _, _, err = self.run_("--check", a=head + "fn f(n: int) -> Event:\n    In(n)\n")
+        self.assertIn('f promises Event and returns ("in", ...); item [1] needs int in 0.. and gets int\n', err)
+
+    def test_a_value_of_several_kinds(self):
+        text = "fn g(n: {}) -> int:\n    1\n\nfn h(a: int) -> {}:\n    1\n\nfn f(c: {}) -> int:\n    g({})\n"
+        for wanted, given, says in (
+            ("int", "int | str", "str. Ask before this place: 'if inspect(c)[0] == \"int\":'"),
+            ("int in 0..", "int in 0.. | str | none", "none or str. Ask before this place: 'if inspect(c)[0] == \"int\":'"),
+            ("str", "int | str", "int. Ask before this place: 'if inspect(c)[0] == \"str\":'"),
+            ("int", "int | none", "none. Ask before this place: 'if c == none:', and use it after 'else:'"),
+        ):
+            with self.subTest(given):
+                program = text.format(wanted, given, given, "c")
+                self.assertIn(f"    hint: this value may also be {says}\n", self.run_("--check", a=program)[2])
+                test = says.split("'")[1]  # following the hint is enough
+                one, other = ("1", "g(c)") if "none:" in test else ("g(c)", "1")
+                self.assertEqual((0, ""), self.run_("--check", a=program[:program.rindex("    g(c)")]
+                                                    + f"    {test}\n        {one}\n    else:\n        {other}\n")[::2])
+        err = self.run_("--check", a=text.format("int", "int | str", "int", "h(c)"))[2]
+        self.assertIn("'if inspect(NAME)[0] == \"int\":'. Give it a name with 'let' first\n", err)
+        self.assertIn("returns none | int\n    hint: this value may also be none.", self.run_(
+            "--check", a="fn f(c: int | none) -> int:\n    c\n")[2])
+        for wanted, given in (("int | bool", "int | bool | str"), ("int in 0..", "int")):  # no single test decides it
+            self.assertIn("hint: this is not proven", self.run_("--check", a=text.format(wanted, given, given, "c"))[2])
+
     def test_a_called_function_without_a_result_type(self):
         text = "record R(items: int...)\n\nfn f(a: R) -> R:\n    g(a, [])\n\nfn g(a, b){}:\n    b\n"
         _, _, err = self.run_("--check", a=text.format(""))

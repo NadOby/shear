@@ -28,7 +28,7 @@ from . import conditions, facts, linear
 from .canonical import CanonicalNode, canonicalize, canonical_serialize
 from .cells import cell_declaration
 from .conditions import CHECK, NO_CLAUSES, RESULT, Clauses, Code, code_of
-from .constraints import AllOf, AnyOf, Constraint, ConstraintResult, IntRange, IsKind, Named, Part, Rest, kind_of
+from .constraints import AllOf, AnyOf, Constraint, ConstraintResult, IntRange, IsKind, Length, Named, OneOf, Part, Rest, kind_of
 from .facts import ANY, BOOL, INT, SATISFIED, UNKNOWN, VIOLATED, Exact, Fact, Kind, Range, Types
 from .identity import EntityID
 from .linear import Form
@@ -161,13 +161,50 @@ def _fact_text(fact: Fact) -> str:
     return "anything" if set(fact) == set(ANY) else " | ".join(texts[:6]) + (" | ..." if len(texts) > 6 else "")
 
 
+def _meant(whole: facts.Tuple, constraint: Constraint, types: Types) -> Constraint:
+    """The shape of a type that the first item of a list names, or the type itself if it is not one."""
+
+    todo, seen, shapes = [constraint], set(), []
+
+    while todo:
+        one = todo.pop()
+
+        if one in seen:
+            continue
+
+        seen.add(one)
+
+        if isinstance(one, Named) and (definition := types.definition(one.entity)) is not None:
+            todo.append(definition)
+        elif isinstance(one, AnyOf):
+            todo += reversed(one.parts)
+        elif isinstance(one, AllOf) and any(
+                isinstance(part, Part) and part.at == 0 and isinstance(part.part, OneOf)
+                and facts.judge(whole.part(0), part.part, types) is SATISFIED for part in one.parts):
+            shapes.append(one)
+
+    # A shape with optional fields is there once for each length.
+    return next((one for one in shapes if not any(
+        isinstance(part, Length) and facts.judge((whole,), part, types) is VIOLATED for part in one.parts)),
+        shapes[-1] if shapes else constraint)
+
+
 def _wrong_item(fact: Fact, constraint: Constraint, types: Types, deeper: int = 3) -> str:
     """Which item of a list breaks its type, if the list is known well enough to say it."""
 
     failed, ways = facts.failing(fact, constraint, types), facts.opened(fact)
     whole = facts.as_tuple(ways[0]) if len(ways) == 1 else None
 
-    if whole is None or not deeper or not isinstance(failed, (Part, Rest)):
+    if whole is None or not deeper:
+        return ""
+
+    if isinstance(failed, (Named, AnyOf)) and whole.part(0):
+        failed = facts.failing(fact, _meant(whole, failed, types), types)
+
+    if isinstance(failed, Length) and failed.max is not None and len(whole.items) > failed.max:
+        return f"; item [{failed.max}] is too much"
+
+    if not isinstance(failed, (Part, Rest)):
         return ""
 
     places = range(failed.start, max(len(whole.items), failed.start) + 1) if isinstance(failed, Rest) else (failed.at,)
