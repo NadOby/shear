@@ -1,4 +1,4 @@
-source_blob = "385da436722d3dc830676973f81ed660628524dc"
+source_blob = "acab3b7a455148a9b29eb5c73c410945770c5239"
 
 [[survivor]]
 kind = "constant"
@@ -139,13 +139,4 @@ classification = "equivalent"
 reason = """
 The factors, the constant and the divisor of a row all get this factor, or the distance
 gets another unit. Only signs and quotients are used, so nothing changes.
-"""
-
-[[survivor]]
-kind = "return"
-source = "return False"
-occurrence = 0
-classification = "equivalent"
-reason = """
-The callers only ask whether the answer is true.
 """

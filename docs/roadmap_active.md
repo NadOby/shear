@@ -26,7 +26,7 @@ Each step makes the next one possible or cheaper.
 | 3 | Share functions and types between files ([#356](https://github.com/NadOby/shear/issues/356)). The loader joins the files, without new syntax | Every new program now copies its types from the last one |
 | 4 | Recursion with a limited depth and nested data in native code, designed together. The Python machine gets rid of its own limit for deep data ([#295](https://github.com/NadOby/shear/issues/295)) | The safe depth usually comes from the depth of the data. All later steps walk trees |
 | 5 | First usability trial ([#373](https://github.com/NadOby/shear/issues/373), [results](#what-the-first-usability-trial-showed)): an agent gets only the command, its help and its errors, and writes a program | It finds unclear errors while they are cheap to change. It does not need a native compiler. Small local coding models take part too: if one of them gets by, the help and the errors are good enough, and many runs cost nothing. The runs are started by hand in CI, one job for each model, and never block a merge. Programs that work can enter the [corpus](corpus.md#5-programs-on-disk) |
-| 6 | Proof checker in SHEAR. The Python search writes down its steps, the checker confirms them | It is small, and a mistake in the search can no longer make a false claim pass |
+| 6 | Proof checker in SHEAR ([#391](https://github.com/NadOby/shear/issues/391)). The Python search writes down its steps, the checker confirms them | It is small, and a mistake in the search can no longer make a false claim pass |
 | 7 | The source of the SHEAR compiler in `.sr` files, with the same graph. [#251](https://github.com/NadOby/shear/issues/251) asks for readable views of it, which is a smaller step | It needs step 3. Later steps add more compiler parts beside it |
 | 8 | Collect the claims of a program in SHEAR | With step 6, all that must be trusted about contracts is in SHEAR |
 | 9 | Build and cut strings in native code | It can already hold and compare them. The translator writes text, and the parser reads it |
@@ -38,7 +38,7 @@ Write two or three small programs for each new native feature. After each step, 
 [questions to ask](questions.md). The first time is before step 6 and covers steps 1 to 5. It was planned after
 step 4, but step 5 tests the same things from outside, and its results belong into the same round.
 
-Steps 1 to 5 are done. Step 6 is next.
+Steps 1 to 6 are done. Step 6 has a [page with its results](experimental/GH-391.md). Step 7 is next and needs a plan first.
 
 There is no C program in between that starts native code. Programs that start by themselves
 wait until SHEAR makes them without Python. Until then the tests load the native code.

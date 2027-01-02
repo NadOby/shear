@@ -21,6 +21,7 @@ from shear.syntax import parse
 from tests import native_contracts_acceptance as contracts
 from tests import native_functions_harness as native
 from tests import native_programs_acceptance as programs
+from tests import test_proofs as checked
 from tests.native_recursion_acceptance import (
     PROGRAMS, TREES, few, frame, height, links, nest, numbers, pairs, tree, trees, unsupported)
 from tests.test_programs import formula
@@ -741,6 +742,30 @@ def generated(seed, programs, directory):
     assert tally["ok"] > 3 * programs and tally.get("error"), "too little was tested"
 
 
+def proofs(seed, questions, directory):
+    """shear/proof.sr as native code, with proofs that hold and damaged ones."""
+    text = (EXAMPLES.parent / "proof.sr").read_text(encoding="utf-8")
+    state, made, image = made_of(text, directory)
+    rng, cases, outside = random.Random(seed), [], []
+    for rows, apart, proof in checked.proofs(seed, questions):
+        size = checked.width(rows, apart)
+        cases.append(("confirmed", (rows, apart, proof, size, checked.MOST)))
+        for _ in range(4):
+            bad = checked.changed(proof, rng.choice(checked.numbers(proof)), rng.choice(checked.OTHER))
+            args = rows, apart, bad, size, rng.choice((len(rows), checked.MOST))
+            refusal = native_recursion.refused(state, EntityID("confirmed"), args)
+            (outside if refusal else cases).append(("confirmed", args))
+    assert outside and len(cases) > questions // 2, "too little was tested"
+    print(f"proofs: {compare_calls(made, image, cases, None)}, "
+          f"not accepted at the entrance: {compare_calls(made, image, outside, outside=True)}", flush=True)
+    # A sum of more than 64 bits is refused, so it never counts as confirmed.
+    large = ((2**62, 1), (2**62, -1)), (), ((), ("sum", ((0, 1), (1, 1)))), 2, 9
+    assert made.hosted("confirmed", large)[0][0] == "ok"
+    found = native.run(image, made, [lambda at: contracts.examine(
+        at, "confirmed", large, ("unsupported",), None, entrance=native_recursion.entrance)])
+    assert not any(found), found
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     parser.add_argument("--seed", type=int, default=random.randrange(2**32))
@@ -758,6 +783,7 @@ def main():
         deep(Path(directory) / "deep")
         broken(rng, Path(directory) / "broken")
         generated(options.seed, options.programs, Path(directory) / "random")
+        proofs(options.seed, 200, Path(directory) / "proofs")
     print(f"native results passed in {time.monotonic() - start:.0f} s")
 
 
