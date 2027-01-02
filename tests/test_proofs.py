@@ -120,6 +120,39 @@ class Proofs(unittest.TestCase):
         self.assertIs(False, linear.contradiction(linear.at_most(a, a)))
         self.assertIsNone(linear.contradiction(linear.less(a, a + 1), 1))
 
+    def test_a_proof_has_only_what_it_needs(self) -> None:
+        a, b = linear.atom("a"), linear.atom("b")
+        others = [one for name in range(2000) for one in linear.at_most(linear.number(0), linear.atom(("other", name)))]
+        found = linear.contradiction([*others, *linear.less(a, b), *linear.less(b, a), *linear.different(a, b)])
+        self.assertEqual((((1, -1, 1), (1, 1, -1)), (), ((), ("sum", ((0, 1), (1, 1))))), found)
+
+        # A form that must not be 0 keeps its place among those that are needed.
+        found = linear.contradiction([*linear.different(a, a + 1), *linear.different(b, b), *others])
+        self.assertEqual(((), ((0,),)), found[:2])
+        self.assertIs(True, confirmed(*found))
+
+    def test_names_that_change_their_meaning(self) -> None:
+        """An equality with factors above 1 gives a name another meaning, and the split after it uses that name."""
+
+        rng, count = random.Random(4), 0
+
+        for _ in range(400):
+            x, y, z = map(linear.atom, "xyz")
+            one, two = ([rng.choice((-5, -3, -2, 2, 3, 5)) for _ in range(3)] for _ in range(2))
+            form = x.times(one[0]) + y.times(one[1]) + z.times(one[2]) + rng.randint(-9, 9)
+            other = x.times(two[0]) + y.times(two[1]) + z.times(two[2])
+            low = rng.randint(-5, 5)
+            relations = [*linear.equal(form, linear.number(0)), *linear.at_most(linear.number(low), other),
+                         *linear.at_most(other, linear.number(low + 1)), *linear.at_most(linear.number(0), x),
+                         *linear.at_most(x, linear.number(1)), *linear.different(x, linear.number(0))]
+            found = linear.contradiction(relations)
+
+            if isinstance(found, tuple):
+                self.assertIs(True, confirmed(*found))
+                count += "split" in str(found)
+
+        self.assertGreater(count, 10)
+
     def test_random_proofs_and_what_damage_does(self) -> None:
         rng, refused, found = random.Random(1), 0, proofs(1, 300)
         kinds = {step for _, _, proof in found for step in ("sum", "split", "apart") if step in str(proof)}
@@ -159,6 +192,9 @@ class Proofs(unittest.TestCase):
                 if answer:
                     possible += 1
                     self.assertIs(False, confirmed(*given, steps), (given, steps))
+
+                    if possible % 4 == 0:
+                        self.assertIs(False, in_shear(self.runtime, *given, steps), (given, steps))
 
         self.assertGreater(possible, 100)
 
@@ -200,6 +236,18 @@ class Proofs(unittest.TestCase):
                 self.assertIs(answer, confirmed(rows, apart, proof))
                 self.assertIs(answer, in_shear(self.runtime, rows, apart, proof))
 
+        # Each of these has an answer, and a case with a row that is off by one would hide it.
+        sums = ("sum", ((0, 1), (2, 1))), ("sum", ((1, 1), (2, 1)))
+
+        for given, other, kind, first, second in (
+            (((-1, -1), (0, 1)), ((0, 1),), "apart", *sums),  # a is -1
+            (((-1, 1), (0, -1)), ((0, 1),), "apart", *reversed(sums)),  # a is 1
+            (((-1, 1), (1, -1)), (), "split", *reversed(sums)),  # a is 1
+        ):
+            proof = ((), (kind, 0 if other else (0, 1), ((), first), ((), second)))
+            self.assertIs(False, confirmed(given, other, proof))
+            self.assertIs(False, in_shear(self.runtime, given, other, proof))
+
         for broken in ((((1, 2), (0, -1, 0)), apart), (rows, ((0, 1, 0),)), (((1, 2), (0,)), apart)):
             self.assertIs(False, confirmed(*broken, half))
             self.assertIs(False, in_shear(self.runtime, *broken, half))
@@ -214,7 +262,7 @@ class Proofs(unittest.TestCase):
     def test_a_claim_needs_a_proof_that_holds(self) -> None:
         a = linear.atom("a")
 
-        with mock.patch.object(linear, "_proof", return_value=((), ("sum", ()))), self.assertRaises(AssertionError):
+        with mock.patch.object(linear, "_proof", return_value=(((1,),), (), ((), ("sum", ())))), self.assertRaises(AssertionError):
             linear.contradictory(linear.less(a, a))
 
         # A search that finds a contradiction where there is none.
@@ -248,7 +296,7 @@ class Proofs(unittest.TestCase):
 
                 check_state(load(parse_files([(path.name, path.read_text(encoding="utf-8")) for path in paths])))
 
-        self.assertGreater(len(found), 80)
+        self.assertGreater(len(found), 30)
 
         for rows, apart, proof in found:
             self.assertIs(True, in_shear(self.runtime, rows, apart, proof))

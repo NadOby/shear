@@ -28,7 +28,7 @@ Each step makes the next one possible or cheaper.
 | 5 | First usability trial ([#373](https://github.com/NadOby/shear/issues/373), [results](#what-the-first-usability-trial-showed)): an agent gets only the command, its help and its errors, and writes a program | It finds unclear errors while they are cheap to change. It does not need a native compiler. Small local coding models take part too: if one of them gets by, the help and the errors are good enough, and many runs cost nothing. The runs are started by hand in CI, one job for each model, and never block a merge. Programs that work can enter the [corpus](corpus.md#5-programs-on-disk) |
 | 6 | Proof checker in SHEAR ([#391](https://github.com/NadOby/shear/issues/391)). The Python search writes down its steps, the checker confirms them | It is small, and a mistake in the search can no longer make a false claim pass |
 | 7 | The source of the SHEAR compiler in `.sr` files, with the same graph. [#251](https://github.com/NadOby/shear/issues/251) asks for readable views of it, which is a smaller step | It needs step 3. Later steps add more compiler parts beside it |
-| 8 | Collect the claims of a program in SHEAR | With step 6, all that must be trusted about contracts is in SHEAR |
+| 8 | Collect the claims of a program in SHEAR | With step 6, what must be trusted about sums of integers is then in SHEAR. Ranges, kinds and shapes (`shear/facts.py`) need the same, so its plan says what happens to them |
 | 9 | Build and cut strings in native code | It can already hold and compare them. The translator writes text, and the parser reads it |
 | 10 | Translator to native code in SHEAR | Needs steps 3, 4 and 9. Python stays to compare with |
 | 11 | Parser in SHEAR | Needs steps 4 and 9 |
@@ -38,7 +38,9 @@ Write two or three small programs for each new native feature. After each step, 
 [questions to ask](questions.md). The first time is before step 6 and covers steps 1 to 5. It was planned after
 step 4, but step 5 tests the same things from outside, and its results belong into the same round.
 
-Steps 1 to 6 are done. Step 6 has a [page with its results](experimental/GH-391.md). Step 7 is next and needs a plan first.
+Steps 1 to 6 are done. Step 6 has a [page with its results](experimental/GH-391.md). Step 7 is next and needs a plan first. Three things that waited for
+step 6 are due too: the questions above, and two of the open points below, about cells and functions as values in native code and about
+[#341](https://github.com/NadOby/shear/issues/341).
 
 There is no C program in between that starts native code. Programs that start by themselves
 wait until SHEAR makes them without Python. Until then the tests load the native code.

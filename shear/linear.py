@@ -423,16 +423,49 @@ def _flat(why: _Why, flat: dict[_Why, dict[_Why, int]]) -> dict[_Why, int]:
     return flat[why]
 
 
-def _proof(whole: _Case, forms: list[Form], apart: list[Form], names: int) -> Proof:
-    """The cases of the search as data, in the form that ``proof.sr`` declares and explains."""
+def _used(whole: _Case, flat: dict[_Why, dict[_Why, int]]) -> tuple[set[_Why], list[tuple[str, Any]]]:
+    """The reasons that some sum of the proof needs, and its splits."""
+
+    used: set[_Why] = set()
+    splits = []
+    todo = [whole]
+
+    while todo:
+        case = todo.pop()
+        todo += case.cases
+
+        if case.split is not None:
+            splits.append(case.split)
+
+        needed = [] if case.end is None else [_Why(case.end)]
+
+        while needed:
+            new = _flat(needed.pop(), flat).keys() - used
+            used |= new
+            needed += new
+
+    return used, splits
+
+
+def _proof(whole: _Case, forms: list[Form], apart: list[Form]) -> tuple[Rows, Rows, Proof]:
+    """The forms that the proof needs, and its cases as data, in the form that ``proof.sr`` declares and explains.
+
+    What it does not need is left out. A program can know many things that have nothing to do with a claim.
+    """
+
+    flat: dict[_Why, dict[_Why, int]] = {}
+    used, splits = _used(whole, flat)
+    needed = {why: form for why, form in zip(whole.given, forms) if why in used}
+    numbers = {at: number for number, at in enumerate(sorted({at for kind, at in splits if kind == "apart"}))}
+    written = [*needed.values(), *(apart[at] for at in numbers), *(what for kind, what in splits if kind == "split")]
+    names = sorted({name for form in written for name in form.atoms()})
 
     def row(form: Form) -> tuple[int, ...]:
         factors = dict(form.terms)
-        return (form.constant, *(factors.get(name, 0) for name in range(names)))
+        return (form.constant, *(factors.get(name, 0) for name in names))
 
-    flat: dict[_Why, dict[_Why, int]] = {}
-    given = {why: (at, row(form)) for at, (why, form) in enumerate(zip(whole.given, forms))}
-    todo = [(whole, given)]
+    given = {why: (at, row(form)) for at, (why, form) in enumerate(needed.items())}
+    todo = [(whole, dict(given))]
     order = []  # each case with its cuts and its sum, before the cases in it
 
     while todo:
@@ -461,7 +494,7 @@ def _proof(whole: _Case, forms: list[Form], apart: list[Form], names: int) -> Pr
                     total = parts(why)
                 elif why not in known:
                     rows = [(known[one][1], times) for one, times in _flat(why, flat).items()]
-                    constant, *factors = (sum(one[at] * times for one, times in rows) for at in range(names + 1))
+                    constant, *factors = (sum(one[at] * times for one, times in rows) for at in range(len(names) + 1))
                     new = (-(-constant // why.by), *(factor // why.by for factor in factors))
                     cuts.append((parts(why), why.by, new))
                     known[why] = len(known), new
@@ -483,16 +516,16 @@ def _proof(whole: _Case, forms: list[Form], apart: list[Form], names: int) -> Pr
             end = ("sum", total)
         else:
             kind, what = case.split
-            end = (kind, what if kind == "apart" else row(what),
+            end = (kind, numbers[what] if kind == "apart" else row(what),
                    *(made.pop(id(one)) for one in case.cases))
 
         made[id(case)] = cuts, end
 
-    return made[id(whole)]
+    return tuple(new for _, new in given.values()), tuple(row(apart[at]) for at in numbers), made[id(whole)]
 
 
 def contradiction(relations: Iterable[Relation], work: int = WORK) -> tuple[Rows, Rows, Proof] | bool | None:
-    """Why no integers satisfy all of these: the forms that are at most 0, those that are not 0, and the proof.
+    """Why no integers satisfy all of these: the forms of those that are needed, at most 0 and not 0, and the proof.
 
     False if some integers satisfy them. None if that takes more than ``work``, or if they can be true without
     those that have very large numbers."""
@@ -510,10 +543,7 @@ def contradiction(relations: Iterable[Relation], work: int = WORK) -> tuple[Rows
     if found is None:
         return False if len(small) == len(relations) else None
 
-    names = 1 + max((name for _, form in small for name in form.atoms()), default=-1)
-    rows, others = (tuple((form.constant, *(dict(form.terms).get(name, 0) for name in range(names))) for form in some)
-                    for some in (forms, apart))
-    return rows, others, _proof(found, forms, apart, names)
+    return _proof(found, forms, apart)
 
 
 def contradictory(relations: Iterable[Relation], work: int = WORK) -> bool | None:

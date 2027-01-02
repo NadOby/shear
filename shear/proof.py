@@ -3,6 +3,9 @@
 ``linear.py`` searches, and a mistake in it must not let a false claim pass. So it writes its steps down and
 this module repeats them. It searches nothing: it only adds, multiplies and compares. ``proof.sr`` is the same
 in SHEAR and says what a proof looks like.
+
+The caller passes integers in tuples, and rows with at least a constant. ``proof.sr`` has types that say so, and
+here nothing checks it.
 """
 
 from __future__ import annotations
