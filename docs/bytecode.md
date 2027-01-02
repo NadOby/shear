@@ -232,6 +232,9 @@ calls push control state; `END` and `RETURN` restore it.
   `machine.run` accept the keyword `call_depth_limit`. Omission or `None`
   selects the compatibility default (`CALL_DEPTH_LIMIT`, 100,000).
   Invalid limits, including booleans, raise host `ValueError` before entry.
+  Why a limit: an endless recursion then ends with an error that the program
+  can catch, instead of filling the memory. 100,000 waiting
+  calls took about 90 MB and 1.5 s when the limit was added. The exact number is a choice.
   A trial inherits the maximum with a fresh count. At the maximum a
   non-tail call raises `CallDepthExceeded` with the configured limit. A tail call replaces its caller and
   adds no depth. The rule is independent of whether the target is a direct
@@ -437,7 +440,11 @@ translator.
 A yes for native code has limits. What does not fit is refused, when it is translated or when it
 is called. For example:
 
-- Integers have 64 bits.
+- Integers have 64 bits. `a <= b` stands for `a < b + 1`, so it is refused when `b` is the largest of
+  them, 9223372036854775807. The same holds for `a > b`.
+- A function with `on_unknown: check` is refused where its contract is read for the translation
+  (`native_contracts.limits`). A translation that does not read contracts, as in
+  `experiments/native_programs.py`, does not make such a check and does not say so.
 - Strings can be held and compared. Their length, items and parts are refused.
 - A function may call itself as the last thing it does, which is a loop. It may also wait for its
   own result when an argument shows how often that can happen, such as `n - 1` down to 0 or a part of a

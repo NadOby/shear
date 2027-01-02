@@ -66,7 +66,12 @@ the active state"), not as a conflict. `trial` does the same.
 
 **Provisional:**
 
-The runtime remembers every result it activated.
+The runtime remembers every result it activated, with both states, for as long
+as it lives. Why: a result may start from any earlier state, and it can only be
+rebased if all results since then are known. The cost grows with the number of
+activations: 800 small ones kept 14 MiB. There is no limit, because any limit
+would refuse some results that are valid now, and no program activates that
+often yet. Decide again when one does.
 
 Activating a state for which no transformation from the active state
 exists gives every live entity unknown continuity. Such an activation is
@@ -174,7 +179,9 @@ retry with a valid converter. It makes no claim about same-runtime reentrancy.
 
 A conversion declared for a one-to-one mapping is always used, even when the
 transferred content would already satisfy the destination's constraint. Its
-output is checked like any other content.
+output is checked like any other content. Why: whoever declares a conversion
+knows that the meaning changes, which the type cannot show. An amount in euros
+and one in cents are both integers.
 
 ## 5. Code in flight
 

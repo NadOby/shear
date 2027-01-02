@@ -191,6 +191,11 @@ have the same limitation for now.
 
 No additional version-retention or garbage-collection rule is introduced.
 
+An activation does not look for closures in cells, so an update can leave one
+there that can no longer be applied. Why it is not refused: the cell may never
+be used again, and the program can write a new closure into it. The error comes
+when the old one is applied, and `catch` can handle it.
+
 ## 7. Graph form and bytecode
 
 **Decided:**

@@ -186,8 +186,8 @@ parameters and a body equivalent to:
      ("tuple", ("arg", p), ...), ("lit", links))
 
 (Section 7 changes what is compiled: the retained source, not the live
-function.) That is one `activate` with four pairs: a run may activate once under the
-two-version bound, so they are installed together.
+function.) That is one `activate` with four pairs. A second `activate` would be
+refused while this function still holds the version before, so they are installed together.
 
 The functions need a `vm` link, which `compiler_entities` takes as an extra.
 `swap_upper()` and the other `swap_*` helpers swap one function and return its

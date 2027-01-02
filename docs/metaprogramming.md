@@ -27,9 +27,12 @@ In scope:
 Out of scope: creating, removing or renaming entities from inside the
 language (creation would force ownership_model.md §13's placement
 question); changing cells or links relations from inside the language;
-reading code back as data (self_hosting.md) and taking tuples apart; trials from inside the
-language (activation_model.md §8; language_trials.md); error handling inside the language;
 nested quotation; any capability model beyond one per-run grant.
+
+Later steps added what this one left out: reading code as data and taking
+tuples apart ([self_hosting.md](self_hosting.md)), trials
+([language_trials.md](language_trials.md)) and handling errors
+([error_handling.md](error_handling.md)).
 
 ## 2. Code as data
 
@@ -163,12 +166,13 @@ resolved before the activation still name the same entities after it. In
 graph form a frame evaluates the nodes of the version it started in, and
 the nodes name their targets directly (graph_form.md §6).
 
-**At most one activation per run.** The run's frames hold the previous
-version until they return, so a second `activate` in the same run is
-rejected by the two-version bound (activation_model.md §7) with
-`ActivationRejected`; the first activation stays. When the run ends,
-returning or raising, its frames release the previous version and it
-retires.
+**One activation at a time.** A frame holds the version it started in until
+it returns or fails. While a waiting call, or the function itself, still holds the
+version before the last activation, another `activate` is rejected by the
+two-version bound (activation_model.md §7) with `ActivationRejected`, and the
+earlier activation stays. Once those frames have returned or failed, the previous version
+retires and the program can activate again. A tail call ends the frame of its
+caller, so a loop of tail calls can activate in every round.
 
 ## 6. API
 
