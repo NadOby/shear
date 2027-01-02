@@ -22,3 +22,13 @@ Canonical length prefixes encode only non-negative lengths. For every
 reachable input, int.to_bytes(..., signed=True) and signed=False produce the
 same eight bytes, so this mutation cannot change canonical serialization.
 """
+
+[[survivor]]
+kind = "constant"
+source = "if value < 0:"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The line is reached only for an integer with more digits than the host prints.
+So the value is never 0, and "less than 0" and "less than 1" give the same answer.
+"""
