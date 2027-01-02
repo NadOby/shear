@@ -687,6 +687,45 @@ class PartTests(Case):
                     "        all ++ [a - b, 0]\n    else:\n        none\n")
         self.refuse(self.guarded("a: int in 0.., b: int in 0.., n: int in 0..2) -> State | none", "[a - b, 0][0:n]"))
 
+        opt = STATE + "record Opt(x: int in 0.., y?: int in 0..)\nrecord One(x: int in 0..)\n"
+        self.refuse(opt + "fn f(o: Opt) -> State:\n    o\n", result="unknown")
+        self.refuse(opt + "fn f(o: One | none) -> One:\n    o\n", result="unknown")
+        # Nor if a difference stands in it.
+        self.refuse(opt + "fn f(a: int in 0.., b: int in 0.., c: bool) -> State:\n    if b <= a:\n"
+                    "        let o = [a - b] if c else [a - b, 0]\n        o\n    else:\n        [0, 0]\n", result="unknown")
+
+    def test_only_an_upper_end(self):
+        up = "record Up(x: int in ..0)\nfn f(a: int, b: int) -> {}:\n    {} if b <= a else {}\n"
+        self.accept(up.format("Up", "Up(b - a)", "Up(0)"))
+        self.accept(up.format("int in ..0", "b - a", "0"))
+        self.refuse(up.format("Up", "Up(a - b)", "Up(0)"), result="unknown")
+        self.refuse(up.format("int in ..0", "b - a + 1", "0"), result="unknown")
+
+    def proofs(self, text, refuted=contracts._Walk.refuted):
+        """How many ranges the checker tries to prove for the parts of values."""
+        with (mock.patch.object(contracts._Walk, "shown", autospec=True, side_effect=contracts._Walk.shown) as shown,
+              mock.patch.object(contracts._Walk, "refuted", refuted)):
+            failures = check_state(program(text))
+        return shown.call_count, len(failures)
+
+    def test_only_what_is_needed_is_proven(self):
+        """Proving every range of a type took 15 s for a list of 30 items and a type of 400 shapes."""
+        shapes = "".join(f"    C{at}(n: int in {at}..)\n" for at in range(40))
+        items = ", ".join(["C0(a - b)", "C3(7)"] * 10)
+        text = (f"type Many =\n{shapes}record All(items: Many...)\nfn f(a: int in 0.., b: int in 0..) -> All:\n"
+                f"    if b <= a:\n        [{items}]\n    else:\n        []\n")
+        self.assertEqual((10, 0), self.proofs(text))  # not for other shapes, and not for what the 7 already says
+
+        self.assertEqual((1, 0), self.proofs(
+            self.guarded("a: int in 0.., b: int in 0..) -> State | none", "State(a - b, b)")))  # b is known
+
+        def hard(walk, store, relations):
+            walk.gave_up = True
+            return False
+
+        # After a proof that gives up the value is refused, so the others are not tried.
+        self.assertEqual((1, 1), self.proofs(text.replace("Many", "More"), refuted=hard))
+
     def test_a_type_that_contains_itself(self):
         tree = "type Tree =\n    Leaf(n: int in 0..)\n    Node(left: Tree, right: Tree)\n"
         body = "fn f(t: Tree, a: int in 0.., b: int in 0..) -> Tree:\n    if b <= a:\n        {}\n    else:\n        t\n"

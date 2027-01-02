@@ -79,8 +79,11 @@ opposite contradicts the relations, the ranges and the promises of the calls tha
 The same holds for the parts of a value that is built, down to four levels: after `if n <= s.stock:`, the
 record `State(s.stock - n, s.gone)` keeps a type with `stock: int in 0..`. Without this, a program had to give
 the field a weaker type to be accepted ([#377](https://github.com/NadOby/shear/issues/377)). It does not
-hold for an item behind a part of unknown length, as in `[...all, State(a - b, 0)]`. There a function with
-the result type `State` can make the item.
+hold for an item behind a part of unknown length, as in `[...all, State(a - b, 0)]`, for one that is joined
+to a named list, as in `p ++ [a - b]`, for the items after the first 32, and for an inline `if` as a part.
+There a function with a result type, such as `State`, can make the item. Only the shapes of a type that can
+still fit are tried, and the first proof that gives up ends the search, so that a type with hundreds of
+shapes takes little time.
 
 A guarantee may say something else in each case, as `result == none if x == none else result <= x`.
 Each case may hold several conditions, joined with `and`.

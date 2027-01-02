@@ -92,6 +92,15 @@ class Random:
 
 
 class FactTests(unittest.TestCase):
+    def test_the_parts_that_every_value_has(self):
+        one, two = facts.tuple_of([facts.INT]), facts.tuple_of([facts.INT, facts.BOOL])
+        for fact, parts in (
+            (one, 1), (two, 2), (facts.union(one, two), 1), (facts.tuple_of([facts.INT], facts.INT), 1),
+            (facts.value((1, 2, 3)), 3), (facts.union(two, facts.INT), 0), (facts.of_kind("tuple"), 0), (facts.ANY, 0), ((), 0),
+        ):
+            with self.subTest(fact):
+                self.assertEqual(parts, facts.certain(fact))
+
     def test_random_facts(self):
         said = {SAT: 0, VIO: 0, UNK: 0}
         taught = 0
