@@ -1,0 +1,144 @@
+# Whether the steps of a proof show that no integers satisfy some relations (GH-391).
+#
+# The search in linear.py writes its steps down, and this program repeats them. It searches nothing:
+# it only adds, multiplies and compares. proof.py does the same for the Python machine.
+#
+# A row stands for a sum of integers that do not change: a constant, then the factor of each integer.
+# `rows` are at most 0 and none of `apart` is 0. All rows that are known have a number, from 0 on.
+# Each step adds the next one.
+
+record Row(items: int...)
+record Rows(rows: Row...)
+
+# A known row, and how often it is added.
+record Part(row: int in 0.., times: int in 0..)
+record Parts(parts: Part...)
+
+# The sum of some rows divided by a number. The constant is rounded up, because the rest of the sum is
+# an integer: 2*a + 1 is at most 0, so a + 1 is too.
+record Cut(parts: Parts, by: int in 1.., new: Row)
+record Cuts(cuts: Cut...)
+
+type End =
+    # The sum has no integers left and is above 0, but each of its rows is at most 0.
+    Sum(parts: Parts)
+    # An integer is at most 0 or at least 1. Both cases are impossible.
+    Split(form: Row, low: Case, high: Case)
+    # A sum that is not 0 is at most -1 or at least 1. Both cases are impossible.
+    Apart(number: int in 0.., low: Case, high: Case)
+
+record Case(cuts: Cuts, end: End)
+
+# Whether each of the rows from i on has as many items as it should.
+fn all_wide(rows: Rows, width: int in 1.., i: int in 0..) -> bool:
+    if i < len(rows):
+        len(rows[i]) == width and all_wide(rows, width, i + 1)
+    else:
+        true
+
+# Whether each of the parts from i on is a known row.
+fn all_known(parts: Parts, count: int in 0.., i: int in 0..) -> bool:
+    if i < len(parts):
+        parts[i].row < count and all_known(parts, count, i + 1)
+    else:
+        true
+
+# sum with the items at one place of the parts from i on.
+fn added(rows: Rows, parts: Parts, at: int in 0.., i: int in 0.., sum: int) -> int:
+    if i < len(parts):
+        let part = parts[i]
+        let row = rows[part.row]
+        added(rows, parts, at, i + 1, sum + part.times * row[at])
+    else:
+        sum
+
+# Whether the factors of the sum from one place on are those of new, as often as by says.
+fn same_factors(rows: Rows, parts: Parts, by: int in 1.., new: Row, at: int in 1..) -> bool:
+    if at < len(new):
+        added(rows, parts, at, 0, 0) == by * new[at] and same_factors(rows, parts, by, new, at + 1)
+    else:
+        true
+
+fn cut_holds(rows: Rows, cut: Cut, width: int in 1..) -> bool:
+    if len(cut.new) == width and all_known(cut.parts, len(rows), 0):
+        cut.by * (cut.new[0] - 1) < added(rows, cut.parts, 0, 0, 0) and same_factors(rows, cut.parts, cut.by, cut.new, 1)
+    else:
+        false
+
+# Whether the factors of the sum from one place on are 0.
+fn no_factors(rows: Rows, parts: Parts, width: int in 1.., at: int in 1..) -> bool:
+    if at < width:
+        added(rows, parts, at, 0, 0) == 0 and no_factors(rows, parts, width, at + 1)
+    else:
+        true
+
+# 1 - form, which is at most 0 if form is at least 1. done has the items before place i.
+fn opposite(form: Row, i: int in 1.., done: Row) -> Row:
+    with {
+        requires: len(done) == i and i <= len(form),
+        guarantees: len(result) == len(form),
+    }
+    if i < len(form):
+        opposite(form, i + 1, [...done, 0 - form[i]])
+    else:
+        done
+
+# rows with the new rows of the cuts from i on, or "wrong" if one does not hold or there are more than
+# most rows.
+fn with_cuts(rows: Rows, cuts: Cuts, width: int in 1.., most: int in 0.., i: int in 0..) -> Rows | "wrong":
+    with {
+        requires: len(rows) <= most,
+        guarantees: true if result == "wrong" else len(result) <= most,
+    }
+    if i < len(cuts):
+        let cut = cuts[i]
+        if len(rows) < most and cut_holds(rows, cut, width):
+            with_cuts([...rows, cut.new], cuts, width, most, i + 1)
+        else:
+            "wrong"
+    else:
+        rows
+
+# There is room for `most` rows.
+fn case_holds(rows: Rows, apart: Rows, case: Case, width: int in 1.., most: int in 0..) -> bool:
+    with { requires: len(rows) <= most }
+    let known = with_cuts(rows, case.cuts, width, most, 0)
+    false if known == "wrong" else end_holds(known, apart, case.end, width, most)
+
+fn end_holds(rows: Rows, apart: Rows, end: End, width: int in 1.., most: int in 0..) -> bool:
+    with { requires: len(rows) <= most }
+    match end:
+        Sum:
+            if all_known(end.parts, len(rows), 0):
+                0 < added(rows, end.parts, 0, 0, 0) and no_factors(rows, end.parts, width, 1)
+            else:
+                false
+        Split:
+            let form = end.form
+            if len(form) == width and len(rows) < most:
+                if case_holds([...rows, form], apart, end.low, width, most):
+                    case_holds([...rows, opposite(form, 1, [1 - form[0]])], apart, end.high, width, most)
+                else:
+                    false
+            else:
+                false
+        Apart:
+            if end.number < len(apart) and len(rows) < most:
+                let form = apart[end.number]
+                if len(form) == width:
+                    if case_holds([...rows, [form[0] + 1, ...form[1:]]], apart, end.low, width, most):
+                        case_holds([...rows, opposite(form, 1, [1 - form[0]])], apart, end.high, width, most)
+                    else:
+                        false
+                else:
+                    false
+            else:
+                false
+
+# Whether no integers make each of rows at most 0 and none of apart 0, by this proof. `width` is the
+# length of each row. The answer is also false if more than `most` rows are known at a time.
+fn confirmed(rows: Rows, apart: Rows, proof: Case, width: int in 1.., most: int in 0..) -> bool:
+    if len(rows) <= most and all_wide(rows, width, 0) and all_wide(apart, width, 0):
+        case_holds(rows, apart, proof, width, most)
+    else:
+        false
