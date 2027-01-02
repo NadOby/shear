@@ -488,9 +488,9 @@ class ReviewTests(Case):
     """What the independent review found."""
 
     def within(self, seconds, action):
-        began = time.perf_counter()
+        began = time.process_time()
         action()
-        self.assertLess(time.perf_counter() - began, seconds)
+        self.assertLess(time.process_time() - began, seconds)
 
     def test_calls_count_and_not_the_link_table(self):
         state = load(parse(NEED + "fn main(x):\n    need(x)\n"))
@@ -529,6 +529,29 @@ class ReviewTests(Case):
         Runtime(load(state))
         types = facts.Types(state)
         self.assertTrue(facts.meet(types.fact(Named(E("B"))), types.fact(Rest(0, Named(E("C"))))))
+
+    def test_squares_of_squares(self):
+        """The exact value of a number that gets too long is forgotten, and not the sign."""
+
+        for step, wanted in (("v{0} * v{0}", "1.."), ("v{0} * v{0} - v{0}", ""), ("(v{0} + 1) * v{0}", "1.."),
+                             ("v{0} * v{0} * v0", "1.."), ("v{0} * (0 - v0)", "")):
+            with self.subTest(step=step):
+                self.within(5, lambda: self.accept(self.repeated(step, 40, wanted)))
+
+        self.within(5, lambda: self.accept(self.repeated("v{0} * v{0}", 40, "..-1", "0 - v40")))
+        self.refuse(self.repeated("v{0} * v{0}", 40, "..0"))
+
+        # One that is not too long is known exactly.
+        with mock.patch.object(contracts, "DIGITS", 51):
+            for number, fits in ((2 ** 51 - 1, True), (2 ** 51, False), (1 - 2 ** 51, True), (-2 ** 51, False)):
+                for left, right in ((number, 1), (1, number)):
+                    text = self.repeated("v0", 0, "0..0", f"{left} * {right} - {number}")
+                    self.assertEqual(fits, not check_state(load(parse(text))), (left, right))
+
+    @staticmethod
+    def repeated(step, times, wanted, result=""):
+        lines = "".join(f"    let v{at + 1} = {step.format(at)}\n" for at in range(times))
+        return f"fn f(v0: int in 3..3) -> int{' in ' + wanted if wanted else ''}:\n{lines}    {result or f'v{times}'}\n"
 
     def test_very_large_integers(self):
         large = "9" * 3000

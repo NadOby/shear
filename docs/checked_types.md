@@ -80,6 +80,8 @@ starts with `x`, followed by the items of `s`, and `s[1:]` starts with `s[1]`. W
 unknown length is not known. A number times itself is not negative. A claim about integers holds if its
 opposite contradicts the relations, the ranges and the promises of the calls that are involved. So after
 `a < b`, the value `b - a` is an `int in 1..`. Products of sums are multiplied out, up to 16 parts.
+The exact value of a product with more than 65,536 binary digits is forgotten, only its sign stays. Why: squares of squares double the
+length each time, and a check must not take as long as the program.
 
 The same holds for the parts of a value that is built, down to four levels: after `if n <= s.stock:`, the
 record `State(s.stock - n, s.gone)` keeps a type with `stock: int in 0..`. Without this, a program had to give

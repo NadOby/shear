@@ -4,7 +4,7 @@ import random
 import re
 import unittest
 from pathlib import Path
-from time import perf_counter
+from time import process_time
 
 from shear import EntityID, canonical_serialize
 from shear.examples import EXAMPLES
@@ -150,10 +150,10 @@ class PrintTests(unittest.TestCase):
         self.assertPrints(f'fn f(x):\n    if [] == "{a}":\n        1\n    else:\n        2\n')
 
     def test_wide_and_long_lines_are_fast(self):
-        start = perf_counter()
+        start = process_time()
         for text in ("[" + ", ".join(f"[a, {at}]" for at in range(5000)) + "]", " ++ ".join(["[a, b]"] * 90)):
             self.assertPrints(render_program(load(parse(f"fn f(a, b):\n    {text}\n"))))
-        self.assertLess(perf_counter() - start, 20)
+        self.assertLess(process_time() - start, 20)
 
     def test_parts_on_one_line(self):
         """They stay together as long as they fit."""

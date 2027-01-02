@@ -614,6 +614,7 @@ ITEM_PARTS = 6000  # parts of lists inside each other that are looked at for the
 REMEMBERED = 1024  # arguments that are known to fit, for one program
 LEARNING = 12  # nested conditions that are looked into
 RELATIONS = -1  # the key in a store for what is known between integers
+DIGITS = 2 ** 16  # binary digits of a number whose exact value is remembered after a multiplication
 PRODUCTS = 16  # of the parts of two sums, for one product that is multiplied out
 RELATED = 64  # relations kept in one store
 EQUALS = -2  # the key for pairs of terms that were found equal or different
@@ -1164,13 +1165,16 @@ class _Walk:
             if left is None or right is None:
                 return None
 
+            if left.terms and right.terms and kind == "mul":
+                return self.product(left, right)
+
             if kind != "mul":
-                return left + right if kind == "add" else left - right
+                found = left + right if kind == "add" else left - right
+            else:
+                found = left.times(right.constant) if not right.terms else right.times(left.constant)
 
-            if not left.terms or not right.terms:
-                return left.times(right.constant) if not right.terms else right.times(left.constant)
-
-            return self.product(left, right)
+            long = any(map(_is_long, (found.constant, *(factor for _, factor in found.terms))))
+            return None if long else found
 
         place = self.place(node, scope)
         return None if place is None else self.sum_at(place, store)
@@ -2006,6 +2010,19 @@ def _condition_text(program: Program, function: EntityID, condition: Any) -> str
     return condition_text(program.state, function, condition)
 
 
+def _is_long(number: int) -> bool:
+    """Whether the exact value of a number is forgotten. Squares double the length, and a check must not take as long as the
+    program. The limit is far above all that programs compare, so that no claim is lost that matters."""
+
+    return number.bit_length() > DIGITS
+
+
+def _at_least(number: int) -> int | None:
+    """A number that is not greater and not long, if there is one."""
+
+    return number if not _is_long(number) else 2 ** (DIGITS - 1) if number > 0 else None
+
+
 def _arithmetic(kind: str, a: Range, b: Range) -> Fact:
     def add(x: int | None, y: int | None, sign: int = 1) -> int | None:
         return None if x is None or y is None else x + sign * y
@@ -2027,10 +2044,11 @@ def _arithmetic(kind: str, a: Range, b: Range) -> Fact:
 
     if None not in (a.low, a.high, b.low, b.high):
         corners = [x * y for x in (a.low, a.high) for y in (b.low, b.high)]
-        return (Range(min(corners), max(corners)),)
+        high = _at_least(-max(corners))
+        return (Range(_at_least(min(corners)), None if high is None else -high),)
 
     if a.low is not None and b.low is not None and a.low >= 0 and b.low >= 0:
-        return (Range(a.low * b.low, None),)
+        return (Range(_at_least(a.low * b.low), None),)
 
     return INT
 

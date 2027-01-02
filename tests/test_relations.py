@@ -169,9 +169,9 @@ class RelationIntegrityTests(unittest.TestCase):
             best = float("inf")
 
             for _ in range(3):
-                start = time.perf_counter()
+                start = time.process_time()
                 State.create(values)
-                best = min(best, time.perf_counter() - start)
+                best = min(best, time.process_time() - start)
 
             return best
 

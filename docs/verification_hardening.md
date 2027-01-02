@@ -435,7 +435,9 @@ the baseline run itself has no limit. The engine's own timeout is a backstop
 
 A mutant that makes a test module fail to import (with any exception, not only
 `ImportError`) is a failing test, not a crash. Memory exhaustion that escapes
-the test runner is a `resource_kill`, not an abnormal exit.
+the test runner or happens while a test module is imported is a `resource_kill`,
+not an abnormal exit. It ends the run at once: an error that is kept also keeps the
+memory, and then Python can stop before it writes the verdict.
 
 **Provisional:**
 

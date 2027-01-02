@@ -15,6 +15,7 @@ _RECORD = "'record NAME(FIELDS)' gives names to the parts of a list, and 'type N
 _RAISE = "an error is raise(\"KIND\", VALUE)"
 _IMPORT = "SHEAR has no import. Name all files of the program on the command line"
 _DEFINE = "a function is 'fn NAME(PARAMETERS):'. It stands on its own line, outside other functions"
+_CLOSURE = "'closure(PARAMETERS) captures(NAMES): EXPRESSION', where NAMES are those that it uses from around it"
 _TEXT = "a text is written in double quotes"
 
 NAMES = {
@@ -29,7 +30,7 @@ NAMES = {
     "def": _DEFINE,
     "func": _DEFINE,
     "function": _DEFINE,
-    "lambda": "a function as a value is 'fn(PARAMETERS): EXPRESSION', or 'closure' if it uses names around it",
+    "lambda": f"a function as a value is {_CLOSURE}",
     "match": "match stands at the start of a line, and not after '='. It takes one name: 'match NAME:'",
     "assert": "a condition on parameters is a 'requires' in a with block. An error is raise(\"KIND\", VALUE)",
     "pass": "a function always has a result. Write 'none' if there is nothing to say",
@@ -79,7 +80,7 @@ LAST = ("a block ends with its result, and a name is gone when its block ends. W
 BLOCK = "a block starts after ':' on the next line, 4 spaces further right, without '{' and '}'"
 
 CALL = "to call a value, give it a name first: 'let f = VALUE', and then f(ARGUMENTS)"
-PARAMETERS = "a function has one list of parameters. It can return another function: 'fn(PARAMETERS): EXPRESSION'"
+PARAMETERS = f"a function has one list of parameters. It can return another function: {_CLOSURE}"
 
 OPERATORS = {
     "|": "write 'or'",

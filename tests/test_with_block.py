@@ -893,9 +893,9 @@ class ReviewTests(Case):
 
     def test_products_of_products_do_not_take_long(self):
         lets = "".join(f"    let v{at + 1} = v{at} * (v{at} + 1)\n" for at in range(40))
-        start = time.perf_counter()
+        start = time.process_time()
         self.accept(f"fn f(a: int, b: int) -> int:\n    let v0 = a\n{lets}    if v40 < b or v40 < a:\n        1\n    else:\n        2\n")
-        self.assertLess(time.perf_counter() - start, 20)
+        self.assertLess(time.process_time() - start, 20)
 
     def test_types_are_checked_too_when_it_happens(self):
         runtime = self.accept(block("g(n: int in 1..)", "on_unknown: check", body="n") + "fn f(x):\n    g(x)\n")

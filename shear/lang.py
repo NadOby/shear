@@ -39,10 +39,10 @@ re-exported from ``shear/__init__.py``.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, fields, is_dataclass
 from itertools import chain
-from typing import Any, Mapping
+from typing import Callable, Any, Mapping
 
 from .canonical import (
     CanonicalNode,
@@ -557,30 +557,18 @@ class _Builder:
     def template(self, template: Any, holes: list[EntityID]) -> Any:
         """Copy a quote template, replacing each hole with ``_HOLE``."""
 
-        if (
-            not isinstance(template, tuple)
-            or isinstance(template, CanonicalNode)
-        ):
-            return template
+        return _with_holes(template, lambda unquote: self._hole(unquote, holes))
 
-        if template and template[0] == "unquote":
-            entity = self._allocate()
+    def _hole(self, unquote: tuple[Any, ...], holes: list[EntityID]) -> Any:
+        entity = self._allocate()
 
-            if len(template) != 2:
-                self.nodes[entity] = _invalid(
-                    "unquote takes exactly one operand",
-                    template,
-                )
-            else:
-                self.nodes[entity] = Relation(
-                    "unquote",
-                    {"expr": self.expr(template[1])},
-                )
+        if len(unquote) != 2:
+            self.nodes[entity] = _invalid("unquote takes exactly one operand", unquote)
+        else:
+            self.nodes[entity] = Relation("unquote", {"expr": self.expr(unquote[1])})
 
-            holes.append(entity)
-            return _HOLE
-
-        return tuple(self.template(item, holes) for item in template)
+        holes.append(entity)
+        return _HOLE
 
     def _relation(self, expr: Any) -> Relation:
         if (
@@ -629,6 +617,7 @@ class _Builder:
 
             if len(rest) == 2 and (
                 not isinstance(kinds, tuple)
+                or isinstance(kinds, CanonicalNode)  # such as an identity
                 or not kinds
                 or not all(isinstance(kind, str) and kind for kind in kinds)
                 or len(kinds) != len(set(kinds))
@@ -1412,19 +1401,36 @@ def _pairs(
 def _fill(template: Any, holes: Any) -> Any:
     """Put each value of the ``holes`` iterator back in place of a hole."""
 
-    if (
-        not isinstance(template, tuple)
-        or isinstance(template, CanonicalNode)
-    ):
-        return template
+    return _with_holes(template, lambda _: next(holes))
 
-    if template and template[0] == "unquote":
-        return next(holes)
 
-    return tuple(
-        _fill(item, holes)
-        for item in template
-    )
+def _with_holes(template: Any, hole: Callable[[tuple[Any, ...]], Any]) -> Any:
+    """A copy of a quote template with the result of ``hole`` for each ``unquote``, from left to right.
+
+    Open parts are kept in a list and not in calls, because a program can build a template of any depth.
+    """
+
+    whole: list[Any] = []
+    open_ = [(iter((template,)), whole)]  # the parts that are left, and the copies of those before them
+
+    while open_:
+        parts, copies = open_[-1]
+
+        for part in parts:
+            if not isinstance(part, tuple) or isinstance(part, CanonicalNode):
+                copies.append(part)
+            elif part and part[0] == "unquote":
+                copies.append(hole(part))
+            else:
+                open_.append((iter(part), []))
+                break
+        else:
+            open_.pop()
+
+            if open_:
+                open_[-1][1].append(tuple(copies))
+
+    return whole[0]
 
 
 def _collapse(

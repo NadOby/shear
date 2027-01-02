@@ -803,10 +803,19 @@ class ImportFailureTests(FixtureCase):
     def test_memory_exhaustion_while_importing_is_a_resource_kill(
         self,
     ) -> None:
-        done, status = self.run_loader(error="MemoryError()")
+        for more in ((), ("--first", "fine")):
+            with self.subTest(more=more):
+                done, status = self.run_loader(*more, error="MemoryError()")
 
-        self.assertIsNotNone(status, done.stderr)
-        self.assertEqual(status.result, "resource")
+                self.assertEqual(done.returncode, mutation_verdict.EXIT_FAILED)
+                self.assertIsNotNone(status, done.stderr)
+                self.assertEqual((status.result, status.module), ("resource", "boom"))
+
+    def test_memory_exhaustion_while_importing_is_not_kept(self) -> None:
+        # An error that is kept holds the frames with the memory, and Python can stop before the verdict.
+        with (patch.object(mutation_oracle.unittest.defaultTestLoader, "loadTestsFromName", side_effect=MemoryError),
+              patch.object(mutation_oracle, "_current_test", None), self.assertRaises(MemoryError)):
+            mutation_oracle.suite()
 
     def test_a_hang_while_importing_is_reported_as_a_timeout(self) -> None:
         done, status = self.run_loader("--limit", "1", modules="fine,hang")
