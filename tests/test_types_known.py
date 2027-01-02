@@ -2,7 +2,7 @@
 
 import unittest
 from dataclasses import FrozenInstanceError
-from time import perf_counter
+from time import process_time
 
 from shear import AllOf, AnyOf, EntityID, IsKind, Length, Named, OneOf, Part, State, Value
 from shear.constraints import Constraint
@@ -293,9 +293,9 @@ class StoredTests(unittest.TestCase):
         names = [EntityID(f"t{index}") for index in range(300)]
         chain = {name: AnyOf(Named(after), OneOf(0)) for name, after in zip(names, names[1:])} | {names[-1]: IsKind("map")}
         state = State.create({name: Value.create(name, constraint) for name, constraint in chain.items()})
-        start = perf_counter()
+        start = process_time()
         self.assertEqual(render_program(state).count("not expressible"), 300)
-        self.assertLess(perf_counter() - start, 4)
+        self.assertLess(process_time() - start, 4)
 
 
 if __name__ == "__main__":

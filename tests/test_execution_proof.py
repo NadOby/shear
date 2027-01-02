@@ -2,11 +2,13 @@
 
 import gc
 import unittest
+from dataclasses import FrozenInstanceError, replace
 from unittest.mock import patch
 from weakref import ref
 
-from shear import machine
+from shear import EntityID, machine
 from shear.hosted_bootstrap import AdmissionRejected, restricted
+from shear.hosted_bootstrap.artifacts import Artifact
 from tests.test_restricted_execution import (
     PRED, PURE, PURE_CALL, PURE_POLICY, READ, READ_POLICY, evaluator_source,
 )
@@ -127,6 +129,44 @@ class ExecutionProofTests(unittest.TestCase):
             with self.assertRaises(AdmissionRejected):
                 self.invoke()
         self.assertNotIn(self.deployment, self.executor._proofs)
+
+    def issued(self):
+        """A proof, and what it was made from."""
+
+        issue, calls = restricted.issue_execution_proof, []
+
+        def observe(**kwargs):
+            calls.append((issue(**kwargs), kwargs))
+            return calls[-1][0]
+
+        with patch.object(restricted, "issue_execution_proof", observe):
+            self.invoke()
+
+        return calls[0]
+
+    def test_a_proof_cannot_change_and_is_equal_only_to_itself(self):
+        proof, _ = self.issued()
+        self.assertNotEqual(proof, replace(proof))
+
+        with self.assertRaises(FrozenInstanceError):
+            proof.entry = PURE
+
+    def test_an_artifact_of_an_unknown_node_is_refused(self):
+        _, made_from = self.issued()
+        artifacts = made_from["artifacts"]
+        (_, version), artifact = next(iter(artifacts.items()))
+        unknown = {**artifacts, (EntityID("nobody"), version): artifact}
+
+        with self.assertRaisesRegex(AdmissionRejected, "binding differs"):
+            restricted.issue_execution_proof(**{**made_from, "artifacts": unknown})
+
+    def test_an_artifact_of_another_function_is_refused_as_the_entry(self):
+        proof, made_from = self.issued()
+        key = proof.root, proof.root_version
+        other = replace(proof.root_artifact, owner=PURE)
+
+        with patch.object(Artifact, "verify"), self.assertRaisesRegex(AdmissionRejected, "no authenticated artifact"):
+            restricted.issue_execution_proof(**{**made_from, "artifacts": {**made_from["artifacts"], key: other}})
 
     def test_operation_uses_proof_even_if_entry_memo_changes(self):
         registry = self.executor.registry({"policy": (self.deployment, PRED)})

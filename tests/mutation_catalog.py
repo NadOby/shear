@@ -93,6 +93,7 @@ TARGETS = (
     "shear/hosted_bootstrap/artifacts.py",
     "shear/hosted_bootstrap/command.py",
     "shear/hosted_bootstrap/descriptors.py",
+    "shear/hosted_bootstrap/execution_proof.py",
     "shear/hosted_bootstrap/generations.py",
     "shear/hosted_bootstrap/restricted.py",
     "shear/hosted_bootstrap/restricted_policy.py",

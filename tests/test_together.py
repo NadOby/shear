@@ -8,7 +8,7 @@ import unittest
 from collections.abc import Iterator
 from typing import Any
 
-from shear import EntityID, Runtime
+from shear import EntityID, Runtime, canonicalize
 from shear.bytecode import lower
 from shear.examples._support import program
 from shear.examples import EXAMPLES
@@ -104,6 +104,15 @@ fn `if`(x):
 fn start():
     let `a b` = `if`(1)
     `a b` + `if`(`a b`)
+"""
+
+
+BUILT = """fn id(x):
+    x
+
+fn made(body):
+    let done = catch(activate(id = function(["x"], body)))
+    [done[0], catch(id(1))]
 """
 
 
@@ -276,6 +285,34 @@ fn whole(inner):
 
                 if says is not None:  # the host cannot print the last one
                     self.assertIn(says, repr(one))
+
+    def test_an_identity_as_the_kinds_of_catch(self) -> None:
+        # As an argument it is in canonical form already, which is a tuple for the host.
+        (one, _), (other, _) = both(load(parse(BUILT)), "made", ("catch", ("lit", 1), EntityID("id")))
+        self.assertEqual(one, other)
+        self.assertEqual(("ok", "failed", "language", "invalid_code"), (one[0], one[1][0], *one[1][1][:2]))
+        self.assertIn("catch kinds must be a non-empty tuple", repr(one))
+
+    def test_a_quote_of_any_depth(self) -> None:
+        state = load(parse(BUILT))
+
+        for depth in (0, 1, 5000):
+            deep: Any = ("unquote", ("lit", 7))
+            wanted: Any = 7
+
+            for _ in range(depth):
+                deep, wanted = ("a", deep, 2), ("a", wanted, 2)
+
+            with self.subTest(depth=depth):
+                (one, _), (other, _) = both(state, "made", ("quote", deep))
+                self.assertTrue(canonicalize(one) == canonicalize(other) == canonicalize(("ok", ("ok", wanted))))
+
+    def test_the_holes_of_a_quote_are_in_order(self) -> None:
+        hole = lambda number: ("unquote", ("lit", number))
+        body = "quote", (hole(1), ((), (hole(2), 5)), ((hole(3),), "a"), hole(4))
+        (one, _), (other, _) = both(load(parse(BUILT)), "made", body)
+        self.assertEqual(one, other)
+        self.assertEqual(("ok", ("ok", (1, ((), (2, 5)), ((3,), "a"), 4))), one)
 
     def test_a_message_does_not_depend_on_the_host(self) -> None:
         large = "a value that is too large to print"

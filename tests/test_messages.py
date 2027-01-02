@@ -107,6 +107,12 @@ class Hints(unittest.TestCase):
         self.assertSays("fn f(a, b):\n    [a[0](b)]\n", 2, 10, "expected ']'", "'let f = VALUE'")
         self.assertSays("fn f(a)(b):\n    a\n", 1, 8, "expected ':'", "one list of parameters")
         self.assertSays("fn f():\n    fn(a)(b): a\n", 2, 10, "expected ':'", "one list of parameters")
+        for text in (hints.PARAMETERS, hints.NAMES["lambda"]):  # what the hint shows can be called
+            shown = re.search("'(closure.*?)'", text)[1]
+            line = shown.replace("PARAMETERS", "x").replace("NAMES", "a").replace("EXPRESSION", "x + a")
+            state = load(parse(f"fn f(a):\n    {line}\n\nfn g():\n    let f2 = f(2)\n    f2(3)\n"))
+            self.assertEqual(5, run(Runtime(state), EntityID("g")))
+
         for text in ("record P(a: int)(b: int)\n", "type T =\n    A(a: int)(b: int)\n", "cell c: int = (1) (2)\n"):
             self.assertNotIn("let f", refused(text)[0][3] or "")
 
@@ -241,7 +247,8 @@ class Hints(unittest.TestCase):
         for text in ("let g 1", "let mut g = 1"):
             self.assertIsNone(refused(f"fn f(a):\n    {text}\n    a\n")[0][3])
         self.assertIsNone(refused("fn f(a):\n    fn[a]\n")[0][3])
-        self.assertSays("fn f(a):\n    let g = fn x: x\n    g(a)\n", 2, 16, "expected '('", "'fn(PARAMETERS): EXPRESSION'")
+        for hint in ("'closure(PARAMETERS) captures(NAMES): EXPRESSION'", "'fn(PARAMETERS): EXPRESSION' is code for activate"):
+            self.assertSays("fn f(a):\n    let g = fn x: x\n    g(a)\n", 2, 16, "expected '('", hint)
 
     def test_a_function_value_with_a_block(self):
         self.assertSays("fn f(a):\n    let g = fn(b):\n        b\n    g(a)\n", 2, 19, "unexpected newline", "Move it below this function")

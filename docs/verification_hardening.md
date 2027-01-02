@@ -433,9 +433,11 @@ A mutant's time limit is `max(180 s, 3 x the baseline run)`, not a fixed 900 s;
 the baseline run itself has no limit. The engine's own timeout is a backstop
 30 s longer, for a run that cannot report.
 
-A mutant that makes a test module fail to import (with any exception, not only
-`ImportError`) is a failing test, not a crash. Memory exhaustion that escapes
-the test runner is a `resource_kill`, not an abnormal exit.
+A mutant that makes a test module fail to import (with any exception except
+`MemoryError`) is a failing test, not a crash. Memory exhaustion that escapes
+the test runner or happens while a test module is imported is a `resource_kill`,
+not an abnormal exit. It ends the run at once: an error that is kept also keeps the
+memory, and then Python can stop before it writes the verdict.
 
 **Provisional:**
 

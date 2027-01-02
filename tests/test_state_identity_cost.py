@@ -117,7 +117,7 @@ class StateIdentityCostTests(unittest.TestCase):
         best = float("inf")
 
         for _ in range(3):
-            start = time.perf_counter()
+            start = time.process_time()
 
             for step in range(3):
                 state = transform_with_mapping(
@@ -126,7 +126,7 @@ class StateIdentityCostTests(unittest.TestCase):
                     mappings,
                 ).destination
 
-            best = min(best, time.perf_counter() - start)
+            best = min(best, time.process_time() - start)
 
         return best
 

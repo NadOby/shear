@@ -108,8 +108,13 @@ def ordered_modules(first: tuple[str, ...] = ()) -> tuple[str, ...]:
 
 
 def suite(first: tuple[str, ...] = ()) -> unittest.TestSuite:
-    """Build the explicit mutation semantic suite."""
+    """Build the explicit mutation semantic suite.
 
+    ``MemoryError`` is passed on. An error that is kept as a failing test also keeps the frames that hold the memory, and then
+    Python can stop before there is a verdict.
+    """
+
+    global _current_test, _test_started
     loader = unittest.defaultTestLoader
     result = unittest.TestSuite()
 
@@ -120,6 +125,10 @@ def suite(first: tuple[str, ...] = ()) -> unittest.TestSuite:
                     f"tests.{module}"
                 )
             )
+        except MemoryError:
+            # With the time, or the watchdog takes what is left of this run for a test that is stuck.
+            _current_test, _test_started = f"tests.{module}", time.perf_counter()
+            raise
         except Exception as error:
             # A mutant can make a test module fail to import with something
             # other than ImportError, which the loader does not catch. That
@@ -341,11 +350,10 @@ def main(argv: list[str] | None = None) -> int:
     if times is not None:
         threading.Thread(target=watch_tests, daemon=True).start()
 
-    tests = suite(first) if first else suite()
-
     exhausted = False
 
     try:
+        tests = suite(first) if first else suite()
         result = unittest.TextTestRunner(
             verbosity=0,
             failfast=True,

@@ -1524,7 +1524,7 @@ class _Parser:
             raise self.error("fn inside quote is not supported; use raw", token)
 
         if self.peek().kind == "name":
-            raise self.error("expected '('", hint=hints.INSIDE if self.is_op("(", 1) else hints.NAMES["lambda"])
+            raise self.error("expected '('", hint=hints.INSIDE if self.is_op("(", 1) else hints.ACTIVATED)
 
         self.expect_op("(")
         params = self.params()

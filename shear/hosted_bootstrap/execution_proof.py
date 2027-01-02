@@ -76,7 +76,7 @@ def _authenticated_definitions(state: State) -> Mapping[EntityID, _Definition]:
 
             actual_definition = _definition_of(value)
             source_definition = _definition_of(independent)
-            if actual_definition != source_definition or source_definition is None:
+            if actual_definition != source_definition:
                 raise AdmissionRejected(
                     f"{entity.value}: decoded definition differs from source"
                 )
@@ -159,8 +159,8 @@ def issue_execution_proof(
 
     if not permitted <= authenticated.keys():
         raise AdmissionRejected("preflight references an unadmitted artifact")
-    root_artifact = authenticated.get(root_key)
-    if root_artifact is None or root_artifact.owner != entry:
+    root_artifact = authenticated[root_key]  # which is permitted, see above
+    if root_artifact.owner != entry:
         raise AdmissionRejected("entry root has no authenticated artifact")
 
     return ExecutionProof(
