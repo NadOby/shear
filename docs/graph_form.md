@@ -104,6 +104,11 @@ so `function_at` gives back the link names as written.
     invalid             -                                  (problem, original
                                                            expression)
 
+Code with a mistake becomes an `invalid` node, for example an operation that
+does not exist, or an `arg`, `let` or `closure` whose names are no texts. Why not refuse it
+at once? A program can build and install such code, and the error then comes where
+the code is reached, as one that `catch` handles.
+
 **Leaves.** `lit`, `arg` and `invalid` relate nothing. They are relations
 with no roles: the core now allows a nullary relation (relation_model.md
 §2). The spike instead gave every node a `self` role pointing at itself; a

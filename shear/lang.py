@@ -535,6 +535,9 @@ class _Builder:
                 expr,
             )
 
+        if op == "arg" and not isinstance(rest[0], str):
+            return _invalid(f"arg name must be a string, got {_shown(rest[0])}", expr)
+
         if op in ("lit", "arg"):
             return Relation(op, {}, rest[0])
 
@@ -618,6 +621,10 @@ class _Builder:
             return Relation("quote", {"holes": tuple(holes)}, template)
 
         if op == "closure":
+            for what, names in zip(("parameters", "captures"), rest):
+                if not isinstance(names, tuple) or not all(isinstance(name, str) for name in names):
+                    return _invalid(f"closure {what} must be a tuple of strings, got {_shown(names)}", expr)
+
             return Relation(
                 "closure",
                 {"body": self.expr(rest[2])},

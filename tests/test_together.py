@@ -150,6 +150,39 @@ class UpdatesTogether(unittest.TestCase):
         self.check("counted", (3,), ("failed", 4), 4)
 
 
+class BuiltCode(unittest.TestCase):
+    def test_a_wrong_name_in_code_that_a_program_builds(self) -> None:
+        # The update is accepted, and the error comes where the code is reached. Both routes say the same.
+        deep: Any = ()
+
+        for _ in range(5000):
+            deep = (deep,)
+
+        for body, problem in (
+            (("arg", 7), "arg name must be a string, got 7"),
+            (("arg", (10 ** 5000,)), "arg name must be a string, got a value that is too large to print"),
+            (("closure", (7,), (), ("lit", 1)), "closure parameters must be a tuple of strings, got (7,)"),
+            (("closure", ("a",), ("x", 7), ("lit", 1)), "closure captures must be a tuple of strings, got ('x', 7)"),
+            (("closure", ("a",), None, ("lit", 1)), "closure captures must be a tuple of strings, got None"),
+        ):
+            state = load(parse(
+                "fn id(x):\n    x\n\nfn f(body):\n"
+                "    let done = catch(activate(id = function([\"x\"], body)))\n    [done[0], catch(id(1))]\n"))
+
+            for found, _ in both(state, "f", body):
+                with self.subTest(problem=problem):
+                    self.assertEqual("ok", found[0])
+                    self.assertEqual("failed", found[1][0])
+                    self.assertEqual(("language", "invalid_code", (("problem", problem),)), found[1][1][:3])
+
+        state = load(parse("fn id(x):\n    x\n\nfn f(body):\n    activate(id = function([\"x\"], body))\n    catch(id(1))[0]\n"))
+        self.assertEqual([("failed", None)] * 2, both(state, "f", ("arg", deep)))
+
+        # An empty name is a text. Nothing has this name.
+        state = load(parse("fn f(body):\n    function([\"x\"], body)\n"))
+        self.assertEqual(1, len(set(both(state, "f", ("arg", "")))))
+
+
 class FilesTogether(unittest.TestCase):
     def test_types_and_functions_that_need_each_other(self) -> None:
         for files in (FILES, FILES[::-1], FILES[2:] + FILES[:2]):
