@@ -133,5 +133,5 @@ random programs in native code, `reconcile` for several files, and conversions o
 | `a <= b` in native code for the largest integer of 64 bits | 2027-01, after step 5 | refused, [now documented](bytecode.md#9-where-each-instruction-runs) |
 | Types and functions in four files that need each other | 2027-01, after step 5 | works, test added with #385 |
 | Cells and updates inside recursion and `catch` | 2027-01, after step 5 | works, and the Python machine and the hosted route agree. Tests added with #385 |
-| Code that a program builds with a name that is no text: the Python machine gives an error that `catch` handles, and the hosted route ends the run | 2027-01, by a review | open: [#389](https://github.com/NadOby/shear/issues/389) |
+| Code that a program builds with a name that is no text: the Python machine gave an error that `catch` handles, and the hosted route ended the run | 2027-01, by a review | corrected with [#389](https://github.com/NadOby/shear/issues/389) |
 | Data of thousands of levels | 2027-01 | corrected on the Python machine ([#295](https://github.com/NadOby/shear/issues/295)) |

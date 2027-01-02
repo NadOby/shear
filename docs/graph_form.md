@@ -105,9 +105,10 @@ so `function_at` gives back the link names as written.
                                                            expression)
 
 Code with a mistake becomes an `invalid` node, for example an operation that
-does not exist, or an `arg`, `let` or `closure` whose names are no texts. Why not refuse it
+does not exist. Why not refuse it
 at once? A program can build and install such code, and the error then comes where
-the code is reached, as one that `catch` handles.
+the code is reached, as one that `catch` handles. A name that is no text in an `arg` or a
+`closure` stays in its node, and is an error at the same place.
 
 **Leaves.** `lit`, `arg` and `invalid` relate nothing. They are relations
 with no roles: the core now allows a nullary relation (relation_model.md

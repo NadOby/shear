@@ -15,7 +15,7 @@ from unittest import mock
 from shear import ContractRejected, EntityID, Runtime, contracts, facts
 from shear.command import main
 from shear.constraints import IsKind, Named, Rest
-from shear.lang import load, run
+from shear.lang import LanguageError, load, run
 from shear.problems import Problem, certain_failures, of_error, of_program
 from shear.relations import relation_of
 from shear.syntax import SourceError, hints, parse, parser
@@ -102,7 +102,13 @@ class Hints(unittest.TestCase):
             ("[ref(mk)][0](2)", 17, "unexpected '('"), ("(ref(mk))(2)", 14, "unexpected '('"),
         ):
             self.assertSays(f"fn mk(n):\n    fn(x): x\n\nfn f():\n    {line}\n", 5, column, message, "'let f = VALUE'")
-        self.assertEqual(None, refused("fn f(a):\n    [1 (a)]\n")[0][3])
+        for line in ("[1 (a)]", "1 (a)", '"x" (a)'):
+            self.assertEqual(None, refused(f"fn f(a):\n    {line}\n")[0][3])
+        self.assertSays("fn f(a, b):\n    [a[0](b)]\n", 2, 10, "expected ']'", "'let f = VALUE'")
+        self.assertSays("fn f(a)(b):\n    a\n", 1, 8, "expected ':'", "one list of parameters")
+        self.assertSays("fn f():\n    fn(a)(b): a\n", 2, 10, "expected ':'", "one list of parameters")
+        for text in ("record P(a: int)(b: int)\n", "type T =\n    A(a: int)(b: int)\n", "cell c: int = (1) (2)\n"):
+            self.assertNotIn("let f", refused(text)[0][3] or "")
 
     def test_outside_functions(self):
         for word in ("let", "const"):
@@ -575,6 +581,9 @@ class Check(unittest.TestCase):
                             ('["In", 3]', '; item [0] is "In", not "in" | "out" | "stop"'), ("[]", "")):
             _, _, err = self.run_("f", given, a=head + "fn f(other: Other):\n    other\n")
             self.assertEqual(f"f failed: other of f needs Other and gets tuple{says} (at f/0.0)\n", err)
+        # A record beside the shapes allows any first item, so nothing is said about names.
+        _, _, err = self.run_("f", '["a", "b"]', a=head + "record Two(a: int, b: int)\n\nfn f(x: Event | Two):\n    x\n")
+        self.assertIn("needs Two | Event and gets tuple (at", err)
         _, _, err = self.run_("--check", a=head + "fn f(n: int) -> Event:\n    In(n)\n")
         self.assertIn('f promises Event and returns ("in", ...); item [1] needs int in 0.. and gets int\n', err)
 
@@ -625,10 +634,15 @@ class Check(unittest.TestCase):
             where = "[2]" * depth + "[1]" if depth < 8 else "[2][2][2]...[2][2][1], 9 lists deep,"
             _, _, err = self.run_("f", value, a=head + "fn f(a: Links):\n    a\n")
             self.assertEqual(f'f failed: a of f needs Links and gets tuple{place}; item {where} is "x", not int (at f/0.0)\n', err)
-        for _ in range(100):  # the search ends somewhere, and says how far it got
-            given = f'["link", 1, {given}]'
-        _, _, err = self.run_("f", given, a=head + "fn f(a: Links):\n    a\n")
-        self.assertIn("; item [2][2][2]...[2][2][2], 50 lists deep, is tuple, not Links (at", err)
+        # Each step looks at all that is inside. So in large data it ends after three steps, and says no more.
+        value, judged = ("link", "x", ("end",)), []
+        for _ in range(1000):
+            value = "link", 1, value
+        state = load(parse(head + "fn f(a: Links):\n    a\n"))
+        with mock.patch.object(facts, "failing", side_effect=lambda *args, real=facts.failing: judged.append(1) or real(*args)):
+            with self.assertRaisesRegex(LanguageError, r"; item \[2\]\[2\]\[2\] is tuple, not Links \(at"):
+                run(Runtime(state), EntityID("f"), value)
+        self.assertLess(len(judged), 10)
 
     def test_where_an_item_stands(self):
         for path, says in (

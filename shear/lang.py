@@ -148,12 +148,27 @@ class Function(SemanticRecord):
 
 
 def _shown(value: Any) -> str:
-    """A wrong part of code for a message. A program can build one that the host cannot print."""
+    """A wrong part of code for a message. A program can build one that the host cannot print.
 
-    try:
-        return repr(value)
-    except (RecursionError, ValueError):
-        return "a value that is too large to print"
+    The message becomes part of the program, so what is too large may not depend on the host: not on how much
+    stack is left, and not on how many digits it prints.
+    """
+
+    todo, count = [(value, 0)], 0
+
+    while todo:
+        one, depth = todo.pop()
+        count += 1
+
+        if count > 1000 or depth > 50 or isinstance(one, int) and one.bit_length() > 10_000:
+            return "a value that is too large to print"
+
+        if isinstance(one, (tuple, list)):
+            todo += ((item, depth + 1) for item in one)
+        elif isinstance(one, dict):
+            todo += ((item, depth + 1) for pair in one.items() for item in pair)
+
+    return repr(value)
 
 
 def _decode(node: Any) -> Any:
@@ -535,9 +550,6 @@ class _Builder:
                 expr,
             )
 
-        if op == "arg" and not isinstance(rest[0], str):
-            return _invalid(f"arg name must be a string, got {_shown(rest[0])}", expr)
-
         if op in ("lit", "arg"):
             return Relation(op, {}, rest[0])
 
@@ -621,10 +633,6 @@ class _Builder:
             return Relation("quote", {"holes": tuple(holes)}, template)
 
         if op == "closure":
-            for what, names in zip(("parameters", "captures"), rest):
-                if not isinstance(names, tuple) or not all(isinstance(name, str) for name in names):
-                    return _invalid(f"closure {what} must be a tuple of strings, got {_shown(names)}", expr)
-
             return Relation(
                 "closure",
                 {"body": self.expr(rest[2])},

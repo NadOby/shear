@@ -142,6 +142,9 @@ def _positional(shape: Shape, roles: Any) -> list:
     return operands
 
 
+IDENTITIES = {"entity_id": EntityID, "version_id": VersionID, "state_id": StateID}
+
+
 def _items(value: Any) -> tuple | None:
     if isinstance(value, CanonicalNode):
         return value[2] if value[1] == "tuple" else None
@@ -150,35 +153,42 @@ def _items(value: Any) -> tuple | None:
 
 
 def _plain(value: Any) -> Any:
-    """A canonical value as the plain Python value it encodes."""
+    """A canonical value as the plain Python value it encodes. Nested data does not use the host's stack."""
 
-    if isinstance(value, CanonicalNode):
-        tag, payload = value[1], value[2]
+    opened: list[tuple[str, list[Any], list[Any]]] = []  # kind, parts to do (last first), parts done
 
-        if tag == "entity_id":
-            return EntityID(payload)
+    while True:
+        parts = None
 
-        if tag == "version_id":
-            return VersionID(payload)
+        if isinstance(value, CanonicalNode):
+            tag, payload = value[1], value[2]
 
-        if tag == "state_id":
-            return StateID(payload)
+            if tag in IDENTITIES:
+                value = IDENTITIES[tag](payload)
+            elif tag in ("tuple", "list"):
+                parts = tag, payload
+            elif tag == "map":
+                parts = tag, [part for pair in payload for part in pair]
+        elif isinstance(value, tuple):
+            parts = "tuple", value
 
-        if tag == "tuple":
-            return tuple(_plain(item) for item in payload)
+        if parts is not None:
+            opened.append((parts[0], [*reversed(parts[1])], []))
+        elif opened:
+            opened[-1][2].append(value)
+        else:
+            return value
 
-        if tag == "list":
-            return [_plain(item) for item in payload]
+        while not opened[-1][1]:
+            tag, _, done = opened.pop()
+            value = tuple(done) if tag == "tuple" else done if tag == "list" else dict(zip(done[::2], done[1::2]))
 
-        if tag == "map":
-            return {_plain(key): _plain(item) for key, item in payload}
+            if not opened:
+                return value
 
-        return value
+            opened[-1][2].append(value)
 
-    if isinstance(value, tuple):
-        return tuple(_plain(item) for item in value)
-
-    return value
+        value = opened[-1][1].pop()
 
 
 def decode_chunk(result: Any) -> tuple:

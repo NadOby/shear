@@ -172,14 +172,15 @@ class _Parser:
 
         if not self.is_op(value):
             hint = next((text for name, text in instead.items() if self.is_op(hints.SIGNS[name])), None)
-            before = self.peek(-1)
-
-            if hint is None and self.is_op("(") and before.kind == "op" and before.value in (")", "]"):  # f(1)(2)
-                hint = hints.OPERATORS["("]
-
-            raise self.error(f"expected {value!r}", hint=hint)
+            raise self.error(f"expected {value!r}", hint=hint or self.called_again())
 
         return self.next()
+
+    def called_again(self) -> str | None:
+        """What to write instead of ``f(1)(2)``, if that is here."""
+
+        before = self.peek(-1)
+        return hints.CALL if self.is_op("(") and before.kind == "op" and before.value in (")", "]") else None
 
     def expect_int(self) -> int:
         token = self.next()
@@ -189,11 +190,13 @@ class _Parser:
 
         return token.value
 
-    def end_of_statement(self) -> None:
+    def end_of_statement(self, called: bool = True) -> None:
+        """``called`` says that the line can end with a call."""
+
         token = self.peek()
 
         if token.kind != "newline":
-            hint = hints.OPERATORS.get(token.value) if token.kind == "op" else None
+            hint = (hints.OPERATORS.get(token.value) if token.kind == "op" else None) or (self.called_again() if called else None)
             raise self.error("unexpected " + _describe(token), hint=hint)
 
         self.next()
@@ -405,7 +408,7 @@ class _Parser:
 
     def record_type(self) -> Type:
         fields = self.fields()
-        self.end_of_statement()
+        self.end_of_statement(called=False)
         return named_type("record", (Shape("", fields),))
 
     def type_declaration(self, type_name: str) -> Type:
@@ -413,7 +416,7 @@ class _Parser:
 
         if self.peek().kind != "newline":
             constraint = self.type_expr()
-            self.end_of_statement()
+            self.end_of_statement(called=False)
             return Type("union", (), constraint)
 
         self.next()
@@ -436,7 +439,7 @@ class _Parser:
                 raise self.error(f"{token.value!r} is already a shape of {type_name!r}", token)
 
             shapes.append(shape)
-            self.end_of_statement()
+            self.end_of_statement(called=False)
 
         if self.peek().kind == "dedent":
             self.next()
@@ -547,7 +550,7 @@ class _Parser:
         self.expect_op("=")
         self.firsts[name.value] = self.peek()
         initial = self.data()
-        self.end_of_statement()
+        self.end_of_statement(called=False)
         return name.value, CellDeclaration(constraint, initial)
 
     def optional_int(self) -> int | None:
@@ -566,7 +569,7 @@ class _Parser:
         types: dict[str, Constraint] = {}
         params = self.params(types)
         result = self.type_expr() if self.accept_op("->") else None
-        self.expect_op(":", brace=hints.BLOCK)
+        self.expect_op(":", brace=hints.BLOCK, paren=hints.PARAMETERS)
         self.env = Known(self.types, self.results.get)
 
         for param in params:
@@ -1525,7 +1528,7 @@ class _Parser:
 
         self.expect_op("(")
         params = self.params()
-        self.expect_op(":")
+        self.expect_op(":", paren=hints.PARAMETERS)
 
         if self.peek().kind == "newline":
             raise self.error("unexpected newline", hint=f"{hints.INSIDE}. A short one can stay as 'fn(x): VALUE' on one line")

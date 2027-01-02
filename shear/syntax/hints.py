@@ -78,9 +78,11 @@ LAST = ("a block ends with its result, and a name is gone when its block ends. W
         "To choose a value, write 'let NAME = A if CONDITION else B'")
 BLOCK = "a block starts after ':' on the next line, 4 spaces further right, without '{' and '}'"
 
+CALL = "to call a value, give it a name first: 'let f = VALUE', and then f(ARGUMENTS)"
+PARAMETERS = "a function has one list of parameters. It can return another function: 'fn(PARAMETERS): EXPRESSION'"
+
 OPERATORS = {
     "|": "write 'or'",
-    "(": "to call a value, give it a name first: 'let f = VALUE', and then f(ARGUMENTS)",
     "=": "'=' changes a cell only. A list with another item is a new one: [...LIST[:i], ITEM, ...LIST[i + 1:]]",
 }
 

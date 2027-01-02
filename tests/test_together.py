@@ -6,8 +6,10 @@ import unittest
 from typing import Any
 
 from shear import EntityID, Runtime
-from shear.hosted_bootstrap import HostedSession
-from shear.lang import LanguageError, load, run
+from shear.examples._support import program
+from shear.hosted_bootstrap import AdmissionRejected, HostedSession
+from shear.hosted_bootstrap.validation import validate_chunk
+from shear.lang import Function, LanguageError, load, run
 from shear.runtime import ActivationRejected
 from shear.state import State
 from shear.syntax import parse, parse_files, render_program
@@ -152,35 +154,43 @@ class UpdatesTogether(unittest.TestCase):
 
 class BuiltCode(unittest.TestCase):
     def test_a_wrong_name_in_code_that_a_program_builds(self) -> None:
-        # The update is accepted, and the error comes where the code is reached. Both routes say the same.
+        """The update is accepted, and the error comes where the code is reached. Both routes say the same."""
+
         deep: Any = ()
 
         for _ in range(5000):
             deep = (deep,)
 
-        for body, problem in (
-            (("arg", 7), "arg name must be a string, got 7"),
-            (("arg", (10 ** 5000,)), "arg name must be a string, got a value that is too large to print"),
-            (("closure", (7,), (), ("lit", 1)), "closure parameters must be a tuple of strings, got (7,)"),
-            (("closure", ("a",), ("x", 7), ("lit", 1)), "closure captures must be a tuple of strings, got ('x', 7)"),
-            (("closure", ("a",), None, ("lit", 1)), "closure captures must be a tuple of strings, got None"),
+        state = load(parse(
+            "fn g(x):\n    x\n\nfn id(x):\n    x\n\nfn f(body):\n"
+            "    let done = catch(activate(id = function([\"x\"], body)))\n    [done[0], catch(id(1))]\n"))
+        made = "function", ("lit", ("x",)), ("quote", ("lit", 1))
+
+        for body, kind in (
+            (("arg", 7), "unknown_name"),
+            (("arg", ""), "unknown_name"),
+            (("arg", deep), "unknown_name"),
+            (("closure", (7,), (), ("lit", 1)), "malformed"),
+            (("closure", ("a",), None, ("lit", 1)), "malformed"),
+            (("activate", 7, made), "malformed"),
+            (("activate", ("g", 7), made), "malformed"),
+            (("activate", deep, made), "malformed"),
+            (("trial", ("call", "g", ("lit", 1)), (), made), "malformed"),
+            (("trial", ("call", 7, ("lit", 1))), "malformed"),
         ):
-            state = load(parse(
-                "fn id(x):\n    x\n\nfn f(body):\n"
-                "    let done = catch(activate(id = function([\"x\"], body)))\n    [done[0], catch(id(1))]\n"))
+            with self.subTest(body=body[0], kind=kind):
+                (one, _), (other, _) = both(state, "f", body)
+                self.assertEqual(one, other)
+                self.assertEqual(("ok", "failed", "language", kind), (one[0], one[1][0], *one[1][1][:2]))
 
-            for found, _ in both(state, "f", body):
-                with self.subTest(problem=problem):
-                    self.assertEqual("ok", found[0])
-                    self.assertEqual("failed", found[1][0])
-                    self.assertEqual(("language", "invalid_code", (("problem", problem),)), found[1][1][:3])
+    def test_the_compiler_may_not_change_a_wrong_name(self) -> None:
+        state = load(program({EntityID("f"): Function(("x",), ("arg", 7))}))
+        node = next(iter(state.owned_children(EntityID("f"))))
+        validate_chunk(state, node, EntityID("f"), (("ARG", 7), ("END",)))
 
-        state = load(parse("fn id(x):\n    x\n\nfn f(body):\n    activate(id = function([\"x\"], body))\n    catch(id(1))[0]\n"))
-        self.assertEqual([("failed", None)] * 2, both(state, "f", ("arg", deep)))
-
-        # An empty name is a text. Nothing has this name.
-        state = load(parse("fn f(body):\n    function([\"x\"], body)\n"))
-        self.assertEqual(1, len(set(both(state, "f", ("arg", "")))))
+        for name in (8, True, (7,), None):
+            with self.assertRaises(AdmissionRejected):
+                validate_chunk(state, node, EntityID("f"), (("ARG", name), ("END",)))
 
 
 class FilesTogether(unittest.TestCase):

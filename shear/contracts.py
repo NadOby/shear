@@ -249,10 +249,30 @@ def _place_text(path: tuple[int | None, ...]) -> str:
     return " of ".join(reversed(found))
 
 
+def _parts(value: Any, most: int) -> int:
+    """How many parts a value has, lists and their items, or ``most`` if it has more."""
+
+    todo, count = [value], 0
+
+    while todo and count < most:
+        one = todo.pop()
+        count += 1
+
+        if isinstance(one, Exact):
+            todo.append(one.value)
+        elif isinstance(one, facts.Tuple):
+            todo += one.items
+        elif isinstance(one, tuple):
+            todo += one[:most]
+
+    return count
+
+
 def _wrong_item(fact: Fact, constraint: Constraint, types: Types) -> WrongItem | None:
     """Which item of a list breaks its type, if the list is known well enough to say it.
 
     In lists inside each other, the text has the first step and the last one. All between say the same.
+    The last one is not the innermost if there is too much to look at.
     """
 
     path: tuple[int | None, ...] = ()
@@ -260,7 +280,10 @@ def _wrong_item(fact: Fact, constraint: Constraint, types: Types) -> WrongItem |
     wanted: Constraint | None = None
     got: tuple[str, ...] = ()
 
-    for _ in range(ITEM_LEVELS):
+    left = ITEM_PARTS
+
+    while left > 0 or len(path) < 3:  # each step looks at all that is inside
+        left -= _parts(fact, max(left, 0))
         found = _one_wrong(fact, constraint, types)
 
         if found is None:
@@ -270,8 +293,7 @@ def _wrong_item(fact: Fact, constraint: Constraint, types: Types) -> WrongItem |
 
         if wanted is None:  # no item is there, or none should be
             steps.append(f"; {_place_text((*path, at))} {says}")
-            got = ()
-            break
+            return WrongItem("".join(dict.fromkeys((steps[0], steps[-1]))), path)
 
         path = (*path, at)
         steps.append(f"; {_place_text(path)} {says}")
@@ -565,7 +587,7 @@ Scope = Mapping[str, int]
 Store = Mapping[int, Any]
 PLAIN = {type(None), bool, int, str}
 _REMEMBERING = Lock()
-ITEM_LEVELS = 50  # lists inside each other that are searched for a wrong item
+ITEM_PARTS = 6000  # parts of lists inside each other that are looked at for the innermost wrong item
 REMEMBERED = 1024  # arguments that are known to fit, for one program
 LEARNING = 12  # nested conditions that are looked into
 RELATIONS = -1  # the key in a store for what is known between integers
