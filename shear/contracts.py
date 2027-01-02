@@ -26,7 +26,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 from . import conditions, facts, linear
 from .canonical import CanonicalNode, canonicalize, canonical_serialize
-from .cells import cell_declaration
+from .cells import cell_declaration, cells_of
 from .conditions import CHECK, NO_CLAUSES, RESULT, Clauses, Code, code_of
 from .constraints import AllOf, AnyOf, Constraint, ConstraintResult, IntRange, IsKind, Length, Named, OneOf, Part, Rest, kind_of
 from .facts import ANY, BOOL, INT, SATISFIED, UNKNOWN, VIOLATED, Exact, Fact, Kind, Range, Types
@@ -55,11 +55,11 @@ class WrongItem:
 class Failure:
     """One claim that is not established, for ``ContractRejected``."""
 
-    clause: str  # "requires", "guarantees", "arity", "removed" or "signature"
-    contract: EntityID  # the function whose types make the claim
-    where: Where  # the function and the node to blame
+    clause: str  # "requires", "guarantees", "arity", "removed", "signature" or "cell"
+    contract: EntityID  # the function or cell whose types make the claim
+    where: Where  # the function and the node to blame, or the cell twice
     result: ConstraintResult
-    must_fix: str  # "caller" or "function"
+    must_fix: str  # "caller", "function" or "cell"
     parameter: str | None = None
     constraint: Constraint | None = None
     failed: Any = None  # the part of the constraint or condition that fails
@@ -113,6 +113,8 @@ class Failure:
             text = f"{name} promises {wanted} and returns {given}"
         elif self.clause == "removed":
             text = f"{name} is gone"
+        elif self.clause == "cell":
+            text = f"cell {name} needs {wanted} and its first value is {given}"
         else:
             text = f"{name} {self.note}"
 
@@ -208,9 +210,7 @@ def _meant(whole: facts.Tuple, constraint: Constraint, types: Types) -> Constrai
     if not named or named != possible or not all(one <= other for one, other in zip(parts, parts[1:])):
         return None
 
-    return next((one for one in named if not any(
-        isinstance(part, Length) and facts.judge((whole,), part, types) is VIOLATED for part in one.parts)),
-        max(named, key=lambda one: len(one.parts)))
+    return max(named, key=lambda one: len(one.parts))
 
 
 def _wrong_item(fact: Fact, constraint: Constraint, types: Types, deeper: int = 3) -> WrongItem | None:
@@ -2024,6 +2024,27 @@ def check_state(state: State) -> tuple[Failure, ...]:
         failure for entity in sorted(state.values) if program.concerned(entity)
         for failure in _check(program, program, entity)
     ))
+
+
+def wrong_cells(state: State) -> tuple[Failure, ...]:
+    """Every cell whose first value is not established to have its type. ``Runtime`` refuses the first of them."""
+
+    found, types = [], program_of(state).types
+
+    for cell, declaration in sorted(cells_of(state).items()):
+        needed, first = declaration.constraint, declaration.initial
+        result = needed.evaluate(first, None, state)
+
+        if result is SATISFIED:
+            continue
+
+        fact = facts.value(first)
+        item = _wrong_item(fact, needed, types)
+        found.append(Failure(
+            "cell", cell, (cell, cell), result, "cell", None, needed, facts.failing(fact, needed, types),
+            (kind_of(first),), note=_fact_text(fact) + (item.text if item else ""), item=item))
+
+    return tuple(found)
 
 
 def check_running(old: State, new: State, running: Iterable[EntityID]) -> tuple[Failure, ...]:

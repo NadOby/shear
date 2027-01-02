@@ -75,6 +75,15 @@ _CLOSING = {"(": ")", "[": "]", "{": "}"}
 _NAME_ESCAPES = {"\\": "\\", "`": "`", "n": "\n", "r": "\r", "t": "\t"}
 
 
+HALF = "an escape from \\ud800 to \\udfff is half of a character and needs its other half"
+
+
+def _is_text(value: str) -> bool:
+    """Whether every character is one. Half of a pair, such as ``\\ud800``, has no meaning alone."""
+
+    return not any("\ud800" <= one <= "\udfff" for one in value)
+
+
 def _scan_name(line: str, start: int, number: int) -> tuple[str, int]:
     """Read a backquoted name starting at ``line[start]``."""
 
@@ -88,7 +97,13 @@ def _scan_name(line: str, start: int, number: int) -> tuple[str, int]:
             if not out:
                 raise SourceError("empty name", number, start + 1)
 
-            return "".join(out), i + 1
+            # Two escapes can be the halves of one character, as in a string.
+            name = "".join(out).encode("utf-16", "surrogatepass").decode("utf-16", "surrogatepass")
+
+            if not _is_text(name):
+                raise SourceError(HALF, number, start + 1)
+
+            return name, i + 1
 
         if char == "\\":
             i += 1
@@ -202,6 +217,9 @@ def tokenize(text: str, wrong: list[SourceError] | None = None) -> list[Token]:
                     value = json.loads(match.group())
                 except ValueError:
                     raise SourceError("invalid escape in string", number, column) from None
+
+                if not _is_text(value):
+                    raise SourceError(HALF, number, column)
 
                 tokens.append(Token("string", value, number, column))
                 pos = match.end()

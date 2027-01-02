@@ -72,7 +72,7 @@ class Explained:
 class Explanation:
     state: State
     functions: tuple[Explained, ...]
-    failures: tuple[Failure, ...]  # of the whole program: what ``check_state`` answers
+    failures: tuple[Failure, ...]  # of the whole program: its cells, and what ``check_state`` answers
 
     def count(self, answer: str) -> int:
         return sum(claim.answer == answer for each in self.functions for claim in each.claims)
@@ -205,7 +205,7 @@ def explain(state: State, names: Iterable[EntityID] | None = None) -> Explanatio
     return Explanation(
         state,
         tuple(_explained(program, entity) for entity in (everything if names is None else names)),
-        contracts.check_state(state))
+        (*contracts.wrong_cells(state), *contracts.check_state(state)))
 
 
 def _explained(program: contracts.Program, entity: EntityID) -> Explained:

@@ -129,6 +129,11 @@ values accepted on more permissive hosts, and a guarantee above the
 host limit would require bypassing its safeguard. The tools leave the
 setting unchanged. Exact arithmetic has no corresponding decimal width.
 
+The limit is only about text. Comparing, storing and checking integers of any size works in a
+running program, and so does code with such a literal that a program makes for itself. Why: the
+identity of a value is made from its decimal digits, so the reference model writes the digits of
+such a number in parts. What a program means must not depend on a setting of the host.
+
 ## 2. Names
 
 **Decided:**
@@ -237,7 +242,9 @@ The parser and the printer use the same rules for what is known about a name:
 - A closure knows the types of what it captures. Quotes and `fn` values know
   nothing, and there `If(a)` calls a parameter `If`: types never change the
   meaning of code as data.
-- The value of a cell has no known type. `let` does not add one.
+- A read of a cell has the type of the cell, so `place.x` works after `cell place: Point = [1, 2]`. Why:
+  every write is checked, so the cell never holds anything else. For `match` read the cell once, as in
+  `let s = shape`, because the cell may change between two reads.
 - `type N = T` is another name for `T` in declarations. Fields and `match` need
   `T` itself.
 
@@ -605,6 +612,10 @@ An argument of a function is a data literal (section 3). The shell removes quote
 angle brackets. A list that is nested too deeply cannot be used. The limit is a few hundred levels for
 an argument and about a thousand for a result.
 
+A file is text in UTF-8. A byte order mark at its start is left out, because some editors write one. In
+a string or a quoted name, an escape from `\ud800` to `\udfff` is half of a character. Both halves together
+are one character, and one half alone is an error at its place, because it is no text.
+
 Before a function runs, the contracts are proven, and the arguments are checked when it is called.
 The list of functions does not prove contracts.
 
@@ -618,7 +629,8 @@ command. A test runs its examples.
 
 Every problem has its file, line and column, and a hint if it is known what to write instead. With `--json`
 the output is a list of objects with `file`, `line`, `column`, `message` and `hint`, which is empty if there
-is no problem. What is not known is `null`.
+is no problem. What is not known is `null`. A wrong command line after `--check --json` is said in the same
+way, so a program that reads the output always gets JSON.
 
 **Decided:**
 
@@ -629,11 +641,13 @@ is no problem. What is not known is `null`.
   characters, such as a text without its end, and errors in `type` and `record` lines stop the reading,
   because what the other declarations mean depends on them. A name that may be declared in the part of a line
   that was left out is not called unknown, and nothing is said about a name that the character touches or
-  about a bracket at the left edge that may close one from that part. A wrong result type is said with the
-  others, but can cause an error where the result is used. Contracts are proven once the text has no error.
+  about a bracket at the left edge that may close one from that part. A wrong result type or type of a cell
+  is said with the others, but can cause an error where the result or the cell is used. Contracts are proven once the text has no error.
 - A wrong number of arguments, a list that is written beside `+`, and a `let` with a name that is taken are problems
   even if no function has a type. Every command says them, but only `--check` has a status for them. The program is
   not refused, because such a place may never be reached, and a program can change before it gets there.
+- Every cell whose first value does not have its type is a problem at that value, and the contracts of
+  functions are said too. The program is refused for one such cell, and the other problems were hidden before.
 - A hint shows code where the program needs another shape, as for loops and the remainder. Small models did not get
   from a description to a program. A hint never changes what is accepted.
 - The places are kept beside the program, and the graph does not know them.

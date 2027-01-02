@@ -475,7 +475,7 @@ class Known:
     """What is known about local names; every change gives a new value."""
 
     types: Mapping[str, Type]
-    result: Callable[[str], Constraint | None]  # of the function a call names
+    result: Callable[[str], Constraint | None]  # of the function that a call names, or of a cell
     names: Mapping[str, Info] = field(default_factory=lambda: MappingProxyType({}))
     aliases: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))  # op in ``op = e[0]``
 
@@ -504,7 +504,7 @@ class Known:
         if (name := _local(node)) is not None:
             return self.names.get(name)
 
-        if isinstance(node, tuple) and len(node) > 1 and node[0] == "call" and isinstance(node[1], str):
+        if isinstance(node, tuple) and len(node) > 1 and node[0] in ("call", "read") and isinstance(node[1], str):
             return self.of_constraint(self.result(node[1]))
 
         # A slice reads many parts, so it has no type of its own.

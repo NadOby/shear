@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -200,6 +201,39 @@ class Command(unittest.TestCase):
         status, out, err = self.mine("same", '"\\ud800"')
         self.assertEqual((2, ""), (status, out))
         self.assertTrue(err.startswith("an argument cannot be used: "), err)
+
+        self.assertIn("half of a character", err)
+
+    def test_half_of_a_character(self):
+        for text, place in (('"\\ud800"', "line 2, column 5"), ('["a", "b\\udfffc"]', "line 2, column 11"), ("`x\\ud83d`", "line 2, column 5")):
+            with self.subTest(text=text):
+                self.path.write_text(f"fn f():\n    {text}\n", encoding="utf-8")
+                status, out, err = self.mine("f")
+                self.assertEqual((2, ""), (status, out))
+                self.assertIn(f"{place}: an escape from", err)
+
+        self.path.write_text('fn `f\\ud83d\\ude00`():\n    "\\ud83d\\ude00\\ud7ff\\ue000"\n', encoding="utf-8")
+        self.assertEqual((0, '"\U0001f600\ud7ff\ue000"\n', ""), self.mine("f\U0001f600"))
+
+    def test_a_byte_order_mark(self):
+        self.path.write_text("fn f():\n    1 +\n", encoding="utf-8-sig")
+        self.assertIn("line 2, column", self.mine("f")[2])
+        self.path.write_text("fn f():\n    1\n", encoding="utf-8-sig")
+        self.assertEqual((0, "1\n", ""), self.mine("f"))
+
+    def test_data_about_a_wrong_command_line(self):
+        for arguments in ((), ("--language",), (BASIC, "other")):
+            with self.subTest(arguments=arguments):
+                status, out, err = self.run_("--check", "--json", *arguments)
+                self.assertEqual((2, ""), (status, err))
+                (problem,) = json.loads(out)
+                self.assertIsNone(problem["file"])
+                self.assertIn(".sr", problem["message"])
+
+        status, out, err = self.run_("--check", BASIC, "other")
+        self.assertEqual((2, ""), (status, out))
+        self.assertTrue(err.startswith("other is not a file of SHEAR"), err)
+        self.assertEqual((2, ""), self.run_("--other", "--json")[:2])
 
     def test_a_closed_pipe(self):
         self.path.write_text('fn many() -> str:\n    "' + "x" * 200_000 + '"\n', encoding="utf-8")

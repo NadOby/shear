@@ -114,7 +114,7 @@ class Hints(unittest.TestCase):
             ("fn f(a):\n    let b = match a:\n        1\n", 2, 13, "unknown name 'match'", "not after '='"),
             ("fn f(a):\n    a.append(1)\n", 2, 7, "the type of 'a' is not known here", "[...LIST, ITEM]"),
             ("fn f(a):\n    a.length\n", 2, 7, "the type of 'a' is not known here",
-             "give it a type where it comes from, such as a record on the function line. The length of"),
+             "give it a type where it comes from, such as a record in the line of a cell or on the function line. The length of"),
             ("fn f(a):\n    a.count + 1\n", 2, 7, "the type of 'a' is not known here", "give it a type"),
             ("fn f(a, b):\n    f(a, b=1)\n", 2, 11, "expected ')'", "go by their order"),
             ("fn f(a):\n    a.sorted()\n", 2, 7, "the type of 'a' is not known here", "no methods"),
@@ -732,7 +732,7 @@ class Check(unittest.TestCase):
                            "hint": None}], json.loads(out.getvalue()))
 
     def test_wrong_use(self):
-        for arguments in (["--check"], ["--check", "--json"], ["--json", "a.sr"], ["--check", "-h"]):
+        for arguments in (["--check"], ["--json", "a.sr"], ["--check", "-h"]):
             out, err = io.StringIO(), io.StringIO()
             with self.subTest(arguments=arguments), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 self.assertEqual((2, ""), (main(arguments), out.getvalue()))

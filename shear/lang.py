@@ -40,6 +40,7 @@ re-exported from ``shear/__init__.py``.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import chain
 from typing import Any, Mapping
 
 from .canonical import (
@@ -146,22 +147,45 @@ class Function(SemanticRecord):
         return hash(canonical_serialize(self))
 
 
+def _shown(value: Any) -> str:
+    """A wrong part of code for a message. A program can build one that the host cannot print."""
+
+    try:
+        return repr(value)
+    except (RecursionError, ValueError):
+        return "a value that is too large to print"
+
+
 def _decode(node: Any) -> Any:
-    """Undo canonicalization of a tuple/list/map-shaped expression tree."""
+    """Undo canonicalization of a tuple/list/map-shaped expression tree.
 
-    if isinstance(node, CanonicalNode):
-        kind = node[1]
+    What is still open is kept in a list, so nested data does not use the
+    host's stack.
+    """
 
-        if kind == "tuple":
-            return tuple(_decode(item) for item in node[2])
+    opened: list[tuple[str, list[Any], list[Any]]] = []  # kind, parts to do (last first), parts done
 
-        if kind == "list":
-            return [_decode(item) for item in node[2]]
+    while True:
+        if isinstance(node, CanonicalNode) and node[1] in ("tuple", "list", "map"):
+            _, kind, parts = node
+            todo = [*chain.from_iterable(parts)] if kind == "map" else [*parts]
+            todo.reverse()
+            opened.append((kind, todo, []))
+        elif opened:
+            opened[-1][2].append(node)
+        else:
+            return node
 
-        if kind == "map":
-            return {_decode(key): _decode(value) for key, value in node[2]}
+        while not opened[-1][1]:
+            kind, _, done = opened.pop()
+            found = tuple(done) if kind == "tuple" else done if kind == "list" else dict(zip(done[::2], done[1::2]))
 
-    return node
+            if not opened:
+                return found
+
+            opened[-1][2].append(found)
+
+        node = opened[-1][1].pop()
 
 
 def _function_from_canonical(content: Any) -> Function | None:
@@ -390,12 +414,12 @@ class _Builder:
             or name == FUNCTION_ROLE
             or name not in self.scope
         ):
-            return None, f"unknown link {name!r}"
+            return None, f"unknown link {_shown(name)}"
 
         target = self.scope[name]
 
         if not isinstance(target, EntityID):
-            return None, f"link {name!r} does not name a single entity"
+            return None, f"link {_shown(name)} does not name a single entity"
 
         return target, None
 
@@ -451,7 +475,7 @@ class _Builder:
         if not isinstance(name, str) or not name:
             raise LanguageError(
                 f"{self.function.value}: label name must be a non-empty "
-                f"string, got {name!r}"
+                f"string, got {_shown(name)}"
             )
 
         if name in self.labels:
@@ -500,7 +524,7 @@ class _Builder:
             or not expr
             or not isinstance(expr[0], str)
         ):
-            return _invalid(f"not a valid expression: {expr!r}", expr)
+            return _invalid(f"not a valid expression: {_shown(expr)}", expr)
 
         op = expr[0]
         rest = expr[1:]
@@ -606,7 +630,7 @@ class _Builder:
         if op == "let":
             if not isinstance(rest[0], str) or not rest[0]:
                 return _invalid(
-                    f"let name must be a non-empty string, got {rest[0]!r}",
+                    f"let name must be a non-empty string, got {_shown(rest[0])}",
                     expr,
                 )
 
@@ -687,7 +711,7 @@ class _Builder:
                 },
             )
 
-        return _invalid(f"unknown operation {op!r}", expr)
+        return _invalid(f"unknown operation {_shown(op)}", expr)
 
 
 def _compile(

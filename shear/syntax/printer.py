@@ -1051,6 +1051,12 @@ def _render(
     known = known | frozenset(names.values())
 
     def result(link: str) -> Any:
+        held = state.values.get(EntityID(names[link])) if link in names else None
+        cell = None if held is None else cell_declaration(held)
+
+        if cell is not None:
+            return cell.constraint
+
         signature = described.signatures.get(EntityID(names[link])) if link in names else None
         return None if signature is None else signature.result
 

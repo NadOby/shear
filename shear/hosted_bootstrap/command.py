@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
 
     entry = EntityID(options.entry)
     args = _tuples(json.loads(options.args_json))
-    text = options.source_file.read_text(encoding="utf-8")
+    text = options.source_file.read_text(encoding="utf-8-sig")
     runtime = Runtime(load(parse(text)))
     session = HostedSession(runtime)
 
@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
                 "base_state_id": runtime.active.state.id.value,
             }
         else:
-            edited = options.edited_source_file.read_text(encoding="utf-8")
+            edited = options.edited_source_file.read_text(encoding="utf-8-sig")
             staged = session.stage_edit(edited, entry, tuple(args))
             output = {
                 "result": _jsonable(staged.result),

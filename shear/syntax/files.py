@@ -26,7 +26,8 @@ def read_files(paths: Sequence[str]) -> Source:
 
     for path in paths:
         try:
-            files.append((path, Path(path).read_text(encoding="utf-8")))
+            # Some editors start a file with a byte order mark, which "utf-8-sig" leaves out.
+            files.append((path, Path(path).read_text(encoding="utf-8-sig")))
         except OSError as error:  # a failed read does not say which file it was
             raise OSError(error.errno, error.strerror, path) from None
         except UnicodeDecodeError as error:
