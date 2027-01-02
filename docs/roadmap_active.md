@@ -35,7 +35,10 @@ Each step makes the next one possible or cheaper.
 | 12 | Proof search in SHEAR, then programs that start by themselves | New programs need new proofs, so a compiler without Python needs the search |
 
 Write two or three small programs for each new native feature. After each step, go through the
-[questions to ask](questions.md). The first time is after step 4, and covers steps 1 to 4.
+[questions to ask](questions.md). The first time is before step 6 and covers steps 1 to 5. It was planned after
+step 4, but step 5 tests the same things from outside, and its results belong into the same round.
+
+Steps 1 to 5 are done. Step 6 is next.
 
 There is no C program in between that starts native code. Programs that start by themselves
 wait until SHEAR makes them without Python. Until then the tests load the native code.
@@ -54,12 +57,14 @@ needs a plan that the owner accepts first.
 - Cells, functions as values and functions that replace themselves in native code. The compiler
   may not need them, but programs that change while they run are a goal of SHEAR. Decide after
   step 6 whether they come before step 10.
-- Tools for agents and editors. One command that shows all problems with file and line, also as data, exists
-  since step 5, and was worth it. Answers about callers and contracts are still missing. A language server could be a
-  thin layer over the same functions. Decide with a larger interactive trial.
+- Tools for agents and editors. `--check` shows all problems with file, line and hint, also as data. The stronger
+  model of step 5 used it for each program and corrected its programs with it. Answers about callers and contracts are
+  still missing. A language server could be a thin layer over the same functions. Decide with a larger interactive
+  trial.
 - A larger interactive trial: several stronger models, several runs each, in a folder that they really cannot leave,
-  with a log of every call. It needs preparation, and the small trial still finds enough to correct. Do it around
-  step 11, or earlier if much of the syntax or the messages changes.
+  with a log of every call. It waits because it needs preparation, and the small trial still found enough to
+  correct. Do it at step 11 at the latest, because the parser in SHEAR fixes the syntax and the messages a second
+  time. Do it earlier if much of them changes before.
 - A compiler that documents itself, as in the language Blood. Pages such as [learn.sr](learn.sr) and the output of
   `python3 -m shear --language` are written by hand today, and tests only check that their examples are right. Later
   they can be made from what the compiler itself knows: its constructs, instructions, contracts and hints. Then
@@ -77,25 +82,31 @@ needs a plan that the owner accepts first.
 
 Two kinds of trial, in January 2027:
 
-- **Small coding models** (3 to 7 billion parameters) wrote 54 programs for each version of the help, and had four
-  attempts for each. With the first version of `--language` and of the messages 16 were right in the end, with the
-  present one about 40 ([numbers](https://github.com/NadOby/shear/issues/375#issuecomment-8296142203)).
+- **Three small models** (two for code with 3 and 7 billion parameters, and a general one with 4 billion) wrote 54
+  programs for each version of the help, with up to four attempts for each
+  ([numbers](https://github.com/NadOby/shear/issues/375#issuecomment-8296142203)). With the first version of
+  `--language` and of the messages 16 were right in the end, with a better page and better messages 28, and with
+  worked examples on the page 40.
 - **One stronger model with tools** (Claude Haiku) got a folder with the command and four tasks. All four programs
-  were right, after 91 calls of the command in five minutes ([#378](https://github.com/NadOby/shear/issues/378)).
+  were right, after 91 calls of the command ([#378](https://github.com/NadOby/shear/issues/378)).
 
 What follows from it:
 
-- Better rules and messages helped small models to correct a program (16 to 28 of 54). Examples in `--language` helped
-  them to write it right at once (17 to 35 at the first attempt). So a new construct gets an example there.
+- Worked examples helped the small models to write a program right at once: 35 of 54 at the first attempt, 17 without
+  them. So a new construct gets an example in `--language`.
+- Messages helped some models only. One gained much from the better page and messages (4 to 13 of 18), the other two
+  hardly (6 to 7 and 6 to 8).
 - A message needs the real cause and the code to write. "Say what is missing with an `if`" cost the stronger model
   three extra programs, because it did not say which `if`.
 - A correct program that the checker cannot prove is the worst case: the model makes the type weaker, and nobody
   notices. Such a case is a mistake of the checker, not of the program
   ([#377](https://github.com/NadOby/shear/issues/377)).
-- The workflow `usability.yml` stays. Run it again after larger changes of the syntax or the messages.
+- The workflow `usability.yml` stays. Run it again after larger changes of the syntax or the messages, because nothing
+  else shows whether they help.
 
-The limits: the tasks are small, some examples of the help are close to the tasks, the results vary by chance, and
-the stronger model made one run and was kept to its folder only by instruction.
+The limits: the tasks are small, some examples of the help are close to the tasks, and the results vary by chance.
+Each version changed several things at once, so the share of one change is not known. The page and the messages
+changed again after the last run. The stronger model made one run and was kept to its folder only by instruction.
 
 ## Native execution
 

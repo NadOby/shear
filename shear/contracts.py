@@ -42,6 +42,16 @@ Where = tuple[EntityID, EntityID]
 
 
 @dataclass(frozen=True)
+class WrongItem:
+    """The item of a list that breaks the type of the list, for people."""
+
+    text: str
+    path: tuple[int | None, ...] = ()  # where it stands, also in lists inside the list, or None if it may be one of many
+    constraint: Constraint | None = None  # what it should be, if there is such an item
+    got: tuple[str, ...] = ()  # its possible kinds
+
+
+@dataclass(frozen=True)
 class Failure:
     """One claim that is not established, for ``ContractRejected``."""
 
@@ -58,6 +68,7 @@ class Failure:
     note: str = field(default="", compare=False)  # what arrives, for people
     condition: Any = None  # of a ``with`` block, instead of the constraint
     gave_up: bool = False  # unknown because the search about integers took too much work
+    item: WrongItem | None = field(default=None, compare=False)
 
     def facts(self) -> tuple[tuple[str, Any], ...]:
         """What a program can know about the failure. A fact that does not apply is left out."""
@@ -162,9 +173,9 @@ def _fact_text(fact: Fact) -> str:
 
 
 def _meant(whole: facts.Tuple, constraint: Constraint, types: Types) -> Constraint:
-    """The shape of a type that the first item of a list names, or the type itself if it is not one."""
+    """The shape of a type that a list certainly has in mind, or the type itself if that is not certain."""
 
-    todo, seen, shapes = [constraint], set(), []
+    todo, seen, lists = [constraint], set(), []
 
     while todo:
         one = todo.pop()
@@ -177,35 +188,44 @@ def _meant(whole: facts.Tuple, constraint: Constraint, types: Types) -> Constrai
         if isinstance(one, Named) and (definition := types.definition(one.entity)) is not None:
             todo.append(definition)
         elif isinstance(one, AnyOf):
-            todo += reversed(one.parts)
-        elif isinstance(one, AllOf) and any(
-                isinstance(part, Part) and part.at == 0 and isinstance(part.part, OneOf)
-                and facts.judge(whole.part(0), part.part, types) is SATISFIED for part in one.parts):
-            shapes.append(one)
+            todo += one.parts
+        elif "tuple" in facts.kinds(types.fact(one)):
+            lists.append(one)
 
-    # A shape with optional fields is there once for each length.
-    return next((one for one in shapes if not any(
+    if len(lists) == 1:
+        return lists[0]
+
+    named = [one for one in lists if isinstance(one, AllOf) and any(
+        isinstance(part, Part) and part.at == 0 and isinstance(part.part, OneOf)
+        and facts.judge(whole.part(0), part.part, types) is SATISFIED for part in one.parts)]
+    # A shape with optional fields is there once for each length. Other shapes with one name have to be told apart.
+    parts = sorted(({part for part in one.parts if not isinstance(part, Length)} for one in named), key=len)
+
+    if not named or not all(one <= other for one, other in zip(parts, parts[1:])):
+        return constraint
+
+    return next((one for one in named if not any(
         isinstance(part, Length) and facts.judge((whole,), part, types) is VIOLATED for part in one.parts)),
-        shapes[-1] if shapes else constraint)
+        max(named, key=lambda one: len(one.parts)))
 
 
-def _wrong_item(fact: Fact, constraint: Constraint, types: Types, deeper: int = 3) -> str:
+def _wrong_item(fact: Fact, constraint: Constraint, types: Types, deeper: int = 3) -> WrongItem | None:
     """Which item of a list breaks its type, if the list is known well enough to say it."""
 
     failed, ways = facts.failing(fact, constraint, types), facts.opened(fact)
     whole = facts.as_tuple(ways[0]) if len(ways) == 1 else None
 
     if whole is None or not deeper:
-        return ""
+        return None
 
-    if isinstance(failed, (Named, AnyOf)) and whole.part(0):
+    if isinstance(failed, (Named, AnyOf)):
         failed = facts.failing(fact, _meant(whole, failed, types), types)
 
     if isinstance(failed, Length) and failed.max is not None and len(whole.items) > failed.max:
-        return f"; item [{failed.max}] is too much"
+        return WrongItem(f"; item [{failed.max}] is too much")
 
     if not isinstance(failed, (Part, Rest)):
-        return ""
+        return None
 
     places = range(failed.start, max(len(whole.items), failed.start) + 1) if isinstance(failed, Rest) else (failed.at,)
 
@@ -213,18 +233,23 @@ def _wrong_item(fact: Fact, constraint: Constraint, types: Types, deeper: int = 
         item = whole.part(at)
 
         if not item and isinstance(failed, Part):
-            return f"; item [{at}] is missing"
+            return WrongItem(f"; item [{at}] is missing")
 
         result = facts.judge(item, failed.part, types) if item else SATISFIED
 
         if result is not SATISFIED:
-            inner = _wrong_item(item, failed.part, types, deeper - 1)
-            which = f"item [{at}]" if at < len(whole.items) else "an item"
+            sure = at < len(whole.items)
+            which = f"item [{at}]" if sure else "an item"
             wanted, given = _type_text(failed.part), _fact_text(item)
-            says = f"is {given}, not {wanted}" if result is VIOLATED else f"needs {wanted} and gets {given}"
-            return f"; {which} {says}{inner}"
+            says = f"; {which} is {given}, not {wanted}" if result is VIOLATED else f"; {which} needs {wanted} and gets {given}"
+            inner = _wrong_item(item, failed.part, types, deeper - 1)
 
-    return ""
+            if inner is None:
+                return WrongItem(says, (at if sure else None,), failed.part, facts.kinds(item))
+
+            return replace(inner, text=says + inner.text, path=(at if sure else None, *inner.path))
+
+    return None
 
 
 # -- the types of one program -----------------------------------------------------
@@ -575,10 +600,11 @@ class _Walk:
         if clause == "requires" and result is not VIOLATED and self.callee(contract).clauses.on_unknown == CHECK:
             return True
 
+        item = _wrong_item(fact, constraint, types)
         self.failures.append(Failure(
             clause, contract, (self.entity, node), result, must_fix, parameter, constraint,
             facts.failing(fact, constraint, types), facts.kinds(fact),
-            note=_fact_text(fact) + _wrong_item(fact, constraint, types),
+            note=_fact_text(fact) + (item.text if item else ""), item=item,
             gave_up=self.gave_up and result is not VIOLATED))
         return False
 
@@ -2056,7 +2082,8 @@ def refused_argument(
 
             fact = facts.value(arg)
             failed = facts.failing(fact, constraint, callee.types)
-            note = _fact_text(fact) + _wrong_item(fact, constraint, callee.types)
+            item = _wrong_item(fact, constraint, callee.types)
+            note = _fact_text(fact) + (item.text if item else "")
         except RecursionError:
             result = ConstraintResult.UNKNOWN
 

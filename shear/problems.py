@@ -9,12 +9,13 @@ from .contracts import Failure
 from .facts import UNKNOWN, Types, kinds
 from .identity import EntityID
 from .lang import Function, _decode, function_at
-from .relations import Relation, relation_of
+from .relations import relation_of
 from .runtime import ContractRejected, Runtime
 from .state import State
 from .syntax import hints
 from .syntax.lexer import SourceError, Token
 from .syntax.parser import Source
+from .syntax.printer import _name as name_text
 
 
 @dataclass(frozen=True)
@@ -145,23 +146,41 @@ def _truth(state: State, node: EntityID) -> bool:
     return relation.kind == "lit" and isinstance(relation.payload, bool)
 
 
-def _kind_first(failure: Failure, relation: Relation | None, state: State) -> str | None:
+def _kind_first(failure: Failure, node: EntityID, state: State) -> str | None:
     """How to ask for the kind of a value that may be of several, if its type needs one of them."""
 
-    if relation is None or failure.constraint is None:  # a condition is about more than one value
+    constraint, given = failure.constraint, failure.got
+
+    if failure.item is not None:
+        constraint, given = failure.item.constraint, failure.item.got
+
+        if None in failure.item.path:  # a test of one item says nothing about the others
+            return None
+
+    if constraint is None or given is None:  # a condition is about more than one value
         return None
 
-    wanted, given = kinds(Types(state).fact(failure.constraint)), failure.got
+    wanted = kinds(Types(state).fact(constraint))
 
-    if len(wanted) != 1 or len(given) < 2 or wanted[0] not in given:
+    if len(wanted) != 1 or len(given) < 2:
         return None
 
-    name = _decode(relation.payload) if relation.kind == "arg" else "NAME"
-    told = "" if relation.kind == "arg" else ". Give it a name with 'let' first"
-    others = " or ".join(one for one in given if one != wanted[0])
-    test = (f"if {name} == none:', and use it after 'else:" if others == "none"
+    relation = relation_of(state.values[node])
+
+    for at in () if failure.item is None else failure.item.path:
+        if relation is None or relation.kind != "tuple":
+            relation = None  # the list was made elsewhere
+        else:
+            relation = relation_of(state.values[relation.roles["items"][at]])
+
+    named = relation is not None and relation.kind == "arg"
+    name = name_text(_decode(relation.payload)) if named else "NAME"
+    others = [one for one in given if one != wanted[0]]
+    which = " or ".join(others) if len(others) < 4 else "something else"
+    test = (f"if {name} == none:', and use it after 'else:" if others == ["none"]
             else f"if inspect({name})[0] == \"{wanted[0]}\":")
-    return f"this value may also be {others}. Ask before this place: '{test}'{told}"
+    what = "this value" if failure.item is None else "the item"
+    return f"{what} may also be {which}. Ask before this place: '{test}'{'' if named else '. Give it a name with \'let\' first'}"
 
 
 def _advice(failure: Failure, state: State) -> str | None:
@@ -183,7 +202,7 @@ def _advice(failure: Failure, state: State) -> str | None:
     if failure.result is not UNKNOWN:
         return None
 
-    if (first := _kind_first(failure, relation, state)) is not None:
+    if relation is not None and (first := _kind_first(failure, failure.where[1], state)) is not None:
         return first
 
     advice = ("this is not proven, but it may still be true. Say what is missing with an 'if' before this place, "
