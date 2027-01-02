@@ -384,17 +384,20 @@ fn is_split(shape: Shape, cases: Types, split: Split, types: Types, deep: int in
 fn at_end(a: Union, path: Path, types: Types, i: int in 0.., deep: int in 0..) -> Union:
     if deep < 1:
         [Any]
-    elif i < len(path) and len(a) == 1:
+    elif len(a) == 1:
         let shape = a[0]
-        if shape[0] == "list":
-            at_end(item_of(shape.list, path[i]), path, types, i + 1, deep - 1)
-        elif shape[0] == "name":
+        if shape[0] == "name":
             if shape.number < len(types):
                 at_end(types[shape.number], path, types, i, deep - 1)
             else:
                 [Any]
+        elif i < len(path):
+            if shape[0] == "list":
+                at_end(item_of(shape.list, path[i]), path, types, i + 1, deep - 1)
+            else:
+                [Any]
         else:
-            [Any]
+            a
     elif i < len(path):
         [Any]
     else:
