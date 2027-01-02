@@ -259,6 +259,12 @@ KINDS = {
     "a let": "let b = need(a, 2, 3)\n    let c = need(b, 2, 3)\n    need(c, 2, 3)",
     "both branches and the condition": "need(a, 2, 3) if need(a, 1, 2) < 4 else need(a, 3, 4)",
     "operands": "need(a, 2, 3) + need(need(a, 1, 2), 3, 4)",
+    "other operands": "[need(a, 2, 3) - need(a, 1, 2) * need(a, 3, 4), need(a, 4, 5) == need(a, 5, 6)]",
+    "parts of a list": "[len([need(a, 2, 3)]), [1, 2][need(a, 1, 2)], [1] ++ [need(a, 3, 4)]]",
+    "a slice": "slice([1, 2, 3], 0, need(a, 2, 3))",
+    "an inspection": "inspect(need(a, 2, 3))",
+    "a record": "raw((\"record\", (\"lit\", \"cell\"), (\"call\", \"need\", (\"arg\", \"a\"), (\"lit\", 2), (\"lit\", 3))))",
+    "a function value": "raw((\"function\", (\"lit\", ()), (\"call\", \"need\", (\"arg\", \"a\"), (\"lit\", 2), (\"lit\", 3))))",
     "a list": "[need(a, 2, 3), [need(a, 1, 2)]]",
     "a catch": "catch(need(a, 2, 3))",
     "an error": "catch(raise(\"odd\", need(a, 2, 3)))",
@@ -272,6 +278,7 @@ KINDS = {
     "a trial": "trial(free(need(a, 2, 3), 1), free = need(a, 1, 2))",
     "each end": "if a < 1:\n        let b = a\n        b\n    else:\n        need(a, 2, 3)\n        2",
     "too few arguments": "raw((\"call\", \"need\", (\"arg\", \"a\")))",
+    "too many arguments": "raw((\"call\", \"need\", (\"arg\", \"a\"), (\"lit\", 2), (\"lit\", 3), (\"lit\", 4)))",
     "too few in a closure": "raw((\"closure\", (\"x\",), (), (\"call\", \"need\", (\"arg\", \"x\"))))",
 }
 
@@ -374,6 +381,11 @@ class Claims(unittest.TestCase):
                 self.assertEqual((0, []), (dead, wrong))
                 self.assertGreater(count, 2)
 
+    def test_no_kind_of_code_is_left_out(self) -> None:
+        kinds = {relation.kind for _, state in each_kind() for value in state.values.values()
+                 if (relation := relation_of(value)) is not None}
+        self.assertEqual(set(), set(CODE_ROLES) - kinds)
+
     def test_closures_are_compared(self) -> None:
         found = [claim for state in random_programs(401, 20) for claim in listed(state, EntityID("in_closures"))]
         self.assertGreater(len(found), 20)
@@ -419,7 +431,7 @@ class Claims(unittest.TestCase):
             "a closure": ("closure", lambda *_: None),
             "a closure in a closure": ("closure", lambda of, *more: None if of.closed else closure(of, *more)),
             **{f"operands of {kind}": ("operation", without(kind))
-               for kind in ("tuple", "add", "catch", "write", "apply", "applyv", "quote", "activate", "trial", "raise")},
+               for kind in sorted({*CODE_ROLES} - {"let", "seq", "if", "call", "closure"})},
             "operands of an error that gives no value": ("operation", and_no_value("raise")),
         }
 

@@ -774,9 +774,9 @@ def proofs(seed, questions, directory):
 
 
 def claims(seed, programs, directory):
-    """shear/claims.sr as native code lists the claims of every program here and of random ones (GH-401)."""
+    """shear/claims.sr as native code lists the claims of every program here, of each kind of code and of random ones."""
     _, made, image = made_of((EXAMPLES.parent / "claims.sr").read_text(encoding="utf-8"), directory)
-    states = [state for _, state in listed.programs()] + [*listed.random_programs(seed, programs)]
+    states = [state for _, state in (*listed.programs(), *listed.each_kind())] + [*listed.random_programs(seed, programs)]
     cases = [("claims", question(state, entity)) for state in states for entity in listed.functions_of(state)]
     tally = compare_calls(made, image, cases, None)
     assert tally == {"ok": len(cases)}, tally
