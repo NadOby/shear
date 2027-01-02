@@ -17,13 +17,13 @@ UPDATES = """cell count: int in 0.. = 0
 fn step(n: int) -> int:
     n
 
-fn loop(n: int in 0.., sum: int) -> int:
+fn loop(n: int in 0.., sum: int, triple: bool) -> int:
     if n == 0:
         sum
     else:
-        let done = activate(step = fn(n): n * 2)
+        let done = (activate(step = fn(n): n * 3)) if triple else (activate(step = fn(n): n * 2))
         count += 1
-        loop(n - 1, sum + step(n))
+        loop(n - 1, sum + step(n), triple == false)
 
 fn own_code():
     let found = code(itself)
@@ -123,7 +123,8 @@ class UpdatesTogether(unittest.TestCase):
         self.assertEqual([(result, count)] * 2, both(load(parse(UPDATES)), name, *args))
 
     def test_a_loop_activates_in_every_round(self) -> None:
-        self.check("loop", (5, 0), 30, 5)
+        # Every round installs other code than the one before, so the sum shows each update.
+        self.check("loop", (5, 0, True), 5 * 3 + 4 * 2 + 3 * 3 + 2 * 2 + 1 * 3, 5)
 
     def test_a_waiting_call_holds_the_version_before(self) -> None:
         self.check("waiting", (4,), 30, 1)

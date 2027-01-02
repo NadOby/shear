@@ -605,7 +605,7 @@ python3 -m shear programs/graph.sr programs/shared/graphs.sr reachable '[[1], [2
 - An error in the text names its file. The program itself does not know the files.
 - So a parameter cannot have the name of a function in another file, as in one file. Why: a name then means
   the same in every line, whoever reads it. The cost is that a new function can take a name that a
-  parameter elsewhere has, and the error says so.
+  parameter elsewhere has. The error names the parameter and its file, but not yet the other file (#386).
 
 Every argument that ends in `.sr` and follows the first file directly is a file too. In Python,
 `parse_files` takes pairs of a name and a text.
@@ -668,8 +668,9 @@ way, so a program that reads the output always gets JSON.
 
 **Provisional:**
 
-- The wording, the hints, the layout and the exit statuses. Each of 0 to 3 asks for another reaction: use the
-  result, correct the program, correct the command, or look at the data. 130 and 141 are what a shell expects.
+- The wording, the hints, the layout and the exit statuses. 0 to 3 say how far the command came:
+  there is a result; the program was read but has a problem; something the command was given cannot be used, which
+  includes a text with an error; the run or its output failed. 130 and 141 are what a shell expects.
 - A run may not change the program: `activate` fails. Why: a program changes itself only if its host allows it,
   and the command has no way yet to say that.
 

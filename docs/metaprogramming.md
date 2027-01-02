@@ -167,10 +167,10 @@ graph form a frame evaluates the nodes of the version it started in, and
 the nodes name their targets directly (graph_form.md §6).
 
 **One activation at a time.** A frame holds the version it started in until
-it returns. While a waiting call, or the function itself, still holds the
+it returns or fails. While a waiting call, or the function itself, still holds the
 version before the last activation, another `activate` is rejected by the
 two-version bound (activation_model.md §7) with `ActivationRejected`, and the
-earlier activation stays. Once those frames have returned, the previous version
+earlier activation stays. Once those frames have returned or failed, the previous version
 retires and the program can activate again. A tail call ends the frame of its
 caller, so a loop of tail calls can activate in every round.
 
