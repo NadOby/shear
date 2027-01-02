@@ -18,7 +18,10 @@ Row = tuple[int, ...]  # a constant and the factor of each name
 def confirmed(rows: tuple[Row, ...], apart: tuple[Row, ...], proof: Any) -> bool:
     """Whether no integers make each of ``rows`` at most 0 and none of ``apart`` 0, by this proof."""
 
-    width = len((*rows, *apart, (0,))[0])
+    if not rows and not apart:
+        return False
+
+    width = len((*rows, *apart)[0])
 
     if any(len(row) != width for row in (*rows, *apart)):
         return False

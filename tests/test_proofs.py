@@ -213,6 +213,8 @@ class Proofs(unittest.TestCase):
             (((), ("sum", ((0, 1), (1, 3), (1, -1)))), False),  # a row may not be taken away
             (((((((0, 1),), 2, (1, 1)),), ("sum", ((1, 1), (2, 1))))), True),
             (((((((0, 1),), 2, (2, 1)),), ("sum", ((1, 1), (2, 1))))), False),  # rounded too far
+            (((((((0, 1), (1, 1)), 1, (1, 1)),), ("sum", ((1, 1), (2, 1))))), True),  # divided by 1
+            (((), ("sum", ((1, 0), (0, 1), (1, 2)))), True),  # a row that is added 0 times
             (((((((0, 1),), 2, (1, 2)),), end)), False),
             (((((((0, 1),), 2, (1, 1, 0)),), end)), False),  # one item too many
             (((((((0, 0),), 0, (1, 0)),), ("sum", ((2, 1),)))), False),  # divided by 0
@@ -251,6 +253,10 @@ class Proofs(unittest.TestCase):
         for broken in ((((1, 2), (0, -1, 0)), apart), (rows, ((0, 1, 0),)), (((1, 2), (0,)), apart)):
             self.assertIs(False, confirmed(*broken, half))
             self.assertIs(False, in_shear(self.runtime, *broken, half))
+
+        for proof in (half, ((), ("sum", ())), ((), ("split", (0,), ((), ("sum", ((0, 1),))), ((), ("sum", ((0, 1),)))))):
+            self.assertIs(False, confirmed((), (), proof))
+            self.assertIs(False, in_shear(self.runtime, (), (), proof))
 
     def test_the_limit_for_rows_in_shear(self) -> None:
         rows, cut = ((1, 2), (0, -1)), (((0, 1),), 2, (1, 1))
