@@ -1,0 +1,11 @@
+source_blob = "efb789ed56009876eb169cf1d105848ec50a6e4f"
+
+[[survivor]]
+kind = "constant"
+source = "mine = next((one for one in contracts if one[0] == entity), (entity, (), False, False, False))"
+occurrence = 0
+classification = "equivalent"
+reason = """
+Whether the function itself has a condition on its arguments. claims.sr does not read it
+there, because only the callers of a function claim that.
+"""

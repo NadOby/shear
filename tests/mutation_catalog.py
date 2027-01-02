@@ -41,6 +41,7 @@ TARGETS = (
     "shear/bytecode.py",
     "shear/canonical.py",
     "shear/cells.py",
+    "shear/claims.py",
     "shear/closures.py",
     "shear/command.py",
     "shear/conditions.py",
