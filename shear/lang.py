@@ -40,6 +40,7 @@ re-exported from ``shear/__init__.py``.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import chain
 from typing import Any, Mapping
 
 from .canonical import (
@@ -147,21 +148,35 @@ class Function(SemanticRecord):
 
 
 def _decode(node: Any) -> Any:
-    """Undo canonicalization of a tuple/list/map-shaped expression tree."""
+    """Undo canonicalization of a tuple/list/map-shaped expression tree.
 
-    if isinstance(node, CanonicalNode):
-        kind = node[1]
+    What is still open is kept in a list, so nested data does not use the
+    host's stack.
+    """
 
-        if kind == "tuple":
-            return tuple(_decode(item) for item in node[2])
+    opened: list[tuple[str, list[Any], list[Any]]] = []  # kind, parts to do (last first), parts done
 
-        if kind == "list":
-            return [_decode(item) for item in node[2]]
+    while True:
+        if isinstance(node, CanonicalNode) and node[1] in ("tuple", "list", "map"):
+            _, kind, parts = node
+            todo = [*chain.from_iterable(parts)] if kind == "map" else [*parts]
+            todo.reverse()
+            opened.append((kind, todo, []))
+        elif opened:
+            opened[-1][2].append(node)
+        else:
+            return node
 
-        if kind == "map":
-            return {_decode(key): _decode(value) for key, value in node[2]}
+        while not opened[-1][1]:
+            kind, _, done = opened.pop()
+            found = tuple(done) if kind == "tuple" else done if kind == "list" else dict(zip(done[::2], done[1::2]))
 
-    return node
+            if not opened:
+                return found
+
+            opened[-1][2].append(found)
+
+        node = opened[-1][1].pop()
 
 
 def _function_from_canonical(content: Any) -> Function | None:

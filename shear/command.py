@@ -32,6 +32,7 @@ from .runtime import Runtime
 from .state import State
 from .syntax import SourceError, parse
 from .syntax.files import read_files, split_files
+from .syntax.lexer import HALF
 from .syntax.printer import _name, _raw_text
 from .syntax.types import read, type_text
 
@@ -49,8 +50,9 @@ def argument(text: str) -> Any:
 
     try:
         cell = parse(f"cell argument: int = {text}").values[EntityID("argument")]
-    except SourceError:
-        raise ValueError(problem) from None
+    except SourceError as error:
+        raise ValueError(
+            f"an argument cannot be used: {error.message}" if error.message == HALF else problem) from None
     except RecursionError:
         raise ValueError("an argument is nested too deeply") from None
     except ValueError as error:  # a limit of the host, such as the number of digits
@@ -152,21 +154,6 @@ def _main(arguments: list[str]) -> int:
         print((Path(__file__).parent / "language.sr").read_text(encoding="utf-8"), end="")
         return DONE
 
-    check, as_data = arguments[:1] == ["--check"], arguments[1:2] == ["--json"]
-
-    if check:
-        arguments = arguments[1 + as_data:]
-
-    if not arguments or arguments[0].startswith("-"):
-        if check or arguments not in (["-h"], ["--help"]):
-            return say(UNUSABLE, __doc__)
-
-        print(__doc__)
-        return DONE
-
-    paths, rest = split_files(arguments)
-    path = " + ".join(paths)
-
     def tell(status: int, problems: list[Problem]) -> int:
         if as_data:
             print(json.dumps([one.data() for one in problems], indent=2))
@@ -176,8 +163,27 @@ def _main(arguments: list[str]) -> int:
 
         return status
 
+    check = arguments[:1] == ["--check"]
+    as_data = check and arguments[1:2] == ["--json"]
+
+    if check:
+        arguments = arguments[1 + as_data:]
+
+    if not arguments or arguments[0].startswith("-"):
+        if as_data:
+            return tell(UNUSABLE, [Problem("--check --json needs the names of files that end in .sr")])
+
+        if check or arguments not in (["-h"], ["--help"]):
+            return say(UNUSABLE, __doc__)
+
+        print(__doc__)
+        return DONE
+
+    paths, rest = split_files(arguments)
+    path = " + ".join(paths)
+
     if check and rest:
-        return say(UNUSABLE, f"{rest[0]} is not a file of SHEAR. Its name must end in .sr")
+        return tell(UNUSABLE, [Problem(f"{rest[0]} is not a file of SHEAR. Its name must end in .sr")])
 
     try:
         source = read_files(paths)

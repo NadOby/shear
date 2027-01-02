@@ -129,6 +129,11 @@ values accepted on more permissive hosts, and a guarantee above the
 host limit would require bypassing its safeguard. The tools leave the
 setting unchanged. Exact arithmetic has no corresponding decimal width.
 
+The limit is only about text. Comparing, storing and checking integers of any size works in a
+running program, and so does code with such a literal that a program makes for itself. Why: the
+identity of a value is made from its decimal digits, so the reference model writes the digits of
+such a number in parts. What a program means must not depend on a setting of the host.
+
 ## 2. Names
 
 **Decided:**
@@ -605,6 +610,10 @@ An argument of a function is a data literal (section 3). The shell removes quote
 angle brackets. A list that is nested too deeply cannot be used. The limit is a few hundred levels for
 an argument and about a thousand for a result.
 
+A file is text in UTF-8. A byte order mark at its start is left out, because some editors write one. In
+a string or a quoted name, an escape from `\ud800` to `\udfff` is half of a character. Both halves together
+are one character, and one half alone is an error at its place, because it is no text.
+
 Before a function runs, the contracts are proven, and the arguments are checked when it is called.
 The list of functions does not prove contracts.
 
@@ -618,7 +627,8 @@ command. A test runs its examples.
 
 Every problem has its file, line and column, and a hint if it is known what to write instead. With `--json`
 the output is a list of objects with `file`, `line`, `column`, `message` and `hint`, which is empty if there
-is no problem. What is not known is `null`.
+is no problem. What is not known is `null`. A wrong command line after `--check --json` is said in the same
+way, so a program that reads the output always gets JSON.
 
 **Decided:**
 

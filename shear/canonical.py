@@ -48,6 +48,20 @@ def _encode_length(length: int) -> bytes:
     )
 
 
+def _digits(value: int) -> str:
+    """The decimal digits, also of a number that is too large for the host to print."""
+
+    try:
+        return str(value)
+    except ValueError:
+        if value < 0:
+            return "-" + _digits(-value)
+
+        count = value.bit_length() // 7  # about half of the digits
+        high, low = divmod(value, 10**count)
+        return _digits(high) + _digits(low).zfill(count)
+
+
 def _encode_bytes(value: bytes) -> bytes:
     return _encode_length(len(value)) + value
 
@@ -86,7 +100,7 @@ def canonical_serialize(value: Any) -> bytes:
             written.append(b"B\x01" if value else b"B\x00")
 
         elif isinstance(value, int):
-            written.append(b"I" + _encode_bytes(str(value).encode("ascii")))
+            written.append(b"I" + _encode_bytes(_digits(value).encode("ascii")))
 
         elif isinstance(value, str):
             written.append(b"S" + _encode_text(value))

@@ -1,6 +1,8 @@
 """Tests for canonical semantic serialization."""
 
 import dataclasses
+import random
+import sys
 import unittest
 from collections.abc import Mapping
 
@@ -292,6 +294,20 @@ class CanonicalIdempotenceTests(unittest.TestCase):
                 kind, (content,) = content[1:]
                 self.assertEqual({b"U": "tuple", b"L": "list"}[mark], kind)
             self.assertEqual(7, content)
+
+    def test_integers_that_the_host_does_not_print(self) -> None:
+        limit = sys.get_int_max_str_digits()
+        self.addCleanup(sys.set_int_max_str_digits, limit)
+        rng = random.Random(383)
+        values = [sign * value for sign in (1, -1) for power in (639, 640, 641, 1300, 5000) for value in (
+            10**power, 10**power - 1, 10**power + 7, rng.randrange(10**power))]
+        sys.set_int_max_str_digits(640)
+        written = [canonical_serialize(value) for value in values]
+        sys.set_int_max_str_digits(0)
+
+        for value, found in zip(values, written):
+            digits = str(value).encode()
+            self.assertEqual(b"I" + len(digits).to_bytes(8, "big") + digits, found)
 
     def test_an_unsupported_value_is_named(self) -> None:
         for function in (canonicalize, canonical_serialize):

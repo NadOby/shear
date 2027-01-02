@@ -4,6 +4,7 @@ This is a retroactive architectural development log. It records significant
 semantic decisions and milestones rather than individual commits.
 
 ## 2027-01
+- GH-383. Say errors of SHEAR where errors of Python came out. Integers with [any number of digits](docs/syntax.md#decimal-conversion) can be compared inside lists, and an update can hold a deeply nested literal on the hosted route. Half of a character in a string is an error with its place, a byte order mark is left out, and `--check --json` always answers with JSON.
 - GH-382. Handle a part that a value uses in several places [once](docs/identity_model.md#6-canonicalization) on the Python machine: in `==`, in cells, in checks of types and in closures. The time doubled with each level of such data before. Identities are unchanged. `==` of lists with integers of more than 4300 digits gives an answer and no longer an error of Python.
 - GH-378. End the [first usability trial](docs/roadmap_active.md#what-the-first-usability-trial-showed) and write down what it showed. For a value of several kinds, such as `int | str`, the hint now shows the test to write, also for an item of a list. A list that breaks a type of several shapes is explained down to the item that is wrong, such as `item [1] is -1, not int in 0..`. `--language` shows such a test.
 - GH-377. Prove the [parts of a value that is built](docs/checked_types.md) with what comparisons say about integers: after `if n <= s.stock:`, the record `State(s.stock - n, s.gone)` keeps `stock: int in 0..`. Such programs were refused before.

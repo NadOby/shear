@@ -732,7 +732,7 @@ class Check(unittest.TestCase):
                            "hint": None}], json.loads(out.getvalue()))
 
     def test_wrong_use(self):
-        for arguments in (["--check"], ["--check", "--json"], ["--json", "a.sr"], ["--check", "-h"]):
+        for arguments in (["--check"], ["--json", "a.sr"], ["--check", "-h"]):
             out, err = io.StringIO(), io.StringIO()
             with self.subTest(arguments=arguments), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 self.assertEqual((2, ""), (main(arguments), out.getvalue()))

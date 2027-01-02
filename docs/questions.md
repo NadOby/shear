@@ -112,4 +112,7 @@ Areas asked about so far: none. The first is chosen before step 6.
 | A helper without a limit in its contract, called by a recursion that builds a list: the translator crashed | 2027-01, by a review | corrected with #359 |
 | Two functions whose contracts are proven from each other | 2027-01, with the first version of this page | works: a claim is about calls that end, which [is now documented](checked_types.md#1-meaning) and tested |
 | A list that is used twice in the next one, and so on: `==`, writing a cell, checking a type and making a closure took twice the time for each level | 2027-01, after step 5 | corrected on the Python machine with [#382](https://github.com/NadOby/shear/issues/382). Native code: `==` of two values that were built separately [still doubles](experimental/GH-359.md) |
+| An integer of more than 4300 digits inside a list: `==` gave an error of Python that `catch` could not handle | 2027-01, after step 5 | corrected with [#383](https://github.com/NadOby/shear/issues/383) |
+| An update with a literal of 600 levels: worked on the Python machine and failed in Python on the hosted route | 2027-01, after step 5 | corrected with #383 |
+| Half of a character in a string (`"\ud800"`), and a byte order mark | 2027-01, after step 5 | corrected with #383: an error with its place, and the mark is left out |
 | Data of thousands of levels | 2027-01 | corrected on the Python machine ([#295](https://github.com/NadOby/shear/issues/295)) |
