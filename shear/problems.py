@@ -12,6 +12,7 @@ from .lang import Function, function_at
 from .relations import relation_of
 from .runtime import ContractRejected, Runtime
 from .state import State
+from .syntax import hints
 from .syntax.lexer import SourceError, Token
 from .syntax.parser import Source
 
@@ -96,7 +97,7 @@ def _parameters(code: Function) -> str:
 
 
 def certain_failures(paths: Sequence[str], source: Source, state: State) -> list[Problem]:
-    """What fails if it ever runs: a call with a wrong number of arguments, and a name that is taken.
+    """What fails if it ever runs: a call with a wrong number of arguments, a list with ``+``, and a name that is taken.
 
     The program is not refused for them, as it may never get there, or change before that.
     """
@@ -107,6 +108,10 @@ def certain_failures(paths: Sequence[str], source: Source, state: State) -> list
     for caller in sorted(state.values):
         for node in state.owned_children(caller):
             relation = relation_of(state.values[node])
+
+            if relation is not None and relation.kind == "add" and any(
+                    _is_list(state, side) for side in relation.roles.values()):
+                found.append(_at(source.token(caller, node), paths, f"'+' gets a list in {caller.value}", hints.JOIN))
 
             if relation is None or relation.kind != "call":
                 continue
@@ -127,6 +132,12 @@ def certain_failures(paths: Sequence[str], source: Source, state: State) -> list
     return sorted(found, key=_order)
 
 
+def _is_list(state: State, node: EntityID) -> bool:
+    """Whether a node is a list as it is written. One with ``...`` is a ``concat``."""
+
+    return relation_of(state.values[node]).kind in ("tuple", "concat")
+
+
 def _truth(state: State, node: EntityID) -> bool:
     """Whether a node is ``true`` or ``false``, as in the ``if`` that ``and``, ``not`` and ``!=`` stand for."""
 
@@ -137,15 +148,21 @@ def _truth(state: State, node: EntityID) -> bool:
 def _advice(failure: Failure, state: State) -> str | None:
     """Where to look for what is missing, for a claim that is not proven."""
 
+    held = state.values.get(failure.where[1])
+    relation = None if held is None else relation_of(held)
+
+    if failure.note == "anything" and relation is not None and relation.kind == "call":
+        name = relation.roles["target"].value
+        # The simplest way first: a small model took the other one and wrote the types at the call (GH-375).
+        simple = "Leave out '-> TYPE' here too, or write it" if failure.clause == "guarantees" else "Write '-> TYPE'"
+        return f"{name} does not say what it gives. {simple} where {name} is declared, with the types of its parameters"
+
     if failure.note == "anything":
         return ("nothing says what this value is. Give it a type where it comes from: a parameter on its function line, "
                 "a result after '->', or the items of a list with 'record NAME(items: TYPE...)'")
 
     if failure.result is not UNKNOWN:
         return None
-
-    held = state.values.get(failure.where[1])
-    relation = None if held is None else relation_of(held)
 
     advice = ("this is not proven, but it may still be true. Say what is missing with an 'if' before this place, "
               "a 'requires' of this function or a 'guarantees' of one that it calls")

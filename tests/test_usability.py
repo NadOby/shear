@@ -25,7 +25,7 @@ def answers(*texts):
     left = [*texts]
     asked = []
 
-    def answer(text):
+    def answer(text, time, attempt):
         asked.append(text)
         return {"response": left.pop(0)}
 
@@ -93,7 +93,7 @@ class Trial(unittest.TestCase):
         for text in asked:
             self.assertTrue(text.startswith("THE LANGUAGE"))
         self.assertNotIn("# What is wrong", asked[0])
-        self.assertEqual(good, (self.out / "clamp_5.sr").read_text())
+        self.assertEqual(good, (self.out / "clamp_1_5.sr").read_text())
         said = trial.table("some:model", [found])
         self.assertIn("| clamp | 5 | text → contract → case → case → right |", said)
         self.assertIn("1 of 1 right, 0 of them at the first attempt.", said)
@@ -127,7 +127,7 @@ class Trial(unittest.TestCase):
         replies = [{"response": "", "thinking": "hm"}, {"response": "```\nfn clamp(n, lo", "done_reason": "length"},
                    {"response": good, "done_reason": "length"}]
         asked = []
-        found = trial.trial(self.clamp, 4, self.out, lambda text: asked.append(text) or replies[len(asked) - 1], "")
+        found = trial.trial(self.clamp, 4, self.out, lambda text, time, attempt: asked.append(text) or replies[len(asked) - 1], "")
         self.assertEqual(["none", "cut", "right"], [one["reached"] for one in found])
         self.assertEqual([2, 0, 0], [one["thinking"] for one in found])
         self.assertIn("holds no program", asked[1])
@@ -195,7 +195,7 @@ class Trial(unittest.TestCase):
         return status, out.getvalue(), [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
 
     def test_what_is_written_survives_a_model_that_stops(self):
-        def ask(model, text, host, seconds):
+        def ask(model, text, time, attempt, host, seconds):
             self.assertIn("# The SHEAR language in one page", text)
             if "# What is wrong" in text:
                 raise trial.NoAnswer("timed out")
@@ -216,9 +216,36 @@ class Trial(unittest.TestCase):
         self.assertEqual(["right"], [one["reached"] for one in log])
         self.assertIn("1 of 1 right, 1 of them at the first attempt.", out)
 
+    def test_each_answer_has_its_own_chance(self):
+        sent = []
+        with unittest.mock.patch.object(trial, "fetch", lambda url, seconds, body: sent.append(body["options"])):
+            for which in ((1, 1), (1, 2), (2, 1), (2, 2), (1, 1)):
+                trial.ask("some:model", "", *which, "", 5)
+        self.assertEqual(sent[0], sent[4])
+        self.assertEqual(4, len({one["seed"] for one in sent}))
+
+    def test_each_task_several_times(self):
+        asked = []
+
+        def ask(model, text, time, attempt, host, seconds):
+            asked.append((time, attempt))
+            return {"response": "```\nfn clamp(n, low, high):\n    n\n```"}
+
+        _, out, log = self.run_main(ask, "--task", "clamp", "triangle", "--times", "2", "--attempts", "2")
+        self.assertEqual([(1, 1), (1, 2)] * 2 + [(2, 1), (2, 2)] * 2, asked)
+        self.assertEqual(["clamp", "triangle"] * 2, [one["task"] for one in log if one["attempt"] == 1])
+        self.assertEqual(8, len([*self.out.glob("some_model/*/*.sr")]))
+        self.assertIn("0 of 4 right, 0 of them at the first attempt. 4 of 4 later answers were copies.", out)
+
+    def test_no_attempts_are_refused(self):
+        for option in ("--times", "--attempts"):
+            with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                trial.main(["--model", "some:model", option, "0"])
+            self.assertIn("must be 1 or more", err.getvalue())
+
     def test_ollama_cannot_be_reached(self):
         with self.assertRaisesRegex(trial.NoAnswer, "ollama at http://localhost:1/api/generate gave no answer: "):
-            trial.ask("some:model", "", "http://localhost:1", 5)
+            trial.ask("some:model", "", 1, 1, "http://localhost:1", 5)
         err = io.StringIO()
         with unittest.mock.patch.dict("os.environ", OLLAMA_HOST="localhost:1"), redirect_stderr(err):
             self.assertEqual(1, trial.main(["--model", "some:model", "--out", str(self.out)]))

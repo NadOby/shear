@@ -1,4 +1,4 @@
-source_blob = "405967b329d4f348a59426d60df20dc7931a4198"
+source_blob = "e0fb1f5c2bed358904633831170c0f1206aa514c"
 
 [[survivor]]
 kind = "constant"
@@ -105,4 +105,15 @@ classification = "equivalent"
 reason = """
 The generation is a part of the names of the nodes. This walk only keeps the order of the
 nodes, and never uses the names that it gives them.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "if parser is None or parser.pos >= len(tokens) or tokens[0].file is None:  # a text alone: the caller says it"
+occurrence = 0
+classification = "equivalent"
+reason = """
+The question is whether the text has a file name. Either all tokens have one or
+none has, so the second token answers it like the first. A text that is nested
+too deeply has more than one token.
 """

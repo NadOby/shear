@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 
-_LOOP = "SHEAR has no loops. A function calls itself with the next values"
-_OPERATOR = "SHEAR has no division. Write a function that subtracts again and again, and counts"
+_LOOP = ("SHEAR has no loops. Write a second function below this one, not inside it, that calls itself with the next values. "
+         "To add up a list: 'fn add_all(items, i, result):' with the line "
+         "'add_all(items, i + 1, result + items[i]) if i < len(items) else result', and call add_all(items, 0, 0)")
+_OPERATOR = ("SHEAR has no division. For a from 0 and b from 1 on, write 'fn divided(a, b):' with the line "
+             "'0 if a < b else 1 + divided(a - b, b)'")
 _MUTABLE = "a name for a value is 'let NAME = VALUE'. It never changes"
 _LENGTH = "the length is len(VALUE)"
 _APPEND = "a list never changes. A new one with an item more is [...LIST, ITEM]"
@@ -54,7 +57,8 @@ NAMES = {
 
 CHARACTERS = {
     "/": _OPERATOR,
-    "%": "SHEAR has no '%'. The remainder is what is left when a function subtracts again and again",
+    "%": ("SHEAR has no '%'. For a from 0 and b from 1 on, write 'fn remainder(a, b):' with the line "
+          "'a if a < b else remainder(a - b, b)'"),
     "&": "write 'and'",
     "!": "write 'not'",
     "'": _TEXT,
@@ -65,7 +69,13 @@ CHARACTERS = {
 OUTSIDE = dict.fromkeys(("let", "var", "const"), "outside functions, a fixed value is a function: 'fn NAME(): VALUE', "
                         "with VALUE on its own line")
 
-SIGNS = {"brace": "{", "equals": "=", "colon": ":"}
+SIGNS = {"brace": "{", "equals": "=", "paren": "(", "dots": "..", "colon": ":"}
+INSIDE = ("a function cannot be inside another one. Move it below this function, to the left edge without spaces before "
+          "'fn NAME(PARAMETERS):', and give it all that it uses as parameters")
+IF = "an if inside a line is 'A if CONDITION else B', without 'then'"
+JOIN = "'+' is for numbers. Write [x, y, ...REST] instead of [x, y] + REST"
+LAST = ("a block ends with its result, and a name is gone when its block ends. Write the value without 'let NAME ='. "
+        "To choose a value, write 'let NAME = A if CONDITION else B'")
 BLOCK = "a block starts after ':' on the next line, 4 spaces further right, without '{' and '}'"
 
 OPERATORS = {

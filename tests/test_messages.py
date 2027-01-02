@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import re
 import sys
 import time
 import unittest
@@ -14,10 +15,11 @@ from unittest import mock
 from shear import ContractRejected, EntityID, Runtime, contracts, facts
 from shear.command import main
 from shear.constraints import Named
-from shear.lang import load
+from shear.lang import load, run
 from shear.problems import Problem, certain_failures, of_error, of_program
 from shear.relations import relation_of
 from shear.syntax import SourceError, hints, parse, parser
+from shear.syntax.lexer import tokenize
 from shear.syntax.parser import _Parser, parse_source
 
 EVENT = "type Event =\n    Add(n: int)\n    Stop\n\n"
@@ -140,9 +142,119 @@ class Hints(unittest.TestCase):
         self.assertEqual([], refused("fn f(print):\n    print\n"))
 
     def test_characters_of_other_languages(self):
-        for text, column, hint in (("a / 2", 7, "no division"), ("a % 2", 7, "The remainder is what is left"), ("a && a", 7, "'and'"),
+        for text, column, hint in (("a / 2", 7, "no division"), ("a % 2", 7, "'a if a < b else remainder(a - b, b)'"), ("a && a", 7, "'and'"),
                                    ("!a", 5, "'not'"), ("'x'", 5, "double quotes"), ("a; a", 6, "own line")):
             self.assertSays(f"fn f(a):\n    {text}\n", 2, column, f"unexpected character {text[column - 5]!r}", hint)
+
+    def test_a_wrong_character_hides_no_other_problem(self):
+        percent = "unexpected character '%'"
+        for text, wanted in (
+            # What comes before it in the same function, and what other functions have.
+            ("fn f(a: No):\n    a % 2\n\nfn g(a):\n    b\n", [(1, 9, "unknown type 'No'"), (2, 7, percent), (5, 5, "unknown name 'b'")]),
+            # What comes after it may only follow from it.
+            ("fn f(a):\n    let b = a % 2\n    b + c\n\nfn g(a):\n    a\n", [(2, 15, percent)]),
+            # One for each line, and the line may open or close anything.
+            ("fn f(a):\n    f(a % 2 % 3)\n    f([a,\n       a % 2])\n\nfn g(a):\n    b\n",
+             [(2, 9, percent), (4, 10, percent), (7, 5, "unknown name 'b'")]),
+            ("fn f(a):\n    f(a % 2)\n\nfn g(a):\n    b\n", [(2, 9, percent), (5, 5, "unknown name 'b'")]),
+            ("type T =\n    % A\n\nfn g(a):\n    b\n", [(2, 5, percent)]),
+            ("% a\nfn g(a):\n    b\n", [(1, 1, percent), (3, 5, "unknown name 'b'")]),
+            ("fn g(a):\n    b\n%", [(2, 5, "unknown name 'b'"), (3, 1, percent)]),
+            # A bracket that stays open hides no later declaration, and a name of a line that is left out is not unknown.
+            ("fn f(n):\n    g([\n        'a',\n        'b'], n)\n\nfn g(a, n):\n    n\n\nfn h(a):\n    b\n",
+             [(3, 9, "unexpected character \"'\""), (4, 9, "unexpected character \"'\""), (10, 5, "unknown name 'b'")]),
+            ("fn f(a):\n    f([\n        a\n    ]) % 2\n    a\n\nfn g(a):\n    b\n", [(4, 8, percent), (8, 5, "unknown name 'b'")]),
+            ("fn g(a):\n    f(a) + b\n\nfn %f(a):\n    a\n", [(4, 4, percent)]),
+            ("fn g(a):\n    f(a)\n\n%fn f(a):\n    a\n\nfn h(a):\n    b\n", [(4, 1, percent), (8, 5, "unknown name 'b'")]),
+            ("fn g(a: T):\n    a\n\ntype %T =\n    A\n", [(4, 6, percent)]),
+            ("fn g(a):\n    c = a\n\ncell %c: int = 0\n", [(4, 6, percent)]),
+            ("fn g(a):\n    foo(a)\n\nfn fo%o(a):\n    a\n", [(4, 6, percent)]),
+            # What the line closed stays closed, also if it opened as much again.
+            ("fn f(a):\n    f([a,\n       a]) + f([a % 2\n\ndef g(a):\n    a\n",
+             [(3, 19, percent), (5, 1, "expected a 'type', 'record', 'cell' or 'fn' declaration, found 'def'")]),
+            ("% a\nfn g(a):\n", [(1, 1, percent), (3, 1, "expected an indented block")]),
+            # A name that the character touches belongs to it.
+            ("fn f(a):\n    f'x'\n", [(2, 6, "unexpected character \"'\"")]),
+            ("fn f(a):\n    b % 2\n", [(2, 5, "unknown name 'b'"), (2, 7, percent)]),
+            # A bracket at the left edge may close one that was left out, and nothing else there does.
+            ("fn f(a):\n    f(['x', [\n        1\n]])\n\nfn g(a):\n    b\n", [(2, 8, "unexpected character \"'\""), (7, 5, "unknown name 'b'")]),
+            ("fn f(a):\n    a % {\n        a\n}\n\nfn g(a):\n    b\n", [(2, 7, percent), (7, 5, "unknown name 'b'")]),
+            ("fn f(a):\n    f('x', (\n        1\n))\n", [(2, 7, "unexpected character \"'\"")]),
+            ("fn f(a):\n    a % 2\n(a)\n", [(2, 7, percent), (3, 1, "expected a 'type', 'record', 'cell' or 'fn' declaration, found '('")]),
+            ("fn f(a):\n    a % 2\n\"]\"\n", [(2, 7, percent), (3, 1, "expected a 'type', 'record', 'cell' or 'fn' declaration, found ']'")]),
+            ("fn f(a):\n    a % 2\n\nfn g(a):\n    a\n]\n",
+             [(2, 7, percent), (6, 1, "expected a 'type', 'record', 'cell' or 'fn' declaration, found ']'")]),
+            # A bracket that is open in a later declaration.
+            ("fn f(a):\n    a % 2\n\nfn g(a):\n    f((a\n\nfn h(a):\n    b\n",
+             [(2, 7, percent), (7, 1, "expected ')'"), (8, 5, "unknown name 'b'")]),
+            # Another error of a token ends the reading, with what was found before.
+            ("fn f(a):\n    a % 2\n\nfn g(a):\n    \"x\n", [(2, 7, percent), (5, 5, "unterminated or invalid string")]),
+        ):
+            with self.subTest(text):
+                self.assertEqual(wanted, [one[:3] for one in refused(text)])
+
+    def test_a_wrong_character_in_one_of_several_files(self):
+        with self.assertRaises(SourceError) as caught:
+            parse_source([("one.sr", "fn f(a):\n    b\n"), ("two.sr", "fn g(a):\n    a % 2\n"), ("three.sr", "fn h(a):\n    c\n")])
+        self.assertEqual([("one.sr", 2), ("two.sr", 2), ("three.sr", 2)],
+                         [(one.file, one.line) for one in (caught.exception, *caught.exception.others)])
+        for last, line in (("5\n", 1), ("]\n", 1), ("fn g(a):\n    \"\n", 2)):  # a file begins anew, also after an error that ends the reading
+            with self.subTest(last), self.assertRaises(SourceError) as caught:
+                parse_source([("one.sr", "fn f(a):\n    a % 2"), ("two.sr", last)])
+            self.assertEqual([("one.sr", 2), ("two.sr", line)],
+                             [(one.file, one.line) for one in (caught.exception, *caught.exception.others)])
+        with self.assertRaises(SourceError) as caught:
+            parse_source([("one.sr", "fn f(a):\n    a % 2\n    \"\n")])
+        self.assertEqual([2, 3], [one.line for one in (caught.exception, *caught.exception.others)])
+
+    def test_a_wrong_character_and_deep_nesting(self):
+        percent, deep = "fn f(a):\n    a % 2\n", f"fn g(a):\n    {'(' * 6000}1{')' * 6000}\n"
+        for text, line in ((percent + deep, 2), (deep + percent, 4)):
+            self.assertEqual([(line, 7, "unexpected character '%'")], [one[:3] for one in refused(text)])
+
+    def test_a_bracket_that_is_never_closed(self):
+        self.assertEqual([(2, 6, "'(' is never closed")], [one[:3] for one in refused("fn f(a):\n    f(a,\nfn g(a):\n    a\n")])
+
+    def test_many_open_brackets_take_little_time(self):
+        began = time.process_time()
+        with self.assertRaisesRegex(SourceError, "is never closed"):
+            tokenize("fn f(a):\n    " + "[\n" * 40000)
+        self.assertLess(time.process_time() - began, 5)  # it took 14 s when each line copied what is open
+
+    def test_a_function_inside_a_function(self):
+        for text, column, sign in (("fn g(b):\n        b", 8, "'('"), ("let g(b) = b", 10, "'='"), ("let rec g(b) = b", 13, "'='")):
+            self.assertSays(f"fn f(a):\n    {text}\n    a\n", 2, column, f"expected {sign}", "Move it below this function")
+        for text in ("let g 1", "let mut g = 1"):
+            self.assertIsNone(refused(f"fn f(a):\n    {text}\n    a\n")[0][3])
+        self.assertIsNone(refused("fn f(a):\n    fn[a]\n")[0][3])
+        self.assertSays("fn f(a):\n    let g = fn x: x\n    g(a)\n", 2, 16, "expected '('", "'fn(PARAMETERS): EXPRESSION'")
+
+    def test_a_function_value_with_a_block(self):
+        self.assertSays("fn f(a):\n    let g = fn(b):\n        b\n    g(a)\n", 2, 19, "unexpected newline", "Move it below this function")
+
+    def test_a_list_as_a_parameter(self):
+        self.assertSays("fn f(a: int...) -> int:\n    1\n", 1, 12, "expected ')'", "record NAME(items: TYPE...)")
+        self.assertSays("fn f(a: int..5) -> int:\n    1\n", 1, 12, "expected ')'", "'int in 0..5'")
+
+    def test_a_let_at_the_end_of_a_block(self):
+        self.assertSays("fn f(a):\n    if a:\n        let b = 1\n    else:\n        2\n", 3, 9, "a let must be followed by a statement",
+                        "'let NAME = A if CONDITION else B'")
+
+    def test_if_with_then(self):
+        self.assertSays("fn f(a):\n    let b = if a then 1 else 2\n    b\n", 2, 13, "unexpected 'if'", "'A if CONDITION else B'")
+        self.assertSays("fn f(a):\n    if a then 1 else 2\n", 2, 10, "expected ':'", "'A if CONDITION else B'")
+        self.assertIsNone(refused("fn f(a):\n    (else)\n")[0][3])
+
+    def test_the_functions_that_hints_show(self):
+        text = ""
+        for hint in (hints.CHARACTERS["%"], hints.CHARACTERS["/"], hints.NAMES["for"]):
+            head, line = re.search(r"'(fn .*?:)' with the line '(.*?)'", hint).groups()
+            text += f"{head}\n    {line}\n\n"
+        runtime = Runtime(load(parse(text)))
+        self.assertEqual(9, run(runtime, EntityID("add_all"), (2, 3, 4), 0, 0))
+        for a in range(8):
+            for b in (1, 2, 5):
+                self.assertEqual((a % b, a // b), tuple(run(runtime, EntityID(name), a, b) for name in ("remainder", "divided")))
 
     def test_types_of_other_languages(self):
         for name, hint in (("list", "the type of a list is 'tuple'"), ("string", "'str'"), ("float", "whole numbers"),
@@ -428,6 +540,32 @@ class Check(unittest.TestCase):
         status, _, err = self.run_("g", '[["a", 1], ["b", 0]]', a=head.replace("f(a: int) -> Runs", "g(a: Runs)") + "a\n")
         self.assertEqual(3, status)
         self.assertIn('gets tuple; item [1] is tuple, not Run; item [1] is 0, not int in 1..', err)
+
+    def test_a_called_function_without_a_result_type(self):
+        text = "record R(items: int...)\n\nfn f(a: R) -> R:\n    g(a, [])\n\nfn g(a, b){}:\n    b\n"
+        _, _, err = self.run_("--check", a=text.format(""))
+        self.assertIn("a.sr: line 4, column 5: f promises R and returns anything\n    hint: g does not say what it gives. ", err)
+        # Following the hint is enough.
+        self.assertEqual((0, ""), self.run_("--check", a=text.replace("g(a, b)", "g(a: R, b: R)").format(" -> R"))[::2])
+        self.assertIn("Leave out '-> TYPE' here too, or write it where g is declared", err)
+        self.assertEqual((0, ""), self.run_("--check", a=text.format("").replace(" -> R", ""))[::2])
+        # An argument has no type here that could be left out.
+        _, _, err = self.run_("--check", a="fn h(n: int) -> int:\n    n\n\nfn g(a):\n    a\n\nfn f(a):\n    h(g(a))\n")
+        self.assertIn("hint: g does not say what it gives. ", err)
+        self.assertIn("Write '-> TYPE' where g is declared", err)
+        # It is not about a result that comes from elsewhere.
+        _, _, err = self.run_("--check", a="fn f(a) -> int:\n    a\n")
+        self.assertIn("hint: nothing says what this value is", err)
+
+    def test_lists_with_plus(self):
+        for sides in ("[a] + f(a)", "f(a) + [a]", "a + [1]", "[...a, 1] + a", "[] + a"):
+            with self.subTest(sides):
+                status, _, err = self.run_("--check", a=f"fn f(a):\n    {sides}\n")
+                self.assertEqual(1, status)
+                self.assertEqual("a.sr: line 2, column 5: '+' gets a list in f\n"
+                                 "    hint: '+' is for numbers. Write [x, y, ...REST] instead of [x, y] + REST\n", err)
+        for fine in ("len([a]) + 1", "a - 1", "[a + 1]", "a + 1"):
+            self.assertEqual((0, ""), self.run_("--check", a=f"fn f(a):\n    {fine}\n")[::2])
 
     def test_a_wrong_number_of_arguments_without_types(self):
         text = "fn scan(items, i, total):\n    total\n\nfn none_of():\n    1\n\nfn f(a):\n    scan(a, [], scan(a, 1)) + none_of(2)\n"

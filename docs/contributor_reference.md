@@ -227,7 +227,9 @@ semantic and security gates.
   `syntax/hints.py` holds what to write instead of a word of another language. A new first mistake that a user or an
   agent makes gets its hint there, and a case in `tests/test_messages.py`.
 - `language.sr`: what `python3 -m shear --language` prints. It is also all that a model knows about SHEAR in a
-  usability trial, so it stays below 4,500 characters.
+  usability trial, so it stays below 6,000 characters. It teaches with whole examples, because small models learned
+  little from rules in sentences. The examples at its end helped most at the first
+  attempt. [#375](https://github.com/NadOby/shear/issues/375) has the numbers and their limits.
 - `tools/usability/`: the usability trial. `tasks.py` holds the tasks with their hidden cases, and
   `python3 -m tools.usability.trial --model NAME` lets a model of ollama write the programs. The workflow
   `usability.yml` runs it by hand, one job for each model, so that it is fetched once. Its results decide no merge,
