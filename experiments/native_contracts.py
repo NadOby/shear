@@ -202,15 +202,23 @@ def plain(fact):
         tuple(one for one in facts.opened(fact) if one.kind == "tuple")))
 
 
+def refuse_checked_calls(state, names):
+    """Refuse a function with ``on_unknown: check``. Its calls may have to be checked when they happen, and the
+    instructions do not say so. Whoever passes instructions to a translator asks this before."""
+    lenient = contracts.program_of(state).lenient
+    for name in names:
+        if name in lenient:
+            raise ValueError(f"{name.value} allows calls that are not proven")
+
+
 def limits(state, names):
     """The proven limits of ``names``, which are entities of the loaded program ``state``."""
     failures = contracts.check_state(state)
     if failures:
         raise ValueError(f"not proven: {failures[0]}")
     program, found = contracts.program_of(state), {}
+    refuse_checked_calls(state, names)
     for name in names:
-        if name in program.lenient:
-            raise ValueError(f"{name.value} allows calls that are not proven")
         callee = program.callee(name)
         if not callee.typed:
             continue

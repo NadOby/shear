@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
-from itertools import count, product
+from itertools import count, groupby, product
 from threading import Lock
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping
@@ -174,8 +174,8 @@ def _fact_text(fact: Fact) -> str:
     return "anything" if set(fact) == set(ANY) else " | ".join(texts[:6]) + (" | ..." if len(texts) > 6 else "")
 
 
-def _meant(whole: facts.Tuple, constraint: Constraint, types: Types) -> Constraint | None:
-    """The shape of a type that a list certainly has in mind, or None if that is not certain."""
+def _shapes(constraint: Constraint, types: Types) -> list[Constraint]:
+    """The types of lists that a type allows, each shape of its own."""
 
     todo, seen, lists = [constraint], set(), []
 
@@ -194,16 +194,25 @@ def _meant(whole: facts.Tuple, constraint: Constraint, types: Types) -> Constrai
         elif "tuple" in facts.kinds(types.fact(one)):
             lists.append(one)
 
+    return lists
+
+
+def _meant(whole: facts.Tuple, lists: list[Constraint], types: Types) -> Constraint | None:
+    """The one of these shapes that a list certainly has in mind, or None if that is not certain."""
+
     if len(lists) == 1:
         return lists[0]
 
     def first(one: Constraint, wanted: type[Constraint]) -> list[ConstraintResult]:
-        parts = one.parts if isinstance(one, AllOf) else ()
-        return [facts.judge(whole.part(0), part.part, types) for part in parts
-                if isinstance(part, Part) and part.at == 0 and isinstance(part.part, wanted)]
+        return [facts.judge(whole.part(0), part, types) for part in _first(one, wanted)]
 
     possible = [one for one in lists if VIOLATED not in first(one, Constraint)]
     named = [one for one in possible if SATISFIED in first(one, OneOf)]
+
+    if lists and not possible and whole.items and all(_first(one, OneOf) for one in lists):  # no shape has this name
+        names = (value for one in lists for part in _first(one, OneOf) for value in part.values)
+        return Part(0, AnyOf(*map(OneOf, sorted(set(names), key=repr))))
+
     # A shape with optional fields is there once for each length. Other shapes with one name have to be told apart.
     parts = sorted(({part for part in one.parts if not isinstance(part, Length)} for one in named), key=len)
 
@@ -213,23 +222,101 @@ def _meant(whole: facts.Tuple, constraint: Constraint, types: Types) -> Constrai
     return max(named, key=lambda one: len(one.parts))
 
 
-def _wrong_item(fact: Fact, constraint: Constraint, types: Types, deeper: int = 3) -> WrongItem | None:
-    """Which item of a list breaks its type, if the list is known well enough to say it."""
+def _first(shape: Constraint, wanted: type[Constraint]) -> list[Any]:
+    """What a shape says about its first item, if it is of this kind."""
+
+    parts = shape.parts if isinstance(shape, AllOf) else ()
+    return [part.part for part in parts if isinstance(part, Part) and part.at == 0 and isinstance(part.part, wanted)]
+
+
+def _place_text(path: tuple[int | None, ...]) -> str:
+    """Where an item stands, from outside to inside. None is an item at an unknown place."""
+
+    found: list[str] = []
+
+    for unknown, places in groupby(path, lambda at: at is None):
+        steps = [f"[{at}]" for at in places]
+
+        if unknown:
+            found += ["an item"] * len(steps)
+        elif len(steps) > 8:
+            found.append(f"item {''.join(steps[:3])}...{''.join(steps[-3:])}, {len(steps)} lists deep,")
+        else:
+            found.append("item " + "".join(steps))
+
+    return " of ".join(reversed(found))
+
+
+def _parts(value: Any, most: int) -> int:
+    """How many parts a value has, lists and their items, or ``most`` if it has more."""
+
+    todo, count = [value], 0
+
+    while todo and count < most:
+        one = todo.pop()
+        count += 1
+
+        if isinstance(one, Exact):
+            todo.append(one.value)
+        elif isinstance(one, facts.Tuple):
+            todo += one.items
+        elif isinstance(one, tuple):
+            todo += one[:most]
+
+    return count
+
+
+def _wrong_item(fact: Fact, constraint: Constraint, types: Types) -> WrongItem | None:
+    """Which item of a list breaks its type, if the list is known well enough to say it.
+
+    In lists inside each other, the text has the first step and the last one. All between say the same.
+    The last one is not the innermost if there is too much to look at.
+    """
+
+    path: tuple[int | None, ...] = ()
+    steps: list[str] = []
+    wanted: Constraint | None = None
+    got: tuple[str, ...] = ()
+
+    left = ITEM_PARTS
+
+    while left or len(path) < 3:  # each step looks at all that is inside
+        left -= _parts(fact, left)
+        found = _one_wrong(fact, constraint, types)
+
+        if found is None:
+            break
+
+        at, says, fact, wanted = found
+
+        if wanted is None:  # no item is there, or none should be
+            steps.append(f"; {_place_text((*path, at))} {says}")
+            return WrongItem("".join(dict.fromkeys((steps[0], steps[-1]))), path)
+
+        path = (*path, at)
+        steps.append(f"; {_place_text(path)} {says}")
+        constraint, got = wanted, facts.kinds(fact)
+
+    return WrongItem("".join(dict.fromkeys((steps[0], steps[-1]))), path, wanted, got) if steps else None
+
+
+def _one_wrong(fact: Fact, constraint: Constraint, types: Types) -> tuple[int | None, str, Fact, Constraint | None] | None:
+    """The place of a wrong item, or None for one of many, what to say about it, what it is, and what it should be."""
 
     failed, ways = facts.failing(fact, constraint, types), facts.opened(fact)
     whole = facts.as_tuple(ways[0]) if len(ways) == 1 else None
 
-    if whole is None or not deeper:
+    if whole is None:
         return None
 
     if isinstance(failed, (Named, AnyOf)):
-        if (meant := _meant(whole, failed, types)) is None:
+        if (meant := _meant(whole, _shapes(failed, types), types)) is None:
             return None
 
         failed = facts.failing(fact, meant, types)
 
     if isinstance(failed, Length) and failed.max is not None and len(whole.items) > failed.max:
-        return WrongItem(f"; item [{failed.max}] is too much")
+        return failed.max, "is too much", fact, None
 
     if not isinstance(failed, (Part, Rest)):
         return None
@@ -240,21 +327,14 @@ def _wrong_item(fact: Fact, constraint: Constraint, types: Types, deeper: int = 
         item = whole.part(at)
 
         if not item and isinstance(failed, Part):
-            return WrongItem(f"; item [{at}] is missing")
+            return at, "is missing", fact, None
 
         result = facts.judge(item, failed.part, types) if item else SATISFIED
 
         if result is not SATISFIED:
-            sure = at < len(whole.items)
-            which = f"item [{at}]" if sure else "an item"
             wanted, given = _type_text(failed.part), _fact_text(item)
-            says = f"; {which} is {given}, not {wanted}" if result is VIOLATED else f"; {which} needs {wanted} and gets {given}"
-            inner = _wrong_item(item, failed.part, types, deeper - 1)
-
-            if inner is None:
-                return WrongItem(says, (at if sure else None,), failed.part, facts.kinds(item))
-
-            return replace(inner, text=says + inner.text, path=(at if sure else None, *inner.path))
+            says = f"is {given}, not {wanted}" if result is VIOLATED else f"needs {wanted} and gets {given}"
+            return at if at < len(whole.items) else None, says, item, failed.part
 
     return None
 
@@ -505,6 +585,7 @@ Scope = Mapping[str, int]
 Store = Mapping[int, Any]
 PLAIN = {type(None), bool, int, str}
 _REMEMBERING = Lock()
+ITEM_PARTS = 6000  # parts of lists inside each other that are looked at for the innermost wrong item
 REMEMBERED = 1024  # arguments that are known to fit, for one program
 LEARNING = 12  # nested conditions that are looked into
 RELATIONS = -1  # the key in a store for what is known between integers

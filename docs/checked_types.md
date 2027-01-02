@@ -183,6 +183,14 @@ A fact that does not apply is left out. The text of the exception says the same 
     count of take needs int in 0.. and gets int in -1.. (at main/0.4)
     pick needs i < len(items), but i is 5; len(items) is 2 (at main/0.0)
 
+If a list breaks its type, the text also says which item does. `item [1][2]` is item 2 of item 1. For lists
+inside each other it gives the outermost wrong item and the innermost one, and leaves out those in between,
+because they only repeat that the item is wrong. Each step looks at all that is inside, so in large data the search
+ends before the innermost one, and names the last one it found:
+
+    s of area needs Shape and gets tuple; item [0] is "Circle", not "circle" | "dot" (at area/0.0)
+    l of total needs Links and gets tuple; item [2] is tuple, not Links; item [2][2][1] is "x", not int (at total/0.0)
+
 ## 6. Limits
 
 - Closures and other function values have no types. Applying one returns anything.

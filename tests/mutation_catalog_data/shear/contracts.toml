@@ -1,4 +1,4 @@
-source_blob = "4e033b7bf913041d0a0b0bf35b6da631e2249b2d"
+source_blob = "e7681f55f2ec38a002a79e872ffb5aec360526d0"
 
 [[survivor]]
 kind = "constant"
@@ -259,6 +259,16 @@ asks for its place.
 
 [[survivor]]
 kind = "constant"
+source = "ITEM_PARTS = 6000  # parts of lists inside each other that are looked at for the innermost wrong item"
+occurrence = 0
+classification = "unspecified"
+reason = """
+The exact limit is not specified. That there is one, and that the message then names
+an outer item, is specified.
+"""
+
+[[survivor]]
+kind = "constant"
 source = "REMEMBERED = 1024  # arguments that are known to fit, for one program"
 occurrence = 0
 classification = "unspecified"
@@ -301,24 +311,6 @@ occurrence = 0
 classification = "equivalent"
 reason = """
 There are no expressions here, so it does not matter how many of them exist.
-"""
-
-[[survivor]]
-kind = "arithmetic"
-source = "inner = _wrong_item(item, failed.part, types, deeper - 1)"
-occurrence = 0
-classification = "unspecified"
-reason = """
-How deep a message goes into a list is not specified. That it ends is.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "inner = _wrong_item(item, failed.part, types, deeper - 1)"
-occurrence = 0
-classification = "unspecified"
-reason = """
-How deep a message goes into a list is not specified. That it ends is.
 """
 
 [[survivor]]

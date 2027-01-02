@@ -20,6 +20,7 @@ from .lang import (
     NODE_KINDS,
     LanguageError,
     _decode,
+    _plain,
 )
 from .relations import Relation, relation_of
 from .values import Value
@@ -81,7 +82,7 @@ def lower(node: Relation) -> Chunk:
         code = [
             (
                 "ARG",
-                _decode(node.payload),
+                _plain(node.payload),
             )
         ]
 
@@ -307,7 +308,7 @@ def lower(node: Relation) -> Chunk:
         ]
 
     elif kind == "closure":
-        payload = _decode(node.payload)
+        payload = _plain(node.payload)
         code = [
             (
                 "CLOSURE",
@@ -343,7 +344,7 @@ def _lower_activation(
     """Lower ``activate`` or ``trial``."""
 
     roles = node.roles
-    payload = _decode(node.payload)
+    payload = _plain(node.payload)
     entries = tuple(payload["links"])
     values = roles["values"]
     code: list[Instruction] = []

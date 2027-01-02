@@ -34,7 +34,7 @@ def _callable(value: Any) -> EntityID | Closure | None:
 def _function(owner: EntityID, params: Any, body: Any) -> Function:
     params, body = _decode(params), _decode(body)
 
-    if not isinstance(params, tuple):
+    if not isinstance(params, tuple) or isinstance(params, CanonicalNode):
         raise LanguageError(
             f"{owner.value}: function parameters must be a tuple"
         )
@@ -59,12 +59,12 @@ def _closure(
 ) -> Closure:
     params, capture_names = _decode(params), _decode(capture_names)
 
-    if not isinstance(params, tuple):
+    if not isinstance(params, tuple) or isinstance(params, CanonicalNode):
         raise LanguageError(
             f"{owner.value}: closure parameters must be a tuple"
         )
 
-    if not isinstance(capture_names, tuple):
+    if not isinstance(capture_names, tuple) or isinstance(capture_names, CanonicalNode):
         raise LanguageError(
             f"{owner.value}: closure captures must be a tuple"
         )

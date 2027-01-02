@@ -46,6 +46,15 @@ class ParseFiles(unittest.TestCase):
         runtime = Runtime(load(parse_files([("even.sr", even), ("odd.sr", odd)])))
         self.assertIs(True, run(runtime, EntityID("even"), 6))
 
+    def test_a_local_name_that_another_file_declares(self):
+        both = ("a.sr", "\nfn f(size):\n    size\n"), ("b.sr", "# The size.\n\ncell size: int = 1\n")
+        for files in (both, both[::-1]):
+            error = self.refused(*files)
+            self.assertEqual(("a.sr", 2, 6), (error.file, error.line, error.column))
+            self.assertEqual("'size' is both a local and a global name, declared in b.sr, line 3", error.message)
+        error = self.refused(("a.sr", "fn f(size):\n    size\n\ncell size: int = 1\n"))
+        self.assertEqual("'size' is both a local and a global name", error.message)
+
     def test_the_files_are_read_in_the_order_given(self):
         bad = ("z.sr", "fn f(:"), ("a.sr", "fn g(:")
         self.assertEqual("z.sr", self.refused(*bad).file)
