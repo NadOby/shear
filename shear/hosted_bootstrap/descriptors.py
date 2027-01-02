@@ -23,8 +23,8 @@ from typing import Any
 
 from ..canonical import CanonicalNode
 from ..examples.compiler_source import NODE_LOWERED
-from ..identity import EntityID, StateID, VersionID
-from ..lang import INVALID_KIND, NODE_KINDS, _decode
+from ..identity import EntityID
+from ..lang import INVALID_KIND, NODE_KINDS, _decode, _plain
 from ..operations import OPERATIONS, Shape
 from ..relations import Relation, relation_of
 from ..state import State
@@ -147,38 +147,6 @@ def _items(value: Any) -> tuple | None:
         return value[2] if value[1] == "tuple" else None
 
     return value if isinstance(value, tuple) else None
-
-
-def _plain(value: Any) -> Any:
-    """A canonical value as the plain Python value it encodes."""
-
-    if isinstance(value, CanonicalNode):
-        tag, payload = value[1], value[2]
-
-        if tag == "entity_id":
-            return EntityID(payload)
-
-        if tag == "version_id":
-            return VersionID(payload)
-
-        if tag == "state_id":
-            return StateID(payload)
-
-        if tag == "tuple":
-            return tuple(_plain(item) for item in payload)
-
-        if tag == "list":
-            return [_plain(item) for item in payload]
-
-        if tag == "map":
-            return {_plain(key): _plain(item) for key, item in payload}
-
-        return value
-
-    if isinstance(value, tuple):
-        return tuple(_plain(item) for item in value)
-
-    return value
 
 
 def decode_chunk(result: Any) -> tuple:

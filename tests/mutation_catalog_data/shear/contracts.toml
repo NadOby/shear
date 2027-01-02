@@ -1,4 +1,4 @@
-source_blob = "4e033b7bf913041d0a0b0bf35b6da631e2249b2d"
+source_blob = "66bb7e9bd514784859631e9147207571ccd783d5"
 
 [[survivor]]
 kind = "constant"
@@ -301,24 +301,6 @@ occurrence = 0
 classification = "equivalent"
 reason = """
 There are no expressions here, so it does not matter how many of them exist.
-"""
-
-[[survivor]]
-kind = "arithmetic"
-source = "inner = _wrong_item(item, failed.part, types, deeper - 1)"
-occurrence = 0
-classification = "unspecified"
-reason = """
-How deep a message goes into a list is not specified. That it ends is.
-"""
-
-[[survivor]]
-kind = "constant"
-source = "inner = _wrong_item(item, failed.part, types, deeper - 1)"
-occurrence = 0
-classification = "unspecified"
-reason = """
-How deep a message goes into a list is not specified. That it ends is.
 """
 
 [[survivor]]

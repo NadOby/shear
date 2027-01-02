@@ -24,9 +24,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..canonical import canonical_equal, canonicalize
 from ..identity import EntityID
 from ..instructions import INSTRUCTIONS, Instruction, stack_effect
-from ..lang import NODE_KINDS, _definition_of
+from ..lang import NODE_KINDS, _decode, _definition_of
 from ..operations import OPERATIONS
 from ..relations import relation_of
 from ..state import State
@@ -176,7 +177,9 @@ def _check(
         _check_linked(opcode, entry, index, operands[index], targets, reject)
 
     for index in entry.names:
-        if not isinstance(operands[index], str):
+        if not isinstance(operands[index], str) and not (
+            opcode == "ARG" and node.kind == "arg" and _as_written(operands[index], node.payload)
+        ):
             raise reject(f"{opcode} needs a name")
 
     if entry.counted is not None:
@@ -195,7 +198,7 @@ def _check(
         ):
             raise reject(f"{opcode} disagrees with the node's {role}")
 
-    _check_shapes(opcode, operands, reject)
+    _check_shapes(opcode, operands, node, reject)
 
     return entry
 
@@ -231,12 +234,23 @@ def _check_linked(
         raise reject(f"{opcode} names a target that is not linked")
 
 
-def _check_shapes(opcode: str, operands: tuple, reject: Any) -> None:
+def _as_written(operand: Any, part: Any) -> bool:
+    """Whether the compiler passed on what the node says. A program can build code with a name that is no text. The
+    node is then wrong and not the compiler, and the machine says so where the code is reached."""
+
+    try:
+        return canonical_equal(canonicalize(operand), canonicalize(part))
+    except (TypeError, ValueError):  # nothing that a program can hold
+        return False
+
+
+def _check_shapes(opcode: str, operands: tuple, node: Any, reject: Any) -> None:
     """The types of operands the table does not describe."""
 
     if opcode == "CLOSURE" and not all(
         isinstance(names, tuple) and all(isinstance(n, str) for n in names)
-        for names in operands[1:]
+        or node.kind == "closure" and _as_written(names, _decode(node.payload)[part])
+        for part, names in zip(("params", "captures"), operands[1:])
     ):
         raise reject("CLOSURE needs tuples of names")
 
@@ -246,7 +260,9 @@ def _check_shapes(opcode: str, operands: tuple, reject: Any) -> None:
     ):
         raise reject("CATCH needs None or a tuple of kinds")
 
-    if opcode in ("ACTIVATE", "TRIAL") and not _entries(operands[0]):
+    if opcode in ("ACTIVATE", "TRIAL") and not _entries(operands[0]) and not (
+        node.kind in ("activate", "trial") and _as_written(operands[0], _decode(node.payload)["links"])
+    ):
         raise reject(f"{opcode} needs (link, problem) entries")
 
     if opcode == "TRIAL" and not (

@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import itertools
+import sys
 import unittest
 from typing import Any
 
 from shear import EntityID, Runtime
-from shear.hosted_bootstrap import HostedSession
-from shear.lang import LanguageError, load, run
+from shear.bytecode import lower
+from shear.examples._support import program
+from shear.hosted_bootstrap import AdmissionRejected, HostedSession
+from shear.hosted_bootstrap.validation import validate_chunk
+from shear.lang import Function, LanguageError, _shown, load, run
+from shear.relations import relation_of
 from shear.runtime import ActivationRejected
 from shear.state import State
 from shear.syntax import parse, parse_files, render_program
@@ -148,6 +154,144 @@ class UpdatesTogether(unittest.TestCase):
 
     def test_cells_changed_inside_a_recursion_that_fails(self) -> None:
         self.check("counted", (3,), ("failed", 4), 4)
+
+
+class BuiltCode(unittest.TestCase):
+    def test_a_wrong_name_in_code_that_a_program_builds(self) -> None:
+        """The update is accepted, and the error comes where the code is reached. Both routes say the same."""
+
+        deep: Any = ()
+
+        for _ in range(5000):
+            deep = (deep,)
+
+        state = load(parse(
+            "fn g(x):\n    x\n\nfn id(x):\n    x\n\nfn f(body):\n"
+            "    let done = catch(activate(id = function([\"x\"], body)))\n    [done[0], catch(id(1))]\n"))
+        made = "function", ("lit", ("x",)), ("quote", ("lit", 1))
+
+        for body, kind in (
+            (("arg", 7), "unknown_name"),
+            (("arg", ""), "unknown_name"),
+            (("arg", deep), "unknown_name"),
+            (("closure", (7,), (), ("lit", 1)), "malformed"),
+            (("closure", ("a",), None, ("lit", 1)), "malformed"),
+            (("activate", 7, made), "malformed"),
+            (("activate", ("g", 7), made), "malformed"),
+            (("activate", deep, made), "malformed"),
+            (("trial", ("call", "g", ("lit", 1)), (), made), "malformed"),
+            (("trial", ("call", 7, ("lit", 1))), "malformed"),
+        ):
+            with self.subTest(body=body[0], kind=kind):
+                (one, _), (other, _) = both(state, "f", body)
+                self.assertEqual(one, other)
+                self.assertEqual(("ok", "failed", "language", kind), (one[0], one[1][0], *one[1][1][:2]))
+
+    def test_an_identity_or_a_function_as_a_name(self) -> None:
+        """An identity is no name, and no tuple of names. A function can hold what the host cannot print."""
+
+        state = load(parse("""fn g(x):
+    x
+
+fn id(x):
+    x
+
+fn made(body):
+    let done = catch(activate(id = function(["x"], body)))
+    [done[0], catch(id(1))]
+
+fn arg():
+    made(["arg", ref(g)])
+
+fn link():
+    made(["arg", linksof(made)[0][1]])
+
+fn params():
+    made(["closure", ref(g), [], ["lit", 1]])
+
+fn taken():
+    made(["closure", ["a"], ref(g), ["lit", 1]])
+
+fn links():
+    made(["activate", ref(g), ["function", ["lit", ["x"]], ["quote", ["lit", 1]]]])
+
+fn whole(inner):
+    made(["arg", function(["x"], inner)])
+"""))
+
+        for name, args, kind, says in (
+            ("arg", (), "unknown_name", "EntityID("),
+            ("link", (), "unknown_name", "EntityID("),
+            ("params", (), "malformed", "closure parameters must be a tuple"),
+            ("taken", (), "malformed", "closure captures must be a tuple"),
+            ("links", (), "malformed", ""),
+            ("whole", (("lit", 1),), "unknown_name", None),
+            ("whole", (("lit", 10 ** 5000),), "unknown_name", None),
+        ):
+            with self.subTest(name=name, says=says):
+                (one, _), (other, _) = both(state, name, *args)
+                self.assertEqual(one, other)
+                self.assertEqual(("ok", "failed", "language", kind), (one[0], one[1][0], *one[1][1][:2]))
+
+                if says is not None:  # the host cannot print the last one
+                    self.assertIn(says, repr(one))
+
+    def test_a_message_does_not_depend_on_the_host(self) -> None:
+        large = "a value that is too large to print"
+
+        def nested(levels: int) -> Any:
+            value: Any = 1
+
+            for _ in range(levels):
+                value = (value,)
+
+            return value
+
+        for value in (2 ** 2000 - 1, (1,) * 999, [1] * 999, dict.fromkeys(range(499)), nested(50), EntityID("g"),
+                      Function(("x",), ("lit", 1))):
+            self.assertEqual(repr(value), _shown(value))
+
+        for value in (2 ** 2000, -2 ** 2000, (1,) * 1000, [1] * 1000, dict.fromkeys(range(500)), nested(51), {1: 2 ** 2000},
+                      {2 ** 2000: 1}, Function(("x",), ("lit", 2 ** 2000)), Function(("x",), ("lit", nested(3000)))):
+            self.assertEqual(large, _shown(value))
+
+        limit = sys.get_int_max_str_digits()
+        self.addCleanup(sys.set_int_max_str_digits, limit)
+        sys.set_int_max_str_digits(640)
+        self.assertEqual(603, len(_shown(2 ** 2000 - 1)))
+
+    def test_the_compiler_may_not_change_a_wrong_name(self) -> None:
+        made = "function", ("lit", ("x",)), ("quote", ("lit", 1))
+        root = EntityID("f")
+
+        for body, others in (
+            (("arg", 7), (8, True, (7,), None, object())),
+            (("closure", 7, (), ("lit", 1)), (8, True, (7,), None, object())),
+            (("closure", ("a",), 7, ("lit", 1)), (8, True, (7,), None, object())),
+            (("activate", (7,), made), ((8,), (True,), 7, None, object())),
+            (("trial", ("call", "f", ("lit", 1)), (7,), made), ((8,), (True,), 7, None, object())),
+        ):
+            state = load(program({root: Function(("x",), body)}))
+            node = next(one for one in state.owned_children(root) if relation_of(state.values[one]).kind == body[0])
+            chunk = lower(relation_of(state.values[node]))
+            wrong = 7 if 7 in body else (7,)
+            places = [(at, part) for at, one in enumerate(chunk) for part, value in enumerate(one)
+                      if value == wrong or body[0] in ("activate", "trial") and one[0] == body[0].upper() and part == 1]
+            self.assertTrue(places, chunk)
+            validate_chunk(state, node, root, chunk)
+
+            for (at, part), name in itertools.product(places, others):
+                with self.subTest(body=body[0], name=name), self.assertRaises(AdmissionRejected):
+                    one = (*chunk[at][:part], name, *chunk[at][part + 1:])
+                    validate_chunk(state, node, root, (*chunk[:at], one, *chunk[at + 1:]))
+
+        # Only an ``arg`` can have such a name.
+        for value in (7, (1, 2), None):
+            state = load(program({root: Function(("x",), ("lit", value))}))
+            node = next(iter(state.owned_children(root)))
+
+            with self.assertRaises(AdmissionRejected):
+                validate_chunk(state, node, root, (("ARG", value), ("END",)))
 
 
 class FilesTogether(unittest.TestCase):

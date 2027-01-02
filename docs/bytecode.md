@@ -442,9 +442,9 @@ is called. For example:
 
 - Integers have 64 bits. `a <= b` stands for `a < b + 1`, so it is refused when `b` is the largest of
   them, 9223372036854775807. The same holds for `a > b`.
-- A function with `on_unknown: check` is refused where its contract is read for the translation
-  (`native_contracts.limits`). A translation that does not read contracts, as in
-  `experiments/native_programs.py`, does not make such a check and does not say so.
+- A function with `on_unknown: check` is refused, because its calls may have to be checked when they happen, and
+  native code does not do that. The instructions say nothing about contracts. So
+  whoever passes them to a translator calls `native_contracts.refuse_checked_calls` first.
 - Strings can be held and compared. Their length, items and parts are refused.
 - A function may call itself as the last thing it does, which is a loop. It may also wait for its
   own result when an argument shows how often that can happen, such as `n - 1` down to 0 or a part of a

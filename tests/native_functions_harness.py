@@ -22,6 +22,7 @@ from importlib import import_module, util
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from experiments.native_contracts import refuse_checked_calls
 from shear import EntityID, Runtime, StateID, VersionID, machine
 from shear.canonical import CanonicalNode, canonical_serialize, canonicalize
 from shear.hosted_bootstrap import HostedSession
@@ -85,6 +86,7 @@ class Program:
     """Admitted chunks of ``names``, and the same chunks under opaque names."""
 
     def __init__(self, state, names):
+        refuse_checked_calls(state, [*map(EntityID, names)])
         session = HostedSession(Runtime(state))
         session.prepare()
         self.runtime, self.functions = Runtime(state), {}
