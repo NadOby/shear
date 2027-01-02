@@ -83,6 +83,18 @@ class Search(_Walk):
     def related(self, kind: str, truth: bool, roles: Any, scope: Any, store: Any) -> Any:
         return store
 
+    # What a call promises about the names of its arguments.
+    def promised(self, *call: Any) -> facts.Fact:
+        found = super().promised(*call)
+        self.guarantees.clear()
+        return found
+
+    def promised_by(self, node: Any, store: Any) -> Any:
+        return store
+
+    def term(self, *question: Any) -> None:
+        return None
+
     def integers(self, node: Any, scope: Any, store: Any) -> Any:
         return store
 
@@ -247,6 +259,22 @@ class Shapes:
 
         return a == b or "kind" in (a[0], b[0]) and kind_of(a) == kind_of(b)
 
+    def both_inside(self, a: Union, b: Union, out: Union) -> bool:
+        """Whether the values that two unions share are in a third one."""
+
+        def shared(one: Shape, other: Shape) -> bool:
+            if not self.meet(one, other) or self.one_inside(other, out):
+                return True
+
+            if one[0] != "range" or other[0] != "range":
+                return False
+
+            low = max((low for low in (one[1], other[1]) if low is not None), default=None)
+            high = min((high for high in (one[2], other[2]) if high is not None), default=None)
+            return self.covered(low, high, [big for big in self.opened(out) if big[0] == "range"])
+
+        return all(self.one_inside(one, out) or all(shared(one, other) for other in b) for one in a)
+
     def single(self, union: Union) -> bool:
         if len(union) != 1 or union[0] == ANY:
             return False
@@ -347,6 +375,9 @@ class Shapes:
     def slice(self, whole: Union, start: Union, stop: Union, to_end: bool) -> Union:
         first, last = (one[0][1] if self.single(one) and one[0][0] == "range" and one[0][1] >= 0 else None for one in (start, stop))
         found = []
+
+        if any(len(one) == 1 and one[0][0] == "range" and below(one[0][2], 0) for one in (start, stop)):
+            return ()
 
         for one in self.opened(whole, True):
             if one[0] != "list":
@@ -550,6 +581,18 @@ class Writer:
                     del left[name]
                     found = True
 
+        for name, new in left.items():  # or at least which of its shapes it cannot have
+            old = self.shapes.opened(env[name][0], True)
+            some = tuple(one for one in old if any(self.shapes.meet(one, other) for other in self.shapes.opened(new, True)))
+            self.tries = TRIES
+
+            if len(some) < len(old):
+                proof = self.split(condition, not answer, name, some, env[name][0], env, None, DEEPEST)
+
+                if proof is not None:
+                    learned.append((name, some, proof))
+                    env = {**env, name: (some, env[name][1])}
+
         return "goes", self.code(node, step, env, tail), tuple(learned)
 
     def parts(self, nodes: Any, steps: Iterator[Step], env: Env) -> tuple[Any, ...]:
@@ -581,7 +624,7 @@ class Writer:
 
         if kind == "kept":  # either the shape or the value
             found = self.fact(step.fact)
-            return "plain", found if any(self.shapes.inside(one, found) for one in (computed, node[1])) else computed, parts
+            return "plain", found if self.shapes.both_inside(computed, node[1], found) else computed, parts
 
         return "plain", self.better(computed, step.fact), parts
 
@@ -619,9 +662,10 @@ class Writer:
             raise Unfound("a call with the wrong number of arguments")
 
         open_ = tuple(not self.shapes.inside(shape, needed) for shape, needed in zip(shapes, needs))
-        self.left_open += (("argument", target, at) for at, one in enumerate(open_) if one)
+        self.left_open += (("argument", step.last, target, at) for at, one in enumerate(open_) if one)
         inner: Env = {name: (shape, code) for name, shape, code in zip(names, shapes, nodes)}
-        kept = self.reason(requires, inner, env, ("requires", target), step)
+        # While an argument is open, the claim about it comes first.
+        kept = OPEN if any(open_) else self.reason(requires, inner, env, ("requires", step.last, target), step)
         found, promise = self.fact(step.fact), OPEN
 
         if not self.shapes.inside(result, found):
@@ -639,11 +683,11 @@ class Writer:
 
         out = shape_of(seen)
         open_ = not self.shapes.inside(out, self.ground[2][3])
-        self.left_open += [("result",)] * open_
+        self.left_open += [("result", step.last)] * open_
         inner = {**env, "result": (out, node)}
         # If the function has a name ``result`` of its own, it means another value in the condition.
         outer = env if "result" in env else None
-        return "end", seen, open_, self.reason(self.ground[2][5], inner, outer, ("guarantees",), step) if out else OPEN
+        return "end", seen, open_, self.reason(self.ground[2][5], inner, outer, ("guarantees", step.last), step) if out else OPEN
 
     def reason(self, condition: Any, names: Env, outer: Env | None, claim: tuple[Any, ...], step: Step) -> Any:
         """Why a condition holds."""
@@ -809,7 +853,10 @@ class Writer:
             _, low, high = one
             edges = {cut for _, start, end in others for cut in (start, None if end is None else end + 1) if cut is not None}
 
-            for some in (edges, {cut + more for cut in numbers for more in (0, 1)}):
+            few = None not in (low, high) and high - low < MANY
+            singles = {*range(low + 1, high + 1)} if few else set()
+
+            for some in (edges, {cut + more for cut in numbers for more in (0, 1)}, singles):
                 cuts = sorted(cut for cut in some if (low is None or low < cut) and (high is None or cut <= high))
 
                 if not cuts:
@@ -834,9 +881,11 @@ class Writer:
                          for start, end in zip(starts, (*cuts, top))]
                 yield ("lengths", (), tuple(cuts)), lists
 
-            for at, part in enumerate(items):
-                parts = self.shapes.opened(part, True)
-                wanted = joined(*(item(big, at) for big in others))
+            wants = [joined(*(item(big, at) for big in others)) for at in range(len(items))]
+
+            # A part that fits already says least about what does not.
+            for at in sorted(range(len(items)), key=lambda at: self.shapes.inside(items[at], wants[at])):
+                parts, wanted = self.shapes.opened(items[at], True), wants[at]
 
                 def whole(union: Union) -> Union:
                     return (("list", (top, rest, (*items[:at], union, *items[at + 1:]))),)

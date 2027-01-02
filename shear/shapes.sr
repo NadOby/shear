@@ -454,6 +454,32 @@ fn may_meet(a: Union, b: Union, types: Types, i: int in 0.., deep: int in 0..) -
     else:
         false
 
+# Whether the values that a and b both have are in `out`.
+fn both_in(a: Union, b: Union, out: Union, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(a):
+        let here = one_inside(a[i], out, types, deep - 1) or shared_in(a[i], b, out, types, 0, deep - 1)
+        here and both_in(a, b, out, types, i + 1, deep - 1)
+    else:
+        true
+
+fn shared_in(shape: Shape, b: Union, out: Union, types: Types, i: int in 0.., deep: int in 0..) -> bool:
+    if deep < 1:
+        false
+    elif i < len(b):
+        let other = b[i]
+        if not may_equal(shape, other, types, deep - 1) or one_inside(other, out, types, deep - 1):
+            shared_in(shape, b, out, types, i + 1, deep - 1)
+        elif shape[0] == "range" and other[0] == "range":
+            let low = other.low if at_least(other.low, shape.low) else shape.low
+            let high = other.high if at_most(other.high, shape.high) else shape.high
+            is_covered(low, high, out, types, 0, deep - 1) and shared_in(shape, b, out, types, i + 1, deep - 1)
+        else:
+            false
+    else:
+        true
+
 fn lists_meet(a: Items, b: Items, types: Types, deep: int in 0..) -> bool:
     if deep < 1:
         true
@@ -800,6 +826,13 @@ fn is_length(stop: Code, whole: Code, env: Env, deep: int in 0..) -> bool:
 
 # -- parts of a list. `first` and `last` are numbers, if they are known. `last` is "end" for the length of the list.
 
+fn is_negative(a: Union) -> bool:
+    if len(a) == 1:
+        let high = high_of(a[0])
+        high != none and high < 0
+    else:
+        false
+
 fn number_of(a: Union) -> int in 0.. | none:
     if len(a) == 1:
         let shape = a[0]
@@ -954,7 +987,8 @@ fn operation_in(kind: str, codes: Codes, parts: Parts, out: Union, env: Env, typ
     elif kind == "slice":
         if len(codes) == 3 and len(parts) == 3:
             let last = "end" if is_length(codes[2], codes[0], env, deep) else number_of(shape_of(parts[2]))
-            slices_in(shape_of(parts[0]), out, number_of(shape_of(parts[1])), last, types, 0, deep)
+            let never = is_negative(shape_of(parts[1])) or is_negative(shape_of(parts[2]))
+            never or slices_in(shape_of(parts[0]), out, number_of(shape_of(parts[1])), last, types, 0, deep)
         else:
             false
     elif len(parts) == 1:
@@ -1133,8 +1167,7 @@ fn check(node: Code, seen: Seen, names: Env, outer: Env, ground: Ground, tail: b
                     false
             Kept:
                 if not tail and len(parts) == 1 and check(node.part, parts[0], names, outer, ground, false, deep - 1):
-                    let found = shape_of(parts[0])
-                    inside(found, out, types, 0, deep) or inside(node.shape, out, types, 0, deep)
+                    both_in(shape_of(parts[0]), node.shape, out, types, 0, deep)
                 else:
                     false
             Fails:
