@@ -50,10 +50,16 @@ BEGIN = re.compile(r"^[ \t]*(?:fn|record|type|cell|def|function|func)\b", re.M) 
 NAME = re.compile(r"^(?:fn|record|type) +(\w+)", re.M)
 PLACE = re.compile(r"line \d+, column \d+")
 STATUS = {1: REFUSED, 3: FAILS}
-# A little chance, so that a second answer can differ. A seed, so that a run can be repeated. The page, a program and a
+# The first answer is nearly the most likely one. After a message there is more chance and another seed, because a model
+# that sees its own program often copies it, also if the hint is exact: in the first trial 29 of 39 answers after a
+# message were copies. The seeds are fixed, so that a run can be repeated. The page, a program and a
 # message are about 2,500 tokens and the longest right answer about 600, so both limits leave room, also for a
 # moderate task. A larger context needs more memory and time.
-OPTIONS = {"temperature": 0.2, "seed": 373, "num_ctx": 8192, "num_predict": 2000}
+OPTIONS = {"num_ctx": 8192, "num_predict": 2000}
+
+
+def chance(attempt: int) -> dict:
+    return {**OPTIONS, "seed": 372 + attempt, "temperature": 0.2 if attempt == 1 else 0.7}
 
 
 class NoAnswer(Exception):
@@ -83,7 +89,8 @@ def question(task: Task, program: str | None, said: str | None, language: str) -
     parts = [language, f"# Task\n\n{task.text}\nExample: {call_text(task, arguments)} gives {result}."]
 
     if program is not None:
-        parts.append(f"# Your last program\n\n```\n{program}```\n\n# What is wrong with it\n\n{said}\n\nCorrect it.")
+        parts.append(f"# Your last program\n\n```\n{program}```\n\n# What is wrong with it\n\n{said}\n\n"
+                     "The same program would fail again. Change what is wrong, also if it needs another way to write it.")
 
     parts.append("Answer with the whole SHEAR program in one block between ``` and ```, and nothing else.")
     return "\n\n".join(parts)
@@ -160,10 +167,11 @@ def fetch(url: str, seconds: int, body: dict | None = None) -> dict:
         raise NoAnswer(f"ollama at {url} gave no answer: {detail}") from None
 
 
-def ask(model: str, text: str, host: str, seconds: int) -> dict:
+def ask(model: str, text: str, attempt: int, host: str, seconds: int) -> dict:
     """One answer of ollama, with its counts."""
 
-    return fetch(f"{host}/api/generate", seconds, {"model": model, "stream": False, "prompt": text, "options": OPTIONS})
+    return fetch(f"{host}/api/generate", seconds, {"model": model, "stream": False, "prompt": text,
+                                                     "options": chance(attempt)})
 
 
 def about(model: str, host: str) -> dict:
@@ -177,7 +185,7 @@ def about(model: str, host: str) -> dict:
 def trial(task: Task, attempts: int, out: Path, answer, language: str, record=lambda one: None) -> list[dict]:
     """The attempts of one model at one task.
 
-    ``answer`` takes a question and gives the reply of ollama. ``record`` gets each attempt as soon as it is over.
+    ``answer`` takes a question and the number of the attempt, and gives the reply of ollama. ``record`` gets each attempt as soon as it is over.
     """
 
     found: list[dict] = []
@@ -189,7 +197,7 @@ def trial(task: Task, attempts: int, out: Path, answer, language: str, record=la
         found.append(one)
 
         try:
-            reply = answer(question(task, program, said, language))
+            reply = answer(question(task, program, said, language), attempt)
         except NoAnswer as error:
             one.update(reached="no answer", said="", full=str(error), seconds=round(time.monotonic() - began, 1))
             record(one)
@@ -267,7 +275,7 @@ def main(arguments: list[str] | None = None) -> int:
 
         for name in options.task:
             found.append(trial(TASKS[name], options.attempts, out,
-                               lambda text: ask(options.model, text, host, options.seconds), language, record))
+                               lambda text, attempt: ask(options.model, text, attempt, host, options.seconds), language, record))
 
     print(table(f"{options.model} ({model['digest']}, ollama {model['ollama']})", found))
     return int(any(one[-1]["reached"] == "no answer" for one in found))

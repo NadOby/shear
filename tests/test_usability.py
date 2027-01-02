@@ -25,7 +25,7 @@ def answers(*texts):
     left = [*texts]
     asked = []
 
-    def answer(text):
+    def answer(text, attempt):
         asked.append(text)
         return {"response": left.pop(0)}
 
@@ -127,7 +127,7 @@ class Trial(unittest.TestCase):
         replies = [{"response": "", "thinking": "hm"}, {"response": "```\nfn clamp(n, lo", "done_reason": "length"},
                    {"response": good, "done_reason": "length"}]
         asked = []
-        found = trial.trial(self.clamp, 4, self.out, lambda text: asked.append(text) or replies[len(asked) - 1], "")
+        found = trial.trial(self.clamp, 4, self.out, lambda text, attempt: asked.append(text) or replies[len(asked) - 1], "")
         self.assertEqual(["none", "cut", "right"], [one["reached"] for one in found])
         self.assertEqual([2, 0, 0], [one["thinking"] for one in found])
         self.assertIn("holds no program", asked[1])
@@ -195,7 +195,7 @@ class Trial(unittest.TestCase):
         return status, out.getvalue(), [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
 
     def test_what_is_written_survives_a_model_that_stops(self):
-        def ask(model, text, host, seconds):
+        def ask(model, text, attempt, host, seconds):
             self.assertIn("# The SHEAR language in one page", text)
             if "# What is wrong" in text:
                 raise trial.NoAnswer("timed out")
@@ -216,9 +216,18 @@ class Trial(unittest.TestCase):
         self.assertEqual(["right"], [one["reached"] for one in log])
         self.assertIn("1 of 1 right, 1 of them at the first attempt.", out)
 
+    def test_another_chance_after_a_message(self):
+        sent = []
+        with unittest.mock.patch.object(trial, "fetch", lambda url, seconds, body: sent.append(body["options"])):
+            for attempt in (1, 2, 3, 1):
+                trial.ask("some:model", "", attempt, "", 5)
+        self.assertEqual(sent[0], sent[3])
+        self.assertEqual(3, len({one["seed"] for one in sent}))
+        self.assertLess(sent[0]["temperature"], sent[1]["temperature"])
+
     def test_ollama_cannot_be_reached(self):
         with self.assertRaisesRegex(trial.NoAnswer, "ollama at http://localhost:1/api/generate gave no answer: "):
-            trial.ask("some:model", "", "http://localhost:1", 5)
+            trial.ask("some:model", "", 1, "http://localhost:1", 5)
         err = io.StringIO()
         with unittest.mock.patch.dict("os.environ", OLLAMA_HOST="localhost:1"), redirect_stderr(err):
             self.assertEqual(1, trial.main(["--model", "some:model", "--out", str(self.out)]))
