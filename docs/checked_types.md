@@ -197,7 +197,9 @@ A fact that does not apply is left out. The text of the exception says the same 
 
 `shear/facts.py` holds what is known about values, `shear/linear.py` decides about sums
 ([method and limits](experimental/GH-322.md)) and
-`shear/contracts.py` follows the code. `python3 -m tests.checked_types_fuzz [SEED]
+`shear/contracts.py` follows the code. Each proof about sums is a list of steps that a small checker
+[confirms](experimental/GH-391.md), so a mistake in the search cannot make a false claim pass. That page also
+says what must still be trusted. `python3 -m tests.checked_types_fuzz [SEED]
 [PROGRAMS]` writes random typed programs, updates them while they run and observes every
 call. `tests.conditions_fuzz` does the same with conditions.
 

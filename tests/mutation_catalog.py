@@ -65,6 +65,7 @@ TARGETS = (
     "shear/operations.py",
     "shear/ownership.py",
     "shear/problems.py",
+    "shear/proof.py",
     "shear/reconcile.py",
     "shear/references.py",
     "shear/relations.py",
