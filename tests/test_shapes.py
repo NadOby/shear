@@ -762,6 +762,13 @@ class Refusals(unittest.TestCase):
             more = (0,) if name_ in ("both_in", "items_in") else ()
             self.assertEqual(answer, self.ask(name_, *args, (EVERYTHING,), *more, 99), (name_, args))
 
+        # A name of a type is opened to look at the change in it.
+        types = EVERYTHING, (("list", (None, number, (number,))),)
+        named, change = (("name", 1),), ("put", (0,), ("text", "a"))
+        self.assertTrue(self.ask("changed", named, (("list", (None, (*number, *text), ())),), change, 0, types, 99))
+        self.assertFalse(self.ask("changed", named, types[1], change, 0, types, 99))
+        self.assertFalse(self.ask("changed", (("name", 2),), types[1], change, 0, types, 99))
+
         for answer, one_ in (
                 (True, is_now(1)), (False, number), (False, INT_FROM_0), (False, (("range", None, 0),)), (False, ()), (False, two),
                 (True, (("list", (1, (), (is_now(1),))),)), (False, (("list", (None, text, (is_now(1),))),)),
