@@ -23,7 +23,7 @@ from ..relations import Relation, relation_of
 from ..state import State
 from ..values import Value
 from . import hints
-from .lexer import RESERVED, SourceError, Token, together, tokenize, tokenize_files
+from .lexer import NAME, RESERVED, SourceError, Token, together, tokenize, tokenize_files
 from .forms import _FALSE, _ONE, _TRUE, _ZERO, _map_links
 from .types import (
     BUILTIN,
@@ -683,7 +683,10 @@ class _Parser:
             if self.more():
                 continue
 
-            self.expect_op(")", dots=hints.ITEMS, equals="a parameter has no default value. The caller gives every one")
+            if self.is_op("..") and self.is_op(".", 1):
+                raise self.error("expected ')'", hint=hints.ITEMS)
+
+            self.expect_op(")", dots="a range is 'int in LOW..HIGH', as in 'int in 0..5'", equals="a parameter has no default value. The caller gives every one")
             return names
 
     def check_local(self, token: Token) -> None:
@@ -810,6 +813,10 @@ class _Parser:
         while not branches or self.is_word("elif"):
             self.next()
             condition = self.expr()
+
+            if self.is_word("then"):
+                raise self.error("expected ':'", hint=hints.IF)
+
             self.expect_op(":", brace=hints.BLOCK, equals="compare with '=='")
             branches.append((condition, self.suite_knowing(self.env.narrow(condition))))
 
@@ -1473,14 +1480,14 @@ class _Parser:
             raise self.error("fn inside quote is not supported; use raw", token)
 
         if self.peek().kind == "name":
-            raise self.error("expected '('", hint=hints.INSIDE)
+            raise self.error("expected '('", hint=hints.INSIDE if self.is_op("(", 1) else hints.NAMES["lambda"])
 
         self.expect_op("(")
         params = self.params()
         self.expect_op(":")
 
         if self.peek().kind == "newline":
-            raise self.error("unexpected newline", hint=hints.INSIDE)
+            raise self.error("unexpected newline", hint=f"{hints.INSIDE}. A short one can stay as 'fn(x): VALUE' on one line")
 
         body = self.in_mode(_HOLES, self.expr)
         return ("function", ("lit", tuple(params)), ("quote", body))
@@ -1848,18 +1855,36 @@ def _read(tokens: list[Token], wrong: list[SourceError], base: State | None) -> 
 def _certain(tokens: list[Token], wrong: list[SourceError], found: list[SourceError]) -> list[SourceError]:
     """The errors in the order of the text, without those that may only follow from a wrong character.
 
-    These are the ones after it in the same declaration.
+    These are the ones after it in the same declaration, one at a name that it touches, as in ``f'x'``, and unknown names
+    that may be declared in the part of a line that was left out.
     """
 
     places: dict[tuple[str | None, int, int], int] = {}
     doubtful: set[int] = set()
+    hidden: set[str] = set()  # messages about names in lines that start at the left edge
     doubt = False
+    edge = None
 
     for index, token in enumerate(tokens):
-        if token.column == 1 and token.kind == "name" and (not index or tokens[index - 1].kind in ("newline", "dedent", "eof")):
+        before = tokens[index - 1] if index else None
+
+        if before is None or before.kind == "eof" or (
+                token.column == 1 and token.kind == "name" and before.kind in ("newline", "dedent")):
             doubt = False
 
-        doubt = doubt or token.kind == "wrong"
+        if token.column == 1:
+            edge = token.line
+
+        if token.kind == "wrong":
+            doubt = True
+
+            if token.line == edge:
+                hidden.update(f"unknown {what} {name!r}" for name in NAME.findall(token.value) for what in ("name", "type"))
+
+            if before is not None and before.kind == "name" and (before.line, before.column + len(before.value)) == (
+                    token.line, token.column):
+                doubtful.add(index - 1)
+
         here = token.file, token.line, token.column
 
         if token.kind != "eof" or here not in places:  # the end of a text has the place of its last line
@@ -1871,7 +1896,7 @@ def _certain(tokens: list[Token], wrong: list[SourceError], found: list[SourceEr
     def place(one: SourceError) -> int:
         return places[one.file, one.line, one.column]
 
-    return sorted([*wrong, *(one for one in found if place(one) not in doubtful)], key=place)
+    return sorted([*wrong, *(one for one in found if place(one) not in doubtful and one.message not in hidden)], key=place)
 
 
 def parse_files(files: Iterable[tuple[str, str]]) -> State:

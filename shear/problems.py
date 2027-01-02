@@ -15,7 +15,6 @@ from .state import State
 from .syntax import hints
 from .syntax.lexer import SourceError, Token
 from .syntax.parser import Source
-from .syntax.types import read
 
 
 @dataclass(frozen=True)
@@ -134,10 +133,9 @@ def certain_failures(paths: Sequence[str], source: Source, state: State) -> list
 
 
 def _is_list(state: State, node: EntityID) -> bool:
-    """Whether a node is a list as it is written. Some lists are written as a ``concat`` of others."""
+    """Whether a node is a list as it is written. One with ``...`` is a ``concat``."""
 
-    relation = relation_of(state.values[node])
-    return relation.kind in ("tuple", "concat") or relation.kind == "lit" and isinstance(relation.payload, tuple)
+    return relation_of(state.values[node]).kind in ("tuple", "concat")
 
 
 def _truth(state: State, node: EntityID) -> bool:
@@ -154,12 +152,9 @@ def _advice(failure: Failure, state: State) -> str | None:
     relation = None if held is None else relation_of(held)
 
     if failure.note == "anything" and relation is not None and relation.kind == "call":
-        target = relation.roles["target"]
-        signature = read(state).signatures.get(target)
-
-        if function_at(state, target) is not None and (signature is None or signature.result is None):
-            return (f"{target.value} does not say what it gives. Write '-> TYPE' at the end of its function line, and the types of "
-                    "its parameters. Or leave the types out here too")
+        advice = (f"{relation.roles['target'].value} does not say what it gives. Write '-> TYPE' at the end of its function line, "
+                  "and the types of its parameters")
+        return f"{advice}. Or leave the types out here too" if failure.clause == "guarantees" else advice
 
     if failure.note == "anything":
         return ("nothing says what this value is. Give it a type where it comes from: a parameter on its function line, "

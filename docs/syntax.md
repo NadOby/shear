@@ -627,14 +627,15 @@ is no problem. What is not known is `null`.
   once for each line, with what is wrong before it and in other declarations. It hid everything else before, and
   small models then corrected nothing ([#375](https://github.com/NadOby/shear/issues/375)). Other errors in
   characters, such as a text without its end, and errors in `type` and `record` lines stop the reading, because what
-  the other declarations mean depends on them. A
-  wrong result type is said with the others, but can cause an error where the result is used. Contracts
-  are proven once the text has no error.
+  the other declarations mean depends on them. A name that may be declared in the part of a line that was left out is
+  not called unknown. A wrong result type is said with the others, but can cause an error where the result is used.
+  Contracts are proven once the text has no error.
 - A wrong number of arguments, a list that is written beside `+`, and a `let` with a name that is taken are problems
-  even if no function has a type. Every command says them, but only `--check` has a status for them. The program is not refused,
-  because such a place may never be reached, and a program can change before it gets there.
+  even if no function has a type. Every command says them, but only `--check` has a status for them. The program is
+  not refused, because such a place may never be reached, and a program can change before it gets there.
 - A hint shows code where the program needs another shape, as for loops and the remainder. Small models did not get
-  from a description to a program. A hint never changes what is accepted. The places are kept beside the program, and the graph does not know them.
+  from a description to a program. A hint never changes what is accepted.
+- The places are kept beside the program, and the graph does not know them.
 
 `python3 -m shear.explain` shows [how each claim is established](checked_types.md#8-explaining-a-program).
 

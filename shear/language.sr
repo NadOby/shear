@@ -36,8 +36,8 @@ fn distance(a: int, b: int) -> int:
 
 # distance(3, 10) -> 7
 
-# There are NO LOOPS, so no `for` and no `while`. Write two functions. The first goes through the list: it calls
-# itself as its last step, and what changes is a parameter. The second starts it.
+# There are NO LOOPS, so no `for` and no `while`. Write two functions, in any order. One goes through the list: it
+# calls itself as its last step, and what changes is a parameter. The other one starts it.
 # Types can be left out. They are int, bool, str, tuple (any list), ranges such as int in 0.. and int in 1..10,
 # and `int | none` for a number or none. In a record with `...` all items have the type, here numbers only.
 record Numbers(items: int...)
@@ -106,7 +106,7 @@ fn checked(n: int):
 # catch(checked(3)) -> ["ok", 3]
 
 # More examples.
-# To go through a list, write a second function at the left edge. Its parameters are what changes.
+# Here the function that starts comes first. The parameters of the second one are what changes.
 
 fn add_up(n: int) -> int:
     add_up_from(n, 0)

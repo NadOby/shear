@@ -43,7 +43,7 @@ class SourceError(ValueError):
 @dataclass(frozen=True)
 class Token:
     """One token. ``kind`` is name, int, string, op, newline, indent, dedent,
-    eof or wrong, which is a character that no token has; a backquoted name has ``quoted`` set and is never a keyword.
+    eof or wrong, which is the rest of a line from a character that no token has; a backquoted name has ``quoted`` set and is never a keyword.
     """
 
     kind: str
@@ -54,7 +54,10 @@ class Token:
     file: str | None = None
 
 
-_NAME = re.compile(r"[^\W\d]\w*")
+NAME = re.compile(r"[^\W\d]\w*")
+
+
+_DECLARATION = re.compile(r"(?:fn|type|record|cell) ")
 
 
 _INT = re.compile(r"\d+")
@@ -159,6 +162,10 @@ def tokenize(text: str, wrong: list[SourceError] | None = None) -> list[Token]:
         if body.startswith("\t"):
             raise SourceError("tabs are not allowed in indentation", number, indent + 1)
 
+        if wrong and opened and _DECLARATION.match(line):  # what closes the brackets was left out
+            opened.clear()
+            tokens.append(Token("newline", None, number, 1))
+
         if opened:
             pass
         elif indent > indents[-1]:
@@ -173,7 +180,7 @@ def tokenize(text: str, wrong: list[SourceError] | None = None) -> list[Token]:
                 raise SourceError("inconsistent indentation", number, indent + 1)
 
         pos = indent
-        outer = [*opened]
+        kept = len(opened)  # how many were opened before this line and are still open
 
         while pos < len(line):
             char = line[pos]
@@ -201,7 +208,7 @@ def tokenize(text: str, wrong: list[SourceError] | None = None) -> list[Token]:
             elif char == "`":
                 name, pos = _scan_name(line, pos, number)
                 tokens.append(Token("name", name, number, column, quoted=True))
-            elif (match := _NAME.match(line, pos)) is not None:
+            elif (match := NAME.match(line, pos)) is not None:
                 tokens.append(Token("name", match.group(), number, column))
                 pos = match.end()
             elif (match := _INT.match(line, pos)) is not None:
@@ -220,6 +227,7 @@ def tokenize(text: str, wrong: list[SourceError] | None = None) -> list[Token]:
                             opened.append(tokens[-1])
                         elif opened and op == _CLOSING[opened[-1].value]:
                             opened.pop()
+                            kept = min(kept, len(opened))
 
                         pos += len(op)
                         break
@@ -230,8 +238,8 @@ def tokenize(text: str, wrong: list[SourceError] | None = None) -> list[Token]:
                         raise error
 
                     wrong.append(error)
-                    tokens.append(Token("wrong", char, number, column))
-                    opened = outer  # what the line opened may be closed in the part that is left out
+                    tokens.append(Token("wrong", line[pos:], number, column))
+                    del opened[kept:]  # what the line opened may be closed in the part that is left out
                     break
 
         if not opened:

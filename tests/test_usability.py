@@ -237,6 +237,12 @@ class Trial(unittest.TestCase):
         self.assertEqual(8, len([*self.out.glob("some_model/*/*.sr")]))
         self.assertIn("0 of 4 right, 0 of them at the first attempt. 4 of 4 later answers were copies.", out)
 
+    def test_no_attempts_are_refused(self):
+        for option in ("--times", "--attempts"):
+            with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                trial.main(["--model", "some:model", option, "0"])
+            self.assertIn("must be 1 or more", err.getvalue())
+
     def test_ollama_cannot_be_reached(self):
         with self.assertRaisesRegex(trial.NoAnswer, "ollama at http://localhost:1/api/generate gave no answer: "):
             trial.ask("some:model", "", 1, 1, "http://localhost:1", 5)

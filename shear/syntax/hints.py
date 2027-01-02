@@ -4,9 +4,9 @@ from __future__ import annotations
 
 
 _LOOP = ("SHEAR has no loops. Write a second function below this one, not inside it, that calls itself with the next values. "
-         "To add up a list: 'fn total(items, i, sum):' with the line "
-         "'total(items, i + 1, sum + items[i]) if i < len(items) else sum', and call total(items, 0, 0)")
-_OPERATOR = ("SHEAR has no division. For numbers from 0 on, write 'fn divided(a, b):' with the line "
+         "To add up a list: 'fn add_all(items, i, result):' with the line "
+         "'add_all(items, i + 1, result + items[i]) if i < len(items) else result', and call add_all(items, 0, 0)")
+_OPERATOR = ("SHEAR has no division. For a from 0 and b from 1 on, write 'fn divided(a, b):' with the line "
              "'0 if a < b else 1 + divided(a - b, b)'")
 _MUTABLE = "a name for a value is 'let NAME = VALUE'. It never changes"
 _LENGTH = "the length is len(VALUE)"
@@ -57,7 +57,7 @@ NAMES = {
 
 CHARACTERS = {
     "/": _OPERATOR,
-    "%": ("SHEAR has no '%'. For numbers from 0 on, write 'fn remainder(a, b):' with the line "
+    "%": ("SHEAR has no '%'. For a from 0 and b from 1 on, write 'fn remainder(a, b):' with the line "
           "'a if a < b else remainder(a - b, b)'"),
     "&": "write 'and'",
     "!": "write 'not'",

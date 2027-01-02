@@ -228,8 +228,8 @@ semantic and security gates.
   agent makes gets its hint there, and a case in `tests/test_messages.py`.
 - `language.sr`: what `python3 -m shear --language` prints. It is also all that a model knows about SHEAR in a
   usability trial, so it stays below 6,000 characters. It teaches with whole examples, because small models learned
-  little from rules in sentences. They solved 28 of 54 tasks without the examples at its end, and 41 with them
-  ([#375](https://github.com/NadOby/shear/issues/375)).
+  little from rules in sentences. The examples at its end helped more than all other changes of the
+  page and the messages together. [#375](https://github.com/NadOby/shear/issues/375) has the numbers and their limits.
 - `tools/usability/`: the usability trial. `tasks.py` holds the tasks with their hidden cases, and
   `python3 -m tools.usability.trial --model NAME` lets a model of ollama write the programs. The workflow
   `usability.yml` runs it by hand, one job for each model, so that it is fetched once. Its results decide no merge,

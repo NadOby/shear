@@ -54,9 +54,8 @@ STATUS = {1: REFUSED, 3: FAILS}
 # Each answer has a seed of its own and some chance, because a model that sees its own program often copies it, also if
 # the hint is exact: in the first trial, with one seed and a temperature of 0.2, 29 of 39 answers after a message were
 # copies. A seed does not repeat an answer on another computer. So a task runs several times, and only the sum counts.
-# The page, a program and a
-# message are about 2,500 tokens and the longest right answer about 600, so both limits leave room, also for a
-# moderate task. A larger context needs more memory and time.
+# The page, a program and a message are about 2,500 tokens and the longest right answer about 600, so both limits leave
+# room, also for a moderate task. A larger context needs more memory and time.
 OPTIONS = {"num_ctx": 8192, "num_predict": 2000}
 
 

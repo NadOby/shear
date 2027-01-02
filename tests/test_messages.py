@@ -19,6 +19,7 @@ from shear.lang import load, run
 from shear.problems import Problem, certain_failures, of_error, of_program
 from shear.relations import relation_of
 from shear.syntax import SourceError, hints, parse, parser
+from shear.syntax.lexer import tokenize
 from shear.syntax.parser import _Parser, parse_source
 
 EVENT = "type Event =\n    Add(n: int)\n    Stop\n\n"
@@ -154,11 +155,21 @@ class Hints(unittest.TestCase):
             ("fn f(a):\n    let b = a % 2\n    b + c\n\nfn g(a):\n    a\n", [(2, 15, percent)]),
             # One for each line, and the line may open or close anything.
             ("fn f(a):\n    f(a % 2 % 3)\n    f([a,\n       a % 2])\n\nfn g(a):\n    b\n",
-             [(2, 9, percent), (4, 10, percent)]),
+             [(2, 9, percent), (4, 10, percent), (7, 5, "unknown name 'b'")]),
             ("fn f(a):\n    f(a % 2)\n\nfn g(a):\n    b\n", [(2, 9, percent), (5, 5, "unknown name 'b'")]),
             ("type T =\n    % A\n\nfn g(a):\n    b\n", [(2, 5, percent)]),
             ("% a\nfn g(a):\n    b\n", [(1, 1, percent), (3, 5, "unknown name 'b'")]),
             ("fn g(a):\n    b\n%", [(2, 5, "unknown name 'b'"), (3, 1, percent)]),
+            # A bracket that stays open hides no later declaration, and a name of a line that is left out is not unknown.
+            ("fn f(n):\n    g([\n        'a',\n        'b'], n)\n\nfn g(a, n):\n    n\n\nfn h(a):\n    b\n",
+             [(3, 9, "unexpected character \"'\""), (4, 9, "unexpected character \"'\""), (10, 5, "unknown name 'b'")]),
+            ("fn f(a):\n    f([\n        a\n    ]) % 2\n    a\n\nfn g(a):\n    b\n", [(4, 8, percent), (8, 5, "unknown name 'b'")]),
+            ("fn g(a):\n    f(a) + b\n\nfn %f(a):\n    a\n", [(4, 4, percent)]),
+            ("fn g(a):\n    f(a)\n\n%fn f(a):\n    a\n\nfn h(a):\n    b\n", [(4, 1, percent), (8, 5, "unknown name 'b'")]),
+            ("fn g(a: T):\n    a\n\ntype %T =\n    A\n", [(4, 6, percent)]),
+            # A name that the character touches belongs to it.
+            ("fn f(a):\n    f'x'\n", [(2, 6, "unexpected character \"'\"")]),
+            ("fn f(a):\n    b % 2\n", [(2, 5, "unknown name 'b'"), (2, 7, percent)]),
             # Another error of a token ends the reading, with what was found before.
             ("fn f(a):\n    a % 2\n\nfn g(a):\n    \"x\n", [(2, 7, percent), (5, 5, "unterminated or invalid string")]),
         ):
@@ -170,6 +181,21 @@ class Hints(unittest.TestCase):
             parse_source([("one.sr", "fn f(a):\n    b\n"), ("two.sr", "fn g(a):\n    a % 2\n"), ("three.sr", "fn h(a):\n    c\n")])
         self.assertEqual([("one.sr", 2), ("two.sr", 2), ("three.sr", 2)],
                          [(one.file, one.line) for one in (caught.exception, *caught.exception.others)])
+        for last, line in (("5\n", 1), ("fn g(a):\n    \"\n", 2)):  # a file begins anew, also after an error that ends the reading
+            with self.subTest(last), self.assertRaises(SourceError) as caught:
+                parse_source([("one.sr", "fn f(a):\n    a % 2"), ("two.sr", last)])
+            self.assertEqual([("one.sr", 2), ("two.sr", line)],
+                             [(one.file, one.line) for one in (caught.exception, *caught.exception.others)])
+
+    def test_a_wrong_character_and_deep_nesting(self):
+        text = f"fn f(a):\n    a % 2\n\nfn g(a):\n    {'(' * 6000}1{')' * 6000}\n"
+        self.assertEqual([(2, 7, "unexpected character '%'")], [one[:3] for one in refused(text)])
+
+    def test_many_open_brackets_take_little_time(self):
+        began = time.process_time()
+        with self.assertRaisesRegex(SourceError, "is never closed"):
+            tokenize("fn f(a):\n    " + "[\n" * 40000)
+        self.assertLess(time.process_time() - began, 5)  # it took 14 s when each line copied what is open
 
     def test_a_function_inside_a_function(self):
         for text, column, sign in (("fn g(b):\n        b", 8, "'('"), ("let g(b) = b", 10, "'='"), ("let rec g(b) = b", 13, "'='")):
@@ -177,12 +203,14 @@ class Hints(unittest.TestCase):
         for text in ("let g 1", "let mut g = 1"):
             self.assertIsNone(refused(f"fn f(a):\n    {text}\n    a\n")[0][3])
         self.assertIsNone(refused("fn f(a):\n    fn[a]\n")[0][3])
+        self.assertSays("fn f(a):\n    let g = fn x: x\n    g(a)\n", 2, 16, "expected '('", "'fn(PARAMETERS): EXPRESSION'")
 
     def test_a_function_value_with_a_block(self):
         self.assertSays("fn f(a):\n    let g = fn(b):\n        b\n    g(a)\n", 2, 19, "unexpected newline", "Move it below this function")
 
     def test_a_list_as_a_parameter(self):
         self.assertSays("fn f(a: int...) -> int:\n    1\n", 1, 12, "expected ')'", "record NAME(items: TYPE...)")
+        self.assertSays("fn f(a: int..5) -> int:\n    1\n", 1, 12, "expected ')'", "'int in 0..5'")
 
     def test_a_let_at_the_end_of_a_block(self):
         self.assertSays("fn f(a):\n    if a:\n        let b = 1\n    else:\n        2\n", 3, 9, "a let must be followed by a statement",
@@ -190,6 +218,7 @@ class Hints(unittest.TestCase):
 
     def test_if_with_then(self):
         self.assertSays("fn f(a):\n    let b = if a then 1 else 2\n    b\n", 2, 13, "unexpected 'if'", "'A if CONDITION else B'")
+        self.assertSays("fn f(a):\n    if a then 1 else 2\n", 2, 10, "expected ':'", "'A if CONDITION else B'")
         self.assertIsNone(refused("fn f(a):\n    (else)\n")[0][3])
 
     def test_the_functions_that_hints_show(self):
@@ -198,7 +227,7 @@ class Hints(unittest.TestCase):
             head, line = re.search(r"'(fn .*?:)' with the line '(.*?)'", hint).groups()
             text += f"{head}\n    {line}\n\n"
         runtime = Runtime(load(parse(text)))
-        self.assertEqual(9, run(runtime, EntityID("total"), (2, 3, 4), 0, 0))
+        self.assertEqual(9, run(runtime, EntityID("add_all"), (2, 3, 4), 0, 0))
         for a in range(8):
             for b in (1, 2, 5):
                 self.assertEqual((a % b, a // b), tuple(run(runtime, EntityID(name), a, b) for name in ("remainder", "divided")))
@@ -494,6 +523,11 @@ class Check(unittest.TestCase):
         self.assertIn("a.sr: line 4, column 5: f promises R and returns anything\n    hint: g does not say what it gives. ", err)
         # Following the hint is enough.
         self.assertEqual((0, ""), self.run_("--check", a=text.replace("g(a, b)", "g(a: R, b: R)").format(" -> R"))[::2])
+        self.assertIn("Or leave the types out here too", self.run_("--check", a=text.format(""))[2])
+        # An argument has no type here that could be left out.
+        _, _, err = self.run_("--check", a="fn h(n: int) -> int:\n    n\n\nfn g(a):\n    a\n\nfn f(a):\n    h(g(a))\n")
+        self.assertIn("hint: g does not say what it gives. ", err)
+        self.assertNotIn("leave the types out", err)
         # It is not about a result that comes from elsewhere.
         _, _, err = self.run_("--check", a="fn f(a) -> int:\n    a\n")
         self.assertIn("hint: nothing says what this value is", err)
