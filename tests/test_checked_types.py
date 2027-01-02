@@ -548,6 +548,21 @@ class ReviewTests(Case):
                     text = self.repeated("v0", 0, "0..0", f"{left} * {right} - {number}")
                     self.assertEqual(fits, not check_state(load(parse(text))), (left, right))
 
+    def test_a_limit_that_replaces_a_long_number(self):
+        self.assertEqual(2 ** 16, contracts.DIGITS)  # docs/checked_types.md names it
+
+        with mock.patch.object(contracts, "DIGITS", 4):
+            for a, b, wanted, fits in (
+                    (17, 1, "8..", True), (17, 1, "9..", False), (17, 1, "..17", False), (15, 1, "15..15", True),
+                    (17, -1, "..-8", True), (17, -1, "..-9", False), (17, -1, "-17..", False), (-15, 1, "-15..-15", True)):
+                text = f"fn f(a: int in {a}..{a}, b: int in {b}..{b}) -> int in {wanted}:\n    let c = a * b\n    c\n"
+                with self.subTest(a=a, b=b, wanted=wanted):
+                    self.assertEqual(fits, not check_state(load(parse(text))))
+
+            for low, fits in ((8, True), (9, False)):  # without an upper limit
+                text = f"fn f(a: int in 5.., b: int in 5..) -> int in {low}..:\n    let c = a * b\n    c\n"
+                self.assertEqual(fits, not check_state(load(parse(text))), low)
+
     @staticmethod
     def repeated(step, times, wanted, result=""):
         lines = "".join(f"    let v{at + 1} = {step.format(at)}\n" for at in range(times))

@@ -114,7 +114,7 @@ def suite(first: tuple[str, ...] = ()) -> unittest.TestSuite:
     Python can stop before there is a verdict.
     """
 
-    global _current_test
+    global _current_test, _test_started
     loader = unittest.defaultTestLoader
     result = unittest.TestSuite()
 
@@ -126,7 +126,8 @@ def suite(first: tuple[str, ...] = ()) -> unittest.TestSuite:
                 )
             )
         except MemoryError:
-            _current_test = f"tests.{module}"
+            # With the time, or the watchdog takes what is left of this run for a test that is stuck.
+            _current_test, _test_started = f"tests.{module}", time.perf_counter()
             raise
         except Exception as error:
             # A mutant can make a test module fail to import with something

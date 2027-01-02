@@ -814,8 +814,14 @@ class ImportFailureTests(FixtureCase):
     def test_memory_exhaustion_while_importing_is_not_kept(self) -> None:
         # An error that is kept holds the frames with the memory, and Python can stop before the verdict.
         with (patch.object(mutation_oracle.unittest.defaultTestLoader, "loadTestsFromName", side_effect=MemoryError),
-              patch.object(mutation_oracle, "_current_test", None), self.assertRaises(MemoryError)):
-            mutation_oracle.suite()
+              patch.object(mutation_oracle, "_current_test", None), patch.object(mutation_oracle, "_test_started", 0.0)):
+            before = time.perf_counter()
+
+            with self.assertRaises(MemoryError):
+                mutation_oracle.suite()
+
+            # Otherwise the watchdog reports a test that is stuck while the memory is freed.
+            self.assertGreaterEqual(mutation_oracle._test_started, before)
 
     def test_a_hang_while_importing_is_reported_as_a_timeout(self) -> None:
         done, status = self.run_loader("--limit", "1", modules="fine,hang")

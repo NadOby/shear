@@ -321,3 +321,12 @@ classification = "equivalent"
 reason = """
 One more place after the last known item is the rest again, which was just judged.
 """
+
+[[survivor]]
+kind = "constant"
+source = "return number if not _is_long(number) else 2 ** (DIGITS - 1) if number > 0 else None"
+occurrence = 2
+classification = "equivalent"
+reason = """
+Only a long number is compared, and 1 is not long.
+"""

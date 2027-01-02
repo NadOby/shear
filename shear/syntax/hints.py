@@ -80,6 +80,7 @@ LAST = ("a block ends with its result, and a name is gone when its block ends. W
 BLOCK = "a block starts after ':' on the next line, 4 spaces further right, without '{' and '}'"
 
 CALL = "to call a value, give it a name first: 'let f = VALUE', and then f(ARGUMENTS)"
+ACTIVATED = f"'fn(PARAMETERS): EXPRESSION' is code for activate. A function to call is {_CLOSURE}"
 PARAMETERS = f"a function has one list of parameters. It can return another function: {_CLOSURE}"
 
 OPERATORS = {

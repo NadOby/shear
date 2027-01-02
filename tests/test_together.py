@@ -287,8 +287,8 @@ fn whole(inner):
                     self.assertIn(says, repr(one))
 
     def test_an_identity_as_the_kinds_of_catch(self) -> None:
-        state = load(parse(BUILT + "\nfn f():\n    made([\"catch\", [\"lit\", 1], ref(id)])\n"))
-        (one, _), (other, _) = both(state, "f")
+        # As an argument it is in canonical form already, which is a tuple for the host.
+        (one, _), (other, _) = both(load(parse(BUILT)), "made", ("catch", ("lit", 1), EntityID("id")))
         self.assertEqual(one, other)
         self.assertEqual(("ok", "failed", "language", "invalid_code"), (one[0], one[1][0], *one[1][1][:2]))
         self.assertIn("catch kinds must be a non-empty tuple", repr(one))

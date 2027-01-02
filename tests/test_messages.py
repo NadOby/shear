@@ -247,7 +247,8 @@ class Hints(unittest.TestCase):
         for text in ("let g 1", "let mut g = 1"):
             self.assertIsNone(refused(f"fn f(a):\n    {text}\n    a\n")[0][3])
         self.assertIsNone(refused("fn f(a):\n    fn[a]\n")[0][3])
-        self.assertSays("fn f(a):\n    let g = fn x: x\n    g(a)\n", 2, 16, "expected '('", "'closure(PARAMETERS) captures(NAMES): EXPRESSION'")
+        for hint in ("'closure(PARAMETERS) captures(NAMES): EXPRESSION'", "'fn(PARAMETERS): EXPRESSION' is code for activate"):
+            self.assertSays("fn f(a):\n    let g = fn x: x\n    g(a)\n", 2, 16, "expected '('", hint)
 
     def test_a_function_value_with_a_block(self):
         self.assertSays("fn f(a):\n    let g = fn(b):\n        b\n    g(a)\n", 2, 19, "unexpected newline", "Move it below this function")

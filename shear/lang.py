@@ -42,7 +42,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, fields, is_dataclass
 from itertools import chain
-from typing import Callable, Any, Mapping
+from typing import Any, Mapping
 
 from .canonical import (
     CanonicalNode,
