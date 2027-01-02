@@ -40,7 +40,7 @@ class SameTests(unittest.TestCase):
     def test_the_instructions_are_those_of_the_compiler(self):
         """The compiler does not say what its parts are, because they may be nodes of the graph."""
         ours, theirs = (re.search(r"type Instruction =\n(.*?)\n\n", text, re.S)[1]
-                        for text in (TEXT, (FILES / "lower_op.sr").read_text()))
+                        for text in (TEXT, (FILES.parent / "shear/compiler.sr").read_text()))
         self.assertEqual(ours.replace(": Code", "").replace("params: tuple, captures: tuple", "params, captures"), theirs)
 
 

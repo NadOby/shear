@@ -16,12 +16,15 @@ from tempfile import TemporaryDirectory
 from experiments import native_contracts, native_recursion
 from shear import EntityID
 from shear.contracts import check_state
+from shear.examples.compiler_source import first_compiler_state
+from shear.hosted_bootstrap.seed import SOURCE_PATH
 from shear.lang import load
 from shear.syntax import parse
 from tests import native_contracts_acceptance as contracts
 from tests import native_functions_harness as native
 from tests import native_programs_acceptance as programs
 from tests import test_proofs as checked
+from tests.native_compiler_acceptance import seed_descriptors as nodes_of
 from tests.native_recursion_acceptance import (
     PROGRAMS, TREES, few, frame, height, links, nest, numbers, pairs, tree, trees, unsupported)
 from tests.test_programs import formula
@@ -766,6 +769,20 @@ def proofs(seed, questions, directory):
     assert not any(found), found
 
 
+def compiler(directory):
+    """shear/compiler.sr as native code compiles each node of itself and of the first compiler (GH-395)."""
+    text = SOURCE_PATH.read_text(encoding="utf-8")
+    # The host's nodes need neither of these two: one asks for the kind of a value, the other reads code.
+    names = [name for name in names_of(text) if name not in ("lower", "self_lower")]
+    state, made, image = made_of(text, directory, names)
+    rows = [row for one in (state, first_compiler_state()) for row in nodes_of(one)]
+    for node, value, chunk in rows:
+        assert made.hosted("compile_node", (value,))[0] == ("ok", native.exact(chunk)), node
+    tally = compare_calls(made, image, [("compile_node", (value,)) for _, value, _ in rows], None)
+    assert tally == {"ok": len(rows)} and len(rows) > 1900, tally
+    print(f"the compiler: {tally}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     parser.add_argument("--seed", type=int, default=random.randrange(2**32))
@@ -784,6 +801,7 @@ def main():
         broken(rng, Path(directory) / "broken")
         generated(options.seed, options.programs, Path(directory) / "random")
         proofs(options.seed, 200, Path(directory) / "proofs")
+        compiler(Path(directory) / "compiler")
     print(f"native results passed in {time.monotonic() - start:.0f} s")
 
 

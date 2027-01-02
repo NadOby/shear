@@ -227,7 +227,7 @@ or the self-hosted instruction set. Host side effects remain with #57.
 
 [Operation tests](../tests/test_operations.py) compare host lowering with
 the complete [operation table](../shear/operations.py). The SHEAR compiler's
-[node mode](../shear/examples/compiler_source.py) declares every ordinary
+[node mode](../shear/compiler.sr) declares every ordinary
 node kind. An invalid node raises its recorded problem separately. Expanded
 mode accepts the transparent input label but excludes quote, unquote,
 function, activate and trial. Thus it cannot stand in for node mode on

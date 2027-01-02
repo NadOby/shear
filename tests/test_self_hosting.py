@@ -1,5 +1,5 @@
-"""Acceptance tests for the code reader and the compiler written in SHEAR
-(docs/self_hosting.md, roadmap task 8).
+"""Acceptance tests for the code reader and the compilers written in SHEAR
+(docs/self_hosting.md, roadmap task 8): the first one, and shear/compiler.sr (GH-395).
 """
 
 import random
@@ -17,6 +17,7 @@ from shear import (
 from shear.bytecode import chunk_of
 from shear.examples import self_hosting
 from shear.examples._support import program
+from shear.hosted_bootstrap.seed import compiler_source_state
 from shear.lang import (
     Function,
     LanguageError,
@@ -235,15 +236,17 @@ class CompilerAgreesWithTheHostTests(unittest.TestCase):
             with self.subTest(seed=seed):
                 self.check(runtime, Generator(seed).expression(4))
 
+    NOT_COVERED = (
+        ("quote", ("lit", 1)),
+        ("function", ("lit", ()), ("lit", ("lit", 1))),
+        ("activate", "f", ("lit", 1)),
+        ("frobnicate", ("lit", 1)),
+    )
+
     def test_operations_it_does_not_cover_lower_to_a_raise(self) -> None:
         runtime = self.runtime()
 
-        for expression in (
-            ("quote", ("lit", 1)),
-            ("function", ("lit", ()), ("lit", ("lit", 1))),
-            ("activate", "f", ("lit", 1)),
-            ("frobnicate", ("lit", 1)),
-        ):
+        for expression in self.NOT_COVERED:
             with self.subTest(expression=expression):
                 same(
                     self,
@@ -252,7 +255,28 @@ class CompilerAgreesWithTheHostTests(unittest.TestCase):
                 )
 
 
+class TypedCompilerAgreesWithTheHostTests(CompilerAgreesWithTheHostTests):
+    def runtime(self) -> Runtime:
+        return Runtime(compiler_source_state())
+
+    NOT_COVERED = CompilerAgreesWithTheHostTests.NOT_COVERED[:2]
+
+    def test_what_is_no_expression_breaks_the_contract(self) -> None:
+        for expression in (*CompilerAgreesWithTheHostTests.NOT_COVERED[2:], ("len",), ("trial", ("call", "f")), 1):
+            with self.subTest(expression=expression), self.assertRaisesRegex(LanguageError, "e of lower needs Child"):
+                run(self.runtime(), LOWER, expression)
+
+    def test_an_entity_is_no_expression(self) -> None:
+        """Only the nodes of a graph have entities as children. The error is where the code is reached."""
+
+        runtime, wrong = self.runtime(), (("RAISE", "an expression is needed here"), ("END",))
+        same(self, run(runtime, LOWER, F), wrong)
+        same(self, run(runtime, LOWER, ("len", F)), (("EVAL", wrong), ("TUPLE", "len"), ("LEN",), ("END",)))
+
+
 class CompilerCompilesItselfTests(unittest.TestCase):
+    NAMES = "lower", "upper", "evals", "seq_code", "self_lower", "lower_op", "child", "named_tail", "compile_node"
+
     def state(self) -> State:
         return load(program(self_hosting.compiler_entities()))
 
@@ -260,10 +284,10 @@ class CompilerCompilesItselfTests(unittest.TestCase):
         state = self.state()
         runtime = Runtime(state)
 
-        for name in (
-            "lower", "upper", "evals", "seq_code", "self_lower",
-            "lower_op", "child", "named_tail", "compile_node",
-        ):
+        self.assertEqual({EntityID(name) for name in self.NAMES},
+                         {entity for entity, value in state.values.items() if _definition_of(value) is not None})
+
+        for name in self.NAMES:
             entity = EntityID(name)
 
             with self.subTest(function=name):
@@ -291,9 +315,17 @@ class CompilerCompilesItselfTests(unittest.TestCase):
                 kinds.add(node.kind)
 
         self.assertLessEqual(
-            kinds - {"definition", "links"},
+            kinds - {"definition", "links", "type", "signature"},
             self_hosting.LOWERED | {"definition"},
         )
+
+
+class TypedCompilerCompilesItselfTests(CompilerCompilesItselfTests):
+    NAMES = ("lower", "evals", "seq_code", "self_lower", "lower_op", "lower_node", "arithmetic", "failure", "child",
+             "compile_node")
+
+    def state(self) -> State:
+        return compiler_source_state()
 
 
 class InstrumentTests(unittest.TestCase):

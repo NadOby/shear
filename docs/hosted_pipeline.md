@@ -138,10 +138,11 @@ Generation 0 is a finite, explicitly inventoried host-lowered SHEAR compiler see
 The independent root contract is the following set of compiler functions:
 
 - `lower`
-- `upper`
 - `evals`
 - `seq_code`
 - `compile_node`
+
+A fifth root, `upper`, belonged to the first compiler. The one with types does not need it (GH-395).
 
 Additional helpers enter the seed only through the declared semantic dependency closure, not by treating them as arbitrary new roots.
 

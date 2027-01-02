@@ -1,32 +1,13 @@
-"""The compiler of bytecode.md written in SHEAR (docs/self_hosting.md,
-roadmap tasks 8 and 30).
+"""The names of the compilers written in SHEAR, and the first of them
+(docs/self_hosting.md, roadmap tasks 8 and 30).
 
-One lowering core, ``lower_op(e, mode)``, makes every lowering decision: which
-instructions an operation produces, their operands and their order. Two thin
-entry points differ only in how they refer to children and link targets:
+The compiler of the hosted route is the text ``shear/compiler.sr``, which has types and contracts
+and says what its functions do. ``hosted_bootstrap.seed`` loads it. The first compiler,
+``first_compiler.sr``, gives the same chunks and has no types. It is there to compare with, and the
+machine written in SHEAR (``vm_bootstrap.py``) rebuilds it.
 
-* ``lower(e)`` (expanded mode) takes an expression in input form, as
-  ``("code", f)`` returns it, and gives the chunk of that expression with every
-  ``EVAL``, ``GOTO``, ``BRANCH``, ``CATCH``, ``LETBIND`` and ``CLOSURE``
-  holding the chunk of its child, and every call, read, write, ``ref``,
-  ``code`` and ``linksof`` naming its link.
-* ``compile_node(d)`` (node mode) takes a descriptor ``(e, identity)`` that the
-  host builds from one graph-form node: ``e`` is the node's operation and
-  operands in input-form order, with children as ``EntityID`` and link names
-  replaced by their resolved targets. It gives the node's chunk exactly as
-  ``shear.bytecode.lower`` does, children and targets by ``EntityID``.
-
-Expanded mode covers every operation but ``quote``, ``unquote``, ``function``,
-``activate`` and ``trial``, which lower to the ``RAISE`` of an unknown
-operation. Node mode lowers those five too (``NODE_LOWERED``; the task-31
-hosted route, docs/live_evolution.md section 2.3) and an ``invalid`` node to
-the ``RAISE`` of its problem. Their operands are the descriptor's:
-``quote`` takes its template, then its holes; ``function`` its parameters and
-body; ``activate`` its ``(link, problem)`` entries, its resolved targets and
-its values as a tuple; ``trial`` its entries, targets, call problem and call
-target, then its arguments and values as two tuples.
-``tests/test_self_hosting.py`` and ``tests/test_hosted_pipeline.py`` check
-both entry points against ``shear.bytecode``.
+Expanded mode (``lower``) covers every operation but ``NODE_ONLY``. Node mode (``compile_node``)
+lowers those too, and an ``invalid`` node to the ``RAISE`` of its problem.
 
 ``self_hosting.py`` re-exports this module's public names.
 """
@@ -38,10 +19,11 @@ from pathlib import Path
 from typing import Any
 
 from .. import EntityID
-from ..lang import FUNCTION_ROLE, Function, function_of, links
+from ..lang import FUNCTION_ROLE, Function, function_of, links, load
 from ..relations import relation_of
 from ..state import State
 from ..syntax import parse
+from ._support import program
 
 SOURCE = Path(__file__).with_name("first_compiler.sr")
 
@@ -54,10 +36,6 @@ CHILD = EntityID("child")
 NAMED_TAIL = EntityID("named_tail")
 COMPILE_NODE = EntityID("compile_node")
 SELF_LOWER = EntityID("self_lower")
-
-# The entry points; the host selects node mode by calling compile_node.
-EXPANDED = 0
-NODE = 1
 
 # The operations the compiler lowers.
 LOWERED = frozenset({
@@ -92,8 +70,7 @@ LOWERED = frozenset({
     "raise",
 })
 
-# What only node mode lowers. Expanded mode gives these the RAISE of an
-# unknown operation, as it always has.
+# What only node mode lowers.
 NODE_ONLY = frozenset({
     "quote",
     "unquote",
@@ -144,3 +121,10 @@ def compiler_entities(
             found[name] = links(entity, **targets, **extra or {})
 
     return found
+
+
+@cache
+def first_compiler_state() -> State:
+    """The first compiler, loaded; never modified."""
+
+    return load(program(compiler_entities()))

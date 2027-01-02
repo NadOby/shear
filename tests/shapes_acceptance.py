@@ -612,7 +612,7 @@ class Acceptance:
 
     def descriptors(self):
         if not hasattr(self, "rows"):
-            self.rows = [row[1] for row in native.seed_descriptors(native.compiler_source_state())]
+            self.rows = [row[1] for row in native.seed_descriptors(native.first_compiler_state())]
         return self.rows
 
     def compiler(self, rng):
