@@ -24,10 +24,12 @@ from tests import native_contracts_acceptance as contracts
 from tests import native_functions_harness as native
 from tests import native_programs_acceptance as programs
 from tests import test_proofs as checked
+from tests.native_compiler_acceptance import node_of
 from tests.native_compiler_acceptance import seed_descriptors as nodes_of
 from tests.native_recursion_acceptance import (
     PROGRAMS, TREES, few, frame, height, links, nest, numbers, pairs, tree, trees, unsupported)
 from tests.test_programs import formula
+from tests.test_together import nodes_of_all_kinds
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "shear" / "examples"
 SORT = (EXAMPLES / "insertion_sort.sr").read_text(encoding="utf-8")
@@ -770,16 +772,21 @@ def proofs(seed, questions, directory):
 
 
 def compiler(directory):
-    """shear/compiler.sr as native code compiles each node of itself and of the first compiler (GH-395)."""
+    """shear/compiler.sr as native code compiles each node of itself, of the first compiler and of every kind (GH-395)."""
     text = SOURCE_PATH.read_text(encoding="utf-8")
     # The host's nodes need neither of these two: one asks for the kind of a value, the other reads code.
     names = [name for name in names_of(text) if name not in ("lower", "self_lower")]
     state, made, image = made_of(text, directory, names)
     rows = [row for one in (compiler_source_state(), first_compiler_state()) for row in nodes_of(one)]
-    for node, value, chunk in rows:
-        assert made.hosted("compile_node", (value,))[0] == ("ok", native.exact(chunk)), node
+    # The values are less deep than in the other test: the harness walks them by recursion.
+    rows += [node_of(state, entity) for state, entity, _ in nodes_of_all_kinds(20)]
+    hosted = [made.hosted("compile_node", (value,))[0] for _, value, _ in rows]
+    wrong = [(node, one) for (node, _, chunk), one in zip(rows, hosted) if one != ("ok", native.exact(chunk))]
+    # One node has a function where a name belongs. The harness cannot give a function to native code.
+    assert [one for _, one in wrong] == [("unsupported",)], wrong[:3]
+    rows = [row for row, one in zip(rows, hosted) if one[0] == "ok"]
     tally = compare_calls(made, image, [("compile_node", (value,)) for _, value, _ in rows], None)
-    assert tally == {"ok": len(rows)} and len(rows) > 1900, tally
+    assert tally == {"ok": len(rows)} and len(rows) > 6000, tally
     print(f"the compiler: {tally}", flush=True)
 
 

@@ -444,21 +444,19 @@ def _representations() -> list[dict[str, str]]:
 def _boundaries() -> list[dict[str, str]]:
     return [
         {
-            "path": "shear/examples/self_hosting.py",
+            "path": "shear/examples/compiler_source.py",
             "function": "compiler_entities",
-            "source_representation": "host expression tuples",
+            "source_representation": "text of shear/examples/first_compiler.sr",
             "destination_representation": "Function input records",
-            "host_service": "Python constructs the initial compiler program.",
+            "host_service": "Python parses the text of the first compiler.",
         },
         {
-            "path": "shear/examples/self_hosting.py",
-            "function": "_lower_body",
-            "source_representation": (
-                "compiler algorithm expressed as Python tuples"
-            ),
-            "destination_representation": "SHEAR source expression",
+            "path": "shear/hosted_bootstrap/seed.py",
+            "function": "compiler_source_state",
+            "source_representation": "text of shear/compiler.sr",
+            "destination_representation": "loaded compiler program",
             "host_service": (
-                "Python constructs source; SHEAR executes lowering."
+                "Python parses and loads the text; SHEAR executes lowering."
             ),
         },
         {

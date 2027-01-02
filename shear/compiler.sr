@@ -164,7 +164,7 @@ fn lower_op(e: Expr, mode: Mode) -> Instructions:
                 END,
             ]
         Ref:
-            [REF(e.target) if len(e) == 2 else REF(e.target, e.problem), END]
+            [REF(e.target) if mode == 0 or len(e) == 2 else REF(e.target, e.problem), END]
         Closure:
             [CLOSURE(child(e.body, mode), e.params, e.captures), END]
         Apply:
@@ -185,13 +185,13 @@ fn lower_op(e: Expr, mode: Mode) -> Instructions:
                 END,
             ]
         Linksof:
-            [LINKS(e.target) if len(e) == 2 else LINKS(e.target, e.problem), END]
+            [LINKS(e.target) if mode == 0 or len(e) == 2 else LINKS(e.target, e.problem), END]
         Read:
             [READ(e.cell), END]
         Write:
             [EVAL(child(e.value, mode)), WRITE(e.cell), END]
         Code:
-            [CODE(e.target) if len(e) == 2 else CODE(e.target, e.problem), END]
+            [CODE(e.target) if mode == 0 or len(e) == 2 else CODE(e.target, e.problem), END]
         Catch:
             [CATCH(child(e.body, mode), none if len(e) == 2 else e.kinds), END]
         Raise:

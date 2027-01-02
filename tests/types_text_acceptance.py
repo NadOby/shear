@@ -3,8 +3,8 @@
     python3 -m tests.types_text_acceptance
 
 ``shear/compiler.sr`` has types and ``match``, and ``shear/examples/first_compiler.sr`` has neither. Both
-compile every recorded input and plausible inputs of every kind, in both modes. All functions of the first
-one are proven when the program loads. In mode 0 a child must be a whole expression. For other children the
+compile every recorded input and plausible inputs of every kind, in both modes. All functions of the one with
+types are proven when the program loads. In mode 0 a child must be a whole expression. For other children the
 first compiler fails, and the other one gives code that fails when it is reached.
 """
 
@@ -39,12 +39,12 @@ def outcome(runtime, e, mode):
 
 
 def given(e, mode):
-    """``e`` as this mode gets it: the host adds to a link what is wrong with it, or None."""
+    """``e`` as this mode gets it: the host adds to a link what is wrong with it, or None. Mode 0 drops a third part."""
     if e[0] == "label":
         return *e[:2], given(e[2], mode)
     if e[0] not in ("ref", "code", "linksof"):
         return e
-    return e[:2] if mode == 0 else (*e, None)[:3]
+    return (*e, None)[:3] if mode else e
 
 
 def reaches(value, wanted):
@@ -57,8 +57,6 @@ def whole(rng, shapes, depth=3):
     shape = rng.choice(shapes if depth else [one for one in shapes if one.name in ("Lit", "Arg", "Read")])
     parts = [shape.tag]
     for field in shape.fields:
-        if field.name == "problem" and field.mark:  # only the host gives it, see ``given``
-            continue
         for _ in range({"": 1, "?": rng.randrange(2), "...": rng.randrange(4)}[field.mark]):
             if field.constraint == Named(EntityID("Children")):
                 parts.append(tuple(whole(rng, shapes, depth - 1) for _ in range(rng.randrange(3))))

@@ -48,8 +48,9 @@ In node mode the SHEAR compiler lowers every input-form operation of
 `operations.py`, including `activate`, `function`, `quote`, `trial` and
 `unquote` (task 31), plus `catch`, `raise` and the host's `invalid` node
 (`compiler_source.NODE_LOWERED`). Expanded mode (`lower`) lowers
-`function`, `quote` and `unquote` to a `RAISE` and refuses `activate` and `trial` by its contract, because its chunks feed only route A,
-whose VM cannot run them. A node whose kind the compiler does not lower
+`function`, `quote` and `unquote` to a `RAISE`, because its chunks feed only route A,
+whose VM cannot run them. With its contracts (`compiler_program()`) the compiler refuses `activate` and `trial` there. A
+session runs it without contracts. A node whose kind the compiler does not lower
 (nothing in the corpus now) is recorded as a `reject` event when the target
 is prepared, and running it fails closed with `AdmissionRejected`; nothing
 falls back to host lowering. The `activate` and `trial` descriptors carry

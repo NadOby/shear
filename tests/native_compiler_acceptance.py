@@ -66,8 +66,13 @@ def plain(value):
 
 def seed_descriptors(state):
     """``(node, descriptor, the chunk Python lowering gives)`` for each node of a compiler."""
-    return [(node.entity, plain(describe(state, node.entity, node.owner).value),
-             bytecode.lower_value(state.values[node.entity], node.entity, node.owner)) for node in derive(state).code_nodes]
+    return [node_of(state, node.entity, node.owner) for node in derive(state).code_nodes]
+
+
+def node_of(state, entity, owner=None):
+    """``(node, descriptor, chunk)`` of one node. ``owner`` is its function, which only an error would name."""
+    owner = owner or entity
+    return entity, plain(describe(state, entity, owner).value), bytecode.lower_value(state.values[entity], entity, owner)
 
 
 def operand(rng):

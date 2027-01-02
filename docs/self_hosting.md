@@ -79,8 +79,8 @@ as in graph form.
 `compile_node(d)`, which compiles one node for the hosted route, covers every
 operation ([hosted_bootstrap.md](hosted_bootstrap.md) section 2).
 
-In the first compiler anything else lowers to `RAISE "unknown operation"`. The contract of the
-compiler with types refuses an unknown operation, `activate` and `trial` before it starts. The compiler assumes a
+Anything else lowers to `RAISE "unknown operation"` in the first compiler, and in the one with types when it runs without
+its contracts, as in a session. With them (`compiler_program()`) it refuses an unknown operation, `activate` and `trial` before it starts. The compiler assumes a
 well-formed expression: it does not check arities, link names, closure capture
 validity or `let` names that the host's graph construction already validates
 or turns into an `invalid` node. An empty `seq` is the one malformed shape it
@@ -109,10 +109,10 @@ its chunks provide that ([hosted_bootstrap.md](hosted_bootstrap.md)).
 - Closure lowering compared independently against host lowering.
 - Each function of the compiler, lowered by the compiler, against the host.
 - `self_lower`, the program that reads and compiles its own `lower`.
-- Unsupported operations lowering to `RAISE`.
+- Unsupported operations lowering to `RAISE` in the first compiler, and refused by the contract of the one with types.
 - The bytecode interpreter written in SHEAR running compiled closure code
   (roadmap tasks 10 and 17).
-- Mutation testing (`SHEAR_MUTATE`) of the compiler implementation.
+- The compiler with types against the first one, on all nodes and on random expressions (`tests/types_text_acceptance.py`).
 
 The closure-specific comparison is structural, not merely a check that the
 compiler avoided `RAISE`: the self-hosted chunk must equal the expanded host

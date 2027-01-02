@@ -176,7 +176,7 @@ Representation distinctions:
 - `Relation.payload` is canonicalized and incorporated into the stored relation content.
 - `relation_of` caches a decoded `Relation` on an immutable `Value`. This is a derived record cache rather than separately authoritative semantic state.
 
-Named compiler and VM boundaries include `compiler_entities` and `_lower_body` in `shear/examples/self_hosting.py`, and `_compiled`, `_swapped_function` and `bootstrap_entities` in `shear/examples/vm.py`. Python still constructs the compiler and VM seed, supplies the runtime and implements operations such as code inspection, function construction and activation. The detailed source/destination and host-service descriptions are in `content-inventory.json`.
+Named compiler and VM boundaries include `compiler_entities` in `shear/examples/compiler_source.py`, `compiler_source_state` in `shear/hosted_bootstrap/seed.py`, and `_compiled`, `_swapped_function` and `bootstrap_entities` in `shear/examples/vm.py`. Python still parses the text of the compiler, constructs the VM seed, supplies the runtime and implements operations such as code inspection, function construction and activation. The detailed source/destination and host-service descriptions are in `content-inventory.json`.
 
 The reviewed survivor catalog contains six survivors for the three selected mutation targets: three equivalent and three intentionally unspecified, with no catalogued test gaps inferred. The catalog's Git blob pins are:
 

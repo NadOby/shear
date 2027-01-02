@@ -106,7 +106,8 @@ test (`CompilerAgreesWithHostLowering`) covers the corpus, and
 **Provisional:**
 
 Expanded mode (`lower(e)`) keeps lowering the five to the `RAISE` it
-emits today. Expanded chunks feed only route A, whose VM cannot
+emits today. The contract of the compiler refuses `activate` and `trial` there, but a
+session runs the compiler without contracts (GH-395). Expanded chunks feed only route A, whose VM cannot
 run these instructions (section 5.3). `docs/bootstrap.md`'s matrix keeps
 describing expanded mode and gains a note that node mode covers every kind.
 

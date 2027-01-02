@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import sys
 import unittest
+from collections.abc import Iterator
 from typing import Any
 
 from shear import EntityID, Runtime
@@ -159,12 +160,12 @@ class UpdatesTogether(unittest.TestCase):
         self.check("counted", (3,), ("failed", 4), 4)
 
 
-def wrong_bodies() -> list[tuple[Any, str]]:
+def wrong_bodies(depth: int = 5000) -> list[tuple[Any, str]]:
     """Code with names that are no names, and the kind of its error."""
 
     deep: Any = ()
 
-    for _ in range(5000):
+    for _ in range(depth):
         deep = (deep,)
 
     made = "function", ("lit", ("x",)), ("quote", ("lit", 1))
@@ -180,6 +181,25 @@ def wrong_bodies() -> list[tuple[Any, str]]:
         (("trial", ("call", "g", ("lit", 1)), (), made), "malformed"),
         (("trial", ("call", 7, ("lit", 1))), "malformed"),
     ]
+
+
+def nodes_of_all_kinds(depth: int = 5000) -> Iterator[tuple[State, EntityID, str]]:
+    """Each node, and its kind, of programs whose nodes have every kind and every wrong form that code built by a program can have."""
+
+    bodies = [body for body, _ in wrong_bodies(depth)] + [
+        ("seq",), ("catch", ("lit", 1), ("a",)), ("catch", ("lit", 1)), ("closure", EntityID("f"), EntityID("f"), ("lit", 1)),
+        ("activate", "none", ("lit", 1)), ("trial", ("call", "none", ("lit", 1))), ("call", "none"), ("ref", "none"),
+        ("linksof", 7), ("let", "", ("lit", 1), ("lit", 1)), ("nothing", 1), ("len",), ("quote", ("unquote", ("lit", 1))),
+        ("arg", Function(("x",), ("lit", 1))),
+    ]
+    built = [load(program({EntityID("f"): Function(("x",), body)})) for body in bodies]
+
+    for state in (*built, *(load(example.program) for example in EXAMPLES)):
+        for entity, value in state.values.items():
+            node = relation_of(value)
+
+            if node is not None and node.kind in SUPPORTED_KINDS:
+                yield state, entity, node.kind
 
 
 class BuiltCode(unittest.TestCase):
@@ -199,25 +219,12 @@ class BuiltCode(unittest.TestCase):
     def test_the_host_keeps_the_contract_of_the_compiler(self) -> None:
         """The hosted route runs the compiler without its contracts. Here it has them, so each call is checked."""
 
-        root, runtime, seen = EntityID("f"), Runtime(compiler_program()), set()
-        bodies = [body for body, _ in wrong_bodies()] + [
-            ("seq",), ("catch", ("lit", 1), ("a",)), ("catch", ("lit", 1)), ("closure", EntityID("f"), EntityID("f"), ("lit", 1)),
-            ("activate", "none", ("lit", 1)), ("trial", ("call", "none", ("lit", 1))), ("call", "none"), ("ref", "none"),
-            ("linksof", 7), ("let", "", ("lit", 1), ("lit", 1)), ("nothing", 1), ("len",), ("quote", ("unquote", ("lit", 1))),
-            ("arg", Function(("x",), ("lit", 1))),
-        ]
-        states = [load(program({root: Function(("x",), body)})) for body in bodies]
+        runtime, seen = Runtime(compiler_program()), set()
 
-        for state in (*states, *(load(example.program) for example in EXAMPLES)):
-            for entity, value in state.values.items():
-                node = relation_of(value)
-
-                if node is None or node.kind not in SUPPORTED_KINDS:
-                    continue
-
-                given = describe(state, entity, entity).value
-                seen.add(node.kind)
-                self.assertEqual(lower(node), decode_chunk(run(runtime, EntityID("compile_node"), given)))
+        for state, entity, kind in nodes_of_all_kinds():
+            given = describe(state, entity, entity).value
+            seen.add(kind)
+            self.assertEqual(lower(relation_of(state.values[entity])), decode_chunk(run(runtime, EntityID("compile_node"), given)))
 
         self.assertEqual(SUPPORTED_KINDS, seen)
 
