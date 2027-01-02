@@ -1,4 +1,4 @@
-source_blob = "66bb7e9bd514784859631e9147207571ccd783d5"
+source_blob = "e7681f55f2ec38a002a79e872ffb5aec360526d0"
 
 [[survivor]]
 kind = "constant"
@@ -255,6 +255,16 @@ classification = "equivalent"
 reason = """
 A name that is not in scope has no value. The code after it is not followed, so nobody
 asks for its place.
+"""
+
+[[survivor]]
+kind = "constant"
+source = "ITEM_PARTS = 6000  # parts of lists inside each other that are looked at for the innermost wrong item"
+occurrence = 0
+classification = "unspecified"
+reason = """
+The exact limit is not specified. That there is one, and that the message then names
+an outer item, is specified.
 """
 
 [[survivor]]

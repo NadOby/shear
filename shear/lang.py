@@ -39,6 +39,7 @@ re-exported from ``shear/__init__.py``.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, fields, is_dataclass
 from itertools import chain
 from typing import Any, Mapping
@@ -163,12 +164,16 @@ def _shown(value: Any) -> str:
         if count > 1000 or depth > 50 or isinstance(one, int) and one.bit_length() > 2000:
             return "a value that is too large to print"
 
+        parts: Iterable[Any] = ()
+
         if isinstance(one, (tuple, list)):
-            todo += ((item, depth + 1) for item in one)
+            parts = one
         elif isinstance(one, dict):
-            todo += ((item, depth + 1) for pair in one.items() for item in pair)
+            parts = (item for pair in one.items() for item in pair)
         elif is_dataclass(one):  # a function or a closure can hold such a part
-            todo += ((getattr(one, field.name), depth + 1) for field in fields(one))
+            parts = (getattr(one, field.name) for field in fields(one))
+
+        todo += ((part, depth + 1) for part in parts)
 
     return repr(value)
 

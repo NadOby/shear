@@ -463,6 +463,10 @@ class Places(unittest.TestCase):
             self.assertIsNone(contracts._wrong_item(
                 facts.value(("a",)), Named(EntityID("Numbers")), facts.Types(state)))
 
+    def test_how_many_parts_are_looked_at(self):
+        for value, count in ((7, 1), ((1, (2, 3)), 5)):
+            self.assertEqual([count, count, count - 1, 0], [contracts._parts(value, most) for most in (99, count, count - 1, 0)])
+
     def test_what_has_no_place(self):
         source = parse_source([("one.sr", "fn f(a):\n    a\n")])
         self.assertIsNone(source.token(EntityID("g")))

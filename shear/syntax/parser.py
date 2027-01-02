@@ -416,7 +416,7 @@ class _Parser:
 
         if self.peek().kind != "newline":
             constraint = self.type_expr()
-            self.end_of_statement(called=False)
+            self.end_of_statement()
             return Type("union", (), constraint)
 
         self.next()
