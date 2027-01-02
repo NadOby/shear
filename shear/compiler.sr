@@ -1,0 +1,204 @@
+fn child(x, mode):
+    if mode == 0:
+        lower(x)
+    else:
+        x
+
+fn compile_node(d):
+    lower_op(d[0], 1)
+
+fn evals(e, i, acc, mode):
+    if i < len(e):
+        evals(e, i + 1, [...acc, ["EVAL", child(e[i], mode)]], mode)
+    else:
+        acc
+
+fn lower(e):
+    lower_op(e, 0)
+
+fn lower_op(e, mode):
+    let op = e[0]
+    let up = upper(op)
+    if up == none:
+        if op == "lit":
+            [["LIT", e[1]]] ++ [raw(["lit", ["END"]])]
+        elif op == "arg":
+            [["ARG", e[1]]] ++ [raw(["lit", ["END"]])]
+        elif op == "eq":
+            [["EVAL", child(e[1], mode)], ["EVAL", child(e[2], mode)], ["EQ"]] ++ [raw(["lit", ["END"]])]
+        elif op == "if":
+            [
+                ["EVAL", child(e[1], mode)],
+                ["BRANCH", child(e[2], mode), child(e[3], mode)],
+            ] ++ [raw(["lit", ["END"]])]
+        elif op == "seq":
+            if len(e) == 1:
+                [["RAISE", "seq needs at least one expression"]] ++ [raw(["lit", ["END"]])]
+            else:
+                [...seq_code(e, 1, mode), raw(["lit", ["END"]])]
+        elif op == "call":
+            evals(e, 2, raw(["lit", []]), mode) ++ [["CALL", e[1], len(e) - 2]] ++ [raw(["lit", ["END"]])]
+        elif op == "tuple":
+            evals(e, 1, raw(["lit", []]), mode) ++ [["MKTUPLE", len(e) - 1]] ++ [raw(["lit", ["END"]])]
+        elif op == "inspect":
+            [["EVAL", child(e[1], mode)], ["INSPECT"]] ++ [raw(["lit", ["END"]])]
+        elif op == "record":
+            [
+                ["EVAL", child(e[1], mode)],
+                ["EVAL", child(e[2], mode)],
+                ["RECORD"],
+            ] ++ [raw(["lit", ["END"]])]
+        elif op == "len":
+            [["EVAL", child(e[1], mode)], ["TUPLE", "len"], ["LEN"]] ++ [raw(["lit", ["END"]])]
+        elif op == "item":
+            [
+                ["EVAL", child(e[1], mode)],
+                ["TUPLE", "item"],
+                ["EVAL", child(e[2], mode)],
+                ["INT", "item"],
+                ["ITEM"],
+            ] ++ [raw(["lit", ["END"]])]
+        elif op == "slice":
+            [
+                ["EVAL", child(e[1], mode)],
+                ["TUPLE", "slice"],
+                ["EVAL", child(e[2], mode)],
+                ["INT", "slice"],
+                ["EVAL", child(e[3], mode)],
+                ["INT", "slice"],
+                ["SLICE"],
+            ] ++ [raw(["lit", ["END"]])]
+        elif op == "concat":
+            [
+                ["EVAL", child(e[1], mode)],
+                ["TUPLE", "concat"],
+                ["EVAL", child(e[2], mode)],
+                ["TUPLE", "concat"],
+                ["CONCAT"],
+            ] ++ [raw(["lit", ["END"]])]
+        elif op == "let":
+            [
+                ["LETCHECK", e[1]],
+                ["EVAL", child(e[2], mode)],
+                ["LETBIND", e[1], child(e[3], mode)],
+            ] ++ [raw(["lit", ["END"]])]
+        elif op == "ref":
+            [["REF", e[1], ...named_tail(e, mode)]] ++ [raw(["lit", ["END"]])]
+        elif op == "closure":
+            [["CLOSURE", child(e[3], mode), e[1], e[2]]] ++ [raw(["lit", ["END"]])]
+        elif op == "apply":
+            [
+                ["EVAL", child(e[1], mode)],
+                ["REFCHECK"],
+                ...[...evals(e, 2, raw(["lit", []]), mode), ["APPLY", len(e) - 2]],
+                raw(["lit", ["END"]]),
+            ]
+        elif op == "applyv":
+            [
+                ["EVAL", child(e[1], mode)],
+                ["REFCHECK"],
+                ["EVAL", child(e[2], mode)],
+                ["TUPLE", "applyv"],
+                ["APPLYV"],
+            ] ++ [raw(["lit", ["END"]])]
+        elif op == "linksof":
+            [["LINKS", e[1], ...named_tail(e, mode)]] ++ [raw(["lit", ["END"]])]
+        elif op == "read":
+            [["READ", e[1]]] ++ [raw(["lit", ["END"]])]
+        elif op == "write":
+            [["EVAL", child(e[2], mode)], ["WRITE", e[1]]] ++ [raw(["lit", ["END"]])]
+        elif op == "code":
+            [["CODE", e[1], ...named_tail(e, mode)]] ++ [raw(["lit", ["END"]])]
+        elif op == "catch":
+            [["CATCH", child(e[1], mode), none if len(e) == 2 else e[2]]] ++ [raw(["lit", ["END"]])]
+        elif op == "raise":
+            [
+                ["EVAL", child(e[1], mode)],
+                ["EVAL", child(e[2], mode)],
+                ["FAIL"],
+            ] ++ [raw(["lit", ["END"]])]
+        elif op == "label":
+            lower_op(e[2], mode)
+        elif op == "quote":
+            if mode == 1:
+                evals(e, 2, raw(["lit", []]), mode) ++ [["QUOTE", e[1], len(e) - 2]] ++ [raw(["lit", ["END"]])]
+            else:
+                [["RAISE", "unknown operation"]] ++ [raw(["lit", ["END"]])]
+        elif op == "unquote":
+            if mode == 1:
+                [["GOTO", child(e[1], mode)]] ++ [raw(["lit", ["END"]])]
+            else:
+                [["RAISE", "unknown operation"]] ++ [raw(["lit", ["END"]])]
+        elif op == "function":
+            if mode == 1:
+                [
+                    ["EVAL", child(e[1], mode)],
+                    ["EVAL", child(e[2], mode)],
+                    ["FUNCTION"],
+                ] ++ [raw(["lit", ["END"]])]
+            else:
+                [["RAISE", "unknown operation"]] ++ [raw(["lit", ["END"]])]
+        elif op == "activate":
+            if mode == 1:
+                if len(e[1]) == len(e[3]):
+                    evals(e[3], 0, raw(["lit", []]), mode) ++ [
+                        ["ACTIVATE", e[1], e[2]],
+                    ] ++ [raw(["lit", ["END"]])]
+                else:
+                    [["RAISE", "activate needs link/value pairs"]] ++ [raw(["lit", ["END"]])]
+            else:
+                [["RAISE", "unknown operation"]] ++ [raw(["lit", ["END"]])]
+        elif op == "trial":
+            if mode == 1:
+                if len(e[1]) == len(e[6]):
+                    evals(e[5], 0, raw(["lit", []]), mode) ++ evals(e[6], 0, raw(["lit", []]), mode) ++ [
+                        ["TRIAL", e[1], e[2], e[3], e[4], len(e[5])],
+                    ] ++ [raw(["lit", ["END"]])]
+                else:
+                    evals(e[5], 0, raw(["lit", []]), mode) ++ [
+                        ["RAISE", "trial needs link/value pairs"],
+                    ] ++ [raw(["lit", ["END"]])]
+            else:
+                [["RAISE", "unknown operation"]] ++ [raw(["lit", ["END"]])]
+        elif op == "invalid":
+            if mode == 1:
+                [["RAISE", e[1]]] ++ [raw(["lit", ["END"]])]
+            else:
+                [["RAISE", "unknown operation"]] ++ [raw(["lit", ["END"]])]
+        else:
+            [["RAISE", "unknown operation"]] ++ [raw(["lit", ["END"]])]
+    else:
+        [
+            ["EVAL", child(e[1], mode)],
+            ["INT", op],
+            ["EVAL", child(e[2], mode)],
+            ["INT", op],
+            [up],
+        ] ++ [raw(["lit", ["END"]])]
+
+fn named_tail(e, mode):
+    if mode == 0:
+        raw(["lit", []])
+    else:
+        [e[2]]
+
+fn self_lower():
+    lower(code(lower)[1])
+
+fn seq_code(e, i, mode):
+    if i == len(e) - 1:
+        [["GOTO", child(e[i], mode)]]
+    else:
+        [["EVAL", child(e[i], mode)], ["POP"], ...seq_code(e, i + 1, mode)]
+
+fn upper(op):
+    if op == "add":
+        "ADD"
+    elif op == "sub":
+        "SUB"
+    elif op == "mul":
+        "MUL"
+    elif op == "lt":
+        "LT"
+    else:
+        none
