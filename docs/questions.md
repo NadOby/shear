@@ -101,7 +101,7 @@ Spend at most a few hours on one scan. Stop when the questions are done, and say
 
 ## Results
 
-Areas asked about so far: none. The first is chosen after step 4.
+Areas asked about so far: none. The first is chosen before step 6.
 
 | Case | Found | State |
 | --- | --- | --- |

@@ -571,13 +571,15 @@ class Check(unittest.TestCase):
     def test_which_shape_is_meant(self):
         """Nothing is said about an item that another shape would allow."""
         head = ("type S =\n    In(n: int)\n\ntype Q =\n    In(n: str, m: int)\n\nrecord P(a: int, kind: true)\n\n"
-                "record R(kind: true, a: int, b: int)\n\n")
+                "record R(kind: true, a: int, b: int)\n\nrecord T(a: str, b: str)\n\nrecord N(a: int, b: str)\n\n")
         for wanted, given, says in (
             ("S | Q", '["in", true]', ""), ("S | Q", '["in", 1, 2, 3]', ""),  # two shapes with one name
             ("S | int", '["in", true]', "; item [1] is true, not int"),  # written at the parameter
             ("P | none", '[1, 2]', "; item [1] is 2, not true"),  # only one of them is a list
             ("P | R", '[1, 2]', ""), ("P | R", '[3, true, 5]', ""),  # the name of a shape stands first
             ("P | R | S", '[true, "x", 1]', '; item [1] is "x", not int'),
+            ("S | T", '["in", true]', ""), ("S | T", '["in", 1, 2]', ""),  # a list without a name fits as well
+            ("S | N", '["in", true]', "; item [1] is true, not int"),  # this one does not
             ("tuple | R | int", "none", ""), ("int | bool", "[1]", ""),
         ):
             with self.subTest(wanted=wanted, given=given):
@@ -587,6 +589,8 @@ class Check(unittest.TestCase):
         # The first item may name a shape, or not.
         _, _, err = self.run_("--check", a=head + "fn f(c: str) -> S | R:\n    [c, 1]\n")
         self.assertIn(" and returns tuple\n", err)
+        _, _, err = self.run_("--check", a=head + 'fn f(c: bool | str) -> S | T:\n    ["in", c]\n')
+        self.assertNotIn("inspect", err)  # an int would not be right here, and it cannot be one
 
     def test_an_item_of_several_kinds(self):
         head = "record L(a: int, b: int)\nrecord Ls(items: L...)\nrecord Ns(items: int...)\n\n"
@@ -594,13 +598,17 @@ class Check(unittest.TestCase):
             ("c: int | str) -> L", "L(1, c)", "the item may also be str. Ask before this place: 'if inspect(c)[0] == \"int\":'\n"),
             ("c: int | none) -> Ls", "[[1, 2], [c, 1]]", "the item may also be none. Ask before this place: 'if c == none:', and"),
             ("c: int | str) -> L", "let t = [1, c]\n    t",
-             "the item may also be str. Ask before this place: 'if inspect(NAME)[0] == \"int\":'. Give it a name with 'let' first\n"),
+             "the item may also be str. Ask before this place: 'if inspect(NAME)[0] == \"int\":'. Give the list and the item names with"
+             " 'let' first\n"),
+            ("c: int | str) -> L", "[1, c if c == 1 else c]", "'if inspect(NAME)[0] == \"int\":'. Give it a name with 'let' first\n"),
+            ("c: int | str, n: int in 0..1) -> Ls", "[[c, 1]][0:n]", "this is not proven"),
             ("c: int | str) -> Ls", "let t = [[1, 2], [c, 1]]\n    t", "the item may also be str. Ask before this place: 'if inspect(NAME)"),
             ("t: tuple, c: int) -> Ns", "[c, ...t]", "this is not proven"),  # one test says nothing about the other items
         ):
             with self.subTest(body):
                 _, _, err = self.run_("--check", a=f"{head}fn f({line}:\n    {body}\n")
-                self.assertIn(f"    hint: {hint}", err)
+                self.assertIn("    hint: ", err)
+                self.assertIn(hint, err.partition("    hint: ")[2])
 
     def test_a_value_of_several_kinds(self):
         text = "fn g(n: {}) -> int:\n    1\n\nfn h(a: int) -> {}:\n    1\n\nfn f(c: {}) -> int:\n    g({})\n"

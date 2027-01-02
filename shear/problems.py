@@ -162,7 +162,7 @@ def _kind_first(failure: Failure, node: EntityID, state: State) -> str | None:
 
     wanted = kinds(Types(state).fact(constraint))
 
-    if len(wanted) != 1 or len(given) < 2:
+    if len(wanted) != 1 or len(given) < 2 or wanted[0] not in given:
         return None
 
     relation = relation_of(state.values[node])
@@ -180,7 +180,9 @@ def _kind_first(failure: Failure, node: EntityID, state: State) -> str | None:
     test = (f"if {name} == none:', and use it after 'else:" if others == ["none"]
             else f"if inspect({name})[0] == \"{wanted[0]}\":")
     what = "this value" if failure.item is None else "the item"
-    return f"{what} may also be {which}. Ask before this place: '{test}'{'' if named else '. Give it a name with \'let\' first'}"
+    names = "" if named else (
+        f". Give {'it a name' if relation is not None else 'the list and the item names'} with 'let' first")
+    return f"{what} may also be {which}. Ask before this place: '{test}'{names}"
 
 
 def _advice(failure: Failure, state: State) -> str | None:

@@ -58,7 +58,7 @@ needs a plan that the owner accepts first.
   may not need them, but programs that change while they run are a goal of SHEAR. Decide after
   step 6 whether they come before step 10.
 - Tools for agents and editors. `--check` shows all problems with file, line and hint, also as data. The stronger
-  model of step 5 used it for each program and corrected its programs with it. Answers about callers and contracts are
+  model of step 5 called it for each of its programs, 9 times in all. Answers about callers and contracts are
   still missing. A language server could be a thin layer over the same functions. Decide with a larger interactive
   trial.
 - A larger interactive trial: several stronger models, several runs each, in a folder that they really cannot leave,

@@ -195,13 +195,17 @@ def _meant(whole: facts.Tuple, constraint: Constraint, types: Types) -> Constrai
     if len(lists) == 1:
         return lists[0]
 
-    named = [one for one in lists if isinstance(one, AllOf) and any(
-        isinstance(part, Part) and part.at == 0 and isinstance(part.part, OneOf)
-        and facts.judge(whole.part(0), part.part, types) is SATISFIED for part in one.parts)]
+    def first(one: Constraint, wanted: type[Constraint]) -> list[ConstraintResult]:
+        parts = one.parts if isinstance(one, AllOf) else ()
+        return [facts.judge(whole.part(0), part.part, types) for part in parts
+                if isinstance(part, Part) and part.at == 0 and isinstance(part.part, wanted)]
+
+    possible = [one for one in lists if VIOLATED not in first(one, Constraint)]
+    named = [one for one in possible if SATISFIED in first(one, OneOf)]
     # A shape with optional fields is there once for each length. Other shapes with one name have to be told apart.
     parts = sorted(({part for part in one.parts if not isinstance(part, Length)} for one in named), key=len)
 
-    if not named or not all(one <= other for one, other in zip(parts, parts[1:])):
+    if not named or named != possible or not all(one <= other for one, other in zip(parts, parts[1:])):
         return constraint
 
     return next((one for one in named if not any(
