@@ -869,12 +869,15 @@ class _Parser:
             hint = None
 
             if name in self.locals:
-                hint = f"give {name!r} a type with shapes, as in '{name}: TYPE' on the function line or in the line of a cell"
+                hint = (f"give {name!r} a type with shapes, as in '{_name(name)}: TYPE' on the function line, "
+                        "or take it from a cell with such a type")
             elif self.kinds.get(name) == "cell":
                 held = self.env.of_constraint(self.results.get(name))
 
                 if held is not None and self.types[held[0]].form == "variant":
                     hint = f"a cell may change meanwhile. Read it once with 'let NAME = {_name(name)}' and match NAME"
+                elif name not in self.results:  # the line of the cell has an error of its own
+                    hint = "correct the line of the cell first"
                 else:
                     hint = "give the cell a type with shapes, and read it once with 'let' before the match"
 
