@@ -587,26 +587,28 @@ class _Walk:
         """What is known about a value, with the ranges of its type that relations show for its integers."""
 
         todo: list[tuple[tuple[int, ...], Constraint]] = [((), constraint)]
-        seen = set()
+        named = set()  # only a name can lead to itself
 
-        while todo:
+        while todo and not self.gave_up:  # each proof that gives up takes long, and one is enough to refuse the value
             path, wanted = todo.pop()
-
-            if (path, wanted) in seen:
-                continue
-
-            seen.add((path, wanted))
+            here = facts.follow(fact, path)
 
             if isinstance(wanted, IntRange):
-                shown = self.shown(self.sum_inside(node, path, scope, store), wanted, store)
-                fact = fact if shown is None else facts.teach(fact, path, lambda old: facts.meet(old, (shown,)))
+                if facts.judge(here, wanted, types) is UNKNOWN:
+                    shown = self.shown(self.sum_inside(node, path, scope, store), wanted, store)
+                    fact = fact if shown is None else facts.teach(fact, path, lambda old: facts.meet(old, (shown,)))
             elif isinstance(wanted, Named):
                 definition = types.definition(wanted.entity)
-                todo += () if definition is None else ((path, definition),)
-            elif isinstance(wanted, (AllOf, AnyOf)):
+
+                if definition is not None and (path, wanted.entity) not in named:
+                    named.add((path, wanted.entity))
+                    todo.append((path, definition))
+            elif isinstance(wanted, AllOf):
                 todo += ((path, part) for part in reversed(wanted.parts))
+            elif isinstance(wanted, AnyOf):  # a type can have hundreds of shapes, of which few fit
+                todo += ((path, part) for part in reversed(wanted.parts) if facts.judge(here, part, types) is UNKNOWN)
             elif isinstance(wanted, (Part, Rest)) and len(path) < DESCRIBED:
-                there = facts.certain(facts.follow(fact, path))  # a lesson about another part would claim that it exists
+                there = facts.certain(here)  # a lesson about another part would claim that it exists
                 places = range(wanted.start, there) if isinstance(wanted, Rest) else (wanted.at,) * (wanted.at < there)
                 todo += (((*path, at), wanted.part) for at in reversed(places))
 

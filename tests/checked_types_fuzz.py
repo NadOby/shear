@@ -14,7 +14,7 @@ import random
 import sys
 from unittest import mock
 
-from shear import ActivationRejected, ConstraintResult, ContractRejected, EntityID, Runtime, machine
+from shear import ActivationRejected, ConstraintResult, ContractRejected, EntityID, Runtime, contracts, machine
 from shear.constraints import Constraint, EvaluationContext
 from shear.lang import LanguageError, _decode, load, run
 from shear.reconcile import reconcile
@@ -32,12 +32,22 @@ type Item = Tree | int | none
 cell count: int in 0.. = 0
 cell best: Item = none
 """
+HELPERS = """\
+record One(x: int in 0..)
+record Two(x: int in 0.., y: int in 0..)
+record Opt(x: int in 0.., y?: int in 0..)
+record Twos(items: Two...)
+type Shape =
+    Flat(n: int in 0..)
+    Deep(two: Two, n: int in 0..)
+"""
 SHAPES = {"Leaf": ("int",), "Node": ("Tree", "Tree"), "Many": ("Item", "Tree"), "Note": ("str",)}
 FIELDS = {"Leaf": (("value", "int"),), "Node": (("left", "Tree"), ("right", "Tree")),
           "Many": (("first", "Item"), ("rest", "tuple")), "Note": (("text", "str"),)}
 TYPES = ("int", "int in 0..", "int in 0..9", "str", "bool", "tuple", "Tree", "Pair", "Item", "0 | 1", "Tree | str", "int | none")
 VALUES = (0, 1, 5, 9, 10, -1, "a", "", True, None, (), (1, 2), ("leaf", 1), ("leaf", "a"), ("note", "a"), ("note", "a", 3),
-          ("node", ("leaf", 1), ("leaf", 2)), ("many", 4, ("leaf", 5)), ("many", None), (3, None), (3, ("leaf", 1)), (-3, 4))
+          ("node", ("leaf", 1), ("leaf", 2)), ("many", 4, ("leaf", 5)), ("many", None), (3, None), (3, ("leaf", 1)), (-3, 4), 2, 3, False, (0,), (4,),
+          ((3, 1),), ((0, 0), (2, 5)))
 
 
 class Writer:
@@ -140,36 +150,45 @@ class Writer:
                 inside, outside = outside, inside
             return (f"{pad}if {test.format(name)}:\n{self.block(kind, inside, depth - 1, indent + 1)}"
                     f"{pad}else:\n{self.block(kind, outside, depth - 1, indent + 1)}")
-        integers = [name for name, held in scope.items() if held.startswith("int") and "|" not in held]
-        if choice < 0.88 and integers and kind in ("Pair", "Tree", "Item"):
-            return self.difference(kind, scope, rng.choice(integers), rng.choice((*integers, "4")), pad)
         if choice < 0.9:
             return (f"{pad}if {self.condition(scope, 2)}:\n{self.block(kind, scope, depth - 1, indent + 1)}"
                     f"{pad}else:\n{self.block(kind, scope, depth - 1, indent + 1)}")
         cell, held = rng.choice((("count", "int in 0.."), ("best", "Item")))
         return f"{pad}{cell} = {self.expr(held, scope, 2)}\n" + self.block(kind, scope, depth - 1, indent)
 
-    def difference(self, kind, scope, a, b, pad):
-        """A part of a value that is right only because of a comparison before it."""
+    def difference(self):
+        """A function whose result is right only because of a comparison before it. Parts may be missing."""
         rng = self.rng
-        sign = rng.choice(("<=", "<"))
-        less, more = (f"{b} - {a}", f"{a} - {b}") if rng.random() < 0.85 else (f"{a} - {b}", f"{b} - {a}")
+        result = rng.choice(("Two", "Two | none", "Opt", "Twos", "Shape", "One"))
+        a, b = rng.choice((("a", "b"), ("b", "a"), ("o.x", "a"), ("a", "3"), ("all[0].x", "b")))
+        sign, rest = rng.choice((("<=", ""), ("<", ""), ("<", " - 1"), ("<=", " - 1"), ("<=", " + 1")))
 
-        def made(part, room):
-            first = ""
-            if rng.random() < 0.3:
-                name = self.fresh()
-                first, part = f"{room}let {name} = {part}\n", name
-            text = f"Pair({part}, {self.expr('Item', scope, 1)})" if kind == "Pair" else f'Note("s", {part})'
-            if kind != "Pair" and rng.random() < 0.5:
-                text = rng.choice((f"Node({text}, Leaf(1))", f"Many(none, Leaf(2), {text})", f"Many({text}, Leaf(3))"))
-            if rng.random() < 0.3:
-                name = self.fresh()
-                return f"{first}{room}let {name} = {text}\n{room}{name}\n"
-            return f"{first}{room}{text}\n"
+        def pair(part):
+            return rng.choice((
+                f"Two({part}, 1)", f"Two(0, {part})", f"Two({part}, {part})", f"[{part}] ++ [2]", f"[7, {part}, 1][1:3]",
+                f"[{part}, 0][0:n]", f"[{part}, 0, 1][n:3]", f"[1, {part}] if c else [{part}]", f"[...o, {part}]", "o",
+                f"[{part}, ...o]", f"[{part}, 0] if c else none"))
 
-        inner = pad + "    "
-        return f"{pad}if {a} {sign} {b}:\n{made(less, inner)}{pad}else:\n{made(more, inner)}"
+        def made(part):
+            lines = []
+            if rng.random() < 0.3:
+                lines, part = [f"let d = {part}"], "d"
+            text = {"Opt": lambda: rng.choice((pair(part), f"[{part}]")), "One": lambda: rng.choice((f"[{part}]", "o")),
+                    "Twos": lambda: rng.choice((f"[{pair(part)}]", f"[{pair(part)}, ...all]", f"[...all, {pair(part)}]")),
+                    "Shape": lambda: rng.choice((f"Flat({part})", f"Deep({pair(part)}, {part})", f"Flat({part}) if c else none")),
+                    }.get(result, lambda: pair(part))()
+            if rng.random() < 0.3:
+                lines, text = [*lines, f"let v = {text}"], "v"
+            return "".join(f"        {line}\n" for line in (*lines, text))
+
+        less, more = f"{b} - {a}{rest}", f"{a} - {b}"
+        if rng.random() < 0.15:
+            less, more = more, less
+        zero = {"Two | none": "none", "Twos": "all", "Opt": "o", "Shape": "Flat(0)", "One": "[0]"}.get(result, "Two(0, 0)")
+        last = made(more) if rng.random() < 0.3 else f"        {zero}\n"
+        test = f"{a} {sign} {b}" if "all" not in a else f"0 < len(all) and {a} {sign} {b}"
+        return (HELPERS + f"fn apart(a: int in 0.., b: int, n: int in 0..2, c: bool, o: Opt, all: Twos) -> {result}:\n"
+                f"    if {test}:\n{made(less)}    else:\n{last}")
 
     def function(self, name):
         params, result = self.lines[name]
@@ -216,12 +235,13 @@ def large(value, most=20_000):
 
 class Fuzz:
     def __init__(self):
-        self.accepted = self.refused = self.calls = self.updates = self.blocked = self.results = 0
+        self.accepted = self.refused = self.related = self.calls = self.updates = self.blocked = self.results = 0
 
     def program(self, rng):
         writer = Writer(rng, rng.randrange(2, 5), rng.choice((0, 0.02, 0.1, 0.25)))
         parts = {name: writer.function(name) for name in writer.lines}
-        text = HEAD + "".join(parts.values())
+        extra, related = self.difference(rng, writer) if rng.random() < 0.5 else ("", False)
+        text = HEAD + extra + "".join(parts.values())
         try:
             state = load(parse(text))
         except ValueError as error:  # a mistake of the writer
@@ -234,8 +254,9 @@ class Fuzz:
             self.refused += 1
             return
         self.accepted += 1
-        updates = [self.newer(rng, writer, parts, state) for _ in range(2)]
-        for name in writer.lines:
+        self.related += related
+        updates = [self.newer(rng, writer, parts, state, extra) for _ in range(2)]
+        for name in (*writer.lines, *("apart",) * bool(extra)):
             types = signature(state, EntityID(name))[0].values() or [None] * len(writer.lines[name][0])
             pools = [[one for one in VALUES if fits(kind, one, state)] for kind in types]
             for turn in range(9):
@@ -243,7 +264,25 @@ class Fuzz:
                 self.observed(rng, text, state, name, args, (None, *updates)[turn % 3])
         assert runtime.active.state is state
 
-    def newer(self, rng, writer, parts, state):
+    def difference(self, rng, writer):
+        """Mostly a function that is accepted, because only those run, and whether relations proved a part for it."""
+        sharper = contracts._Walk.sharper
+        for _ in range(12):
+            found = []
+
+            def watched(walk, fact, *more):
+                after = sharper(walk, fact, *more)
+                found.extend([True] * (after is not fact))
+                return after
+
+            text = writer.difference()
+            with mock.patch.object(contracts._Walk, "sharper", watched):
+                related = not contracts.check_state(load(parse(HEAD + text))) and bool(found)
+            if related or rng.random() < 0.03:
+                break
+        return text, related
+
+    def newer(self, rng, writer, parts, state, extra):
         """An update that changes one or two functions, and sometimes a line or a type."""
         old_lines = dict(writer.lines)
         for name in rng.sample(tuple(parts), rng.randrange(1, 3)):
@@ -262,7 +301,7 @@ class Fuzz:
                                              ("text: str, by?: int in 0..", "text: str"),
                                              ("a: int in 0..", "a: int"))))
         try:
-            return reconcile(state, head + "".join(new.values()))
+            return reconcile(state, head + extra + "".join(new.values()))
         except ValueError:
             return None
 
@@ -319,7 +358,7 @@ def main():
             print(f"problem in program {at} of seed {options.seed}")
             raise
     print(", ".join(f"{name} {count}" for name, count in vars(fuzz).items()))
-    assert fuzz.accepted > options.programs // 20 and fuzz.updates and fuzz.blocked, "too little was tested"
+    assert fuzz.accepted > options.programs // 20 and fuzz.related > options.programs // 20 and fuzz.updates and fuzz.blocked, "too little was tested"
 
 
 if __name__ == "__main__":
