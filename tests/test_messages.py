@@ -431,7 +431,8 @@ class Places(unittest.TestCase):
             self.assertEqual([text], [*map(str, of_error(["a.sr", "b.sr"], caught.exception, other))])
 
     def test_what_is_known_about_a_text_does_not_change(self):
-        for one, name in ((parse_source([("one.sr", "")]), "state"), (Problem("odd"), "message")):
+        for one, name in ((parse_source([("one.sr", "")]), "state"), (Problem("odd"), "message"),
+                          (contracts.WrongItem("; item [0] is missing"), "text")):
             with self.assertRaises(FrozenInstanceError):
                 setattr(one, name, None)
 
@@ -445,7 +446,7 @@ class Places(unittest.TestCase):
         failing = Rest(0, IsKind("int"))  # the search gave up on the whole, and then finds nothing wrong in the items
         with (mock.patch.object(facts, "judge", return_value=facts.SATISFIED),
               mock.patch.object(facts, "failing", return_value=failing)):
-            self.assertEqual("", contracts._wrong_item(
+            self.assertIsNone(contracts._wrong_item(
                 facts.value(("a",)), Named(EntityID("Numbers")), facts.Types(state)))
 
     def test_what_has_no_place(self):
@@ -542,6 +543,114 @@ class Check(unittest.TestCase):
         status, _, err = self.run_("g", '[["a", 1], ["b", 0]]', a=head.replace("f(a: int) -> Runs", "g(a: Runs)") + "a\n")
         self.assertEqual(3, status)
         self.assertIn('gets tuple; item [1] is tuple, not Run; item [1] is 0, not int in 1..', err)
+
+    def test_which_item_breaks_a_shape(self):
+        head = ("type Event =\n    In(n: int in 0..)\n    Out(who: str, n?: int)\n    Stop\n\ntype Other = Event | int\n\n"
+                "record Events(items: Event...)\n\n")
+        for given, says in (
+            ('[["in", -1]]', "item [0] is tuple, not Event; item [1] is -1, not int in 0.."),
+            ('[["in", 1], ["in"]]', "item [1] is tuple, not Event; item [1] is missing"),
+            ('[["in", 1, 2]]', "item [0] is tuple, not Event; item [2] is too much"),
+            ('[["out", "x", "y"]]', 'item [0] is tuple, not Event; item [2] is "y", not int'),
+            ('[["out", 1]]', "item [0] is tuple, not Event; item [1] is 1, not str"),
+            ('[["out", 1, 2]]', "item [0] is tuple, not Event; item [1] is 1, not str"),
+            ('[["out", "x", 1, 2]]', "item [0] is tuple, not Event; item [3] is too much"),
+            ('[["stop", 1]]', "item [0] is tuple, not Event; item [1] is too much"),
+            ('[["other", 1]]', "item [0] is tuple, not Event"),
+            ("[[]]", "item [0] is tuple, not Event"),
+            ("[7]", "item [0] is 7, not Event"),
+        ):
+            with self.subTest(given):
+                status, _, err = self.run_("f", given, a=head + "fn f(events: Events):\n    events\n")
+                self.assertEqual((3, f"f failed: events of f needs Events and gets tuple; {says} (at f/0.0)\n"), (status, err))
+        for given, says in (('["in", -3]', "; item [1] is -3, not int in 0.."), ('["a", 1]', "")):
+            _, _, err = self.run_("f", given, a=head + "fn f(other: Other):\n    other\n")
+            self.assertEqual(f"f failed: other of f needs Other and gets tuple{says} (at f/0.0)\n", err)
+        _, _, err = self.run_("--check", a=head + "fn f(n: int) -> Event:\n    In(n)\n")
+        self.assertIn('f promises Event and returns ("in", ...); item [1] needs int in 0.. and gets int\n', err)
+
+    def test_which_shape_is_meant(self):
+        """Nothing is said about an item that another shape would allow."""
+        head = ("type S =\n    In(n: int)\n\ntype Q =\n    In(n: str, m: int)\n\nrecord P(a: int, kind: true)\n\n"
+                "record R(kind: true, a: int, b: int)\n\nrecord T(a: str, b: str)\n\nrecord N(a: int, b: str)\n\n")
+        for wanted, given, says in (
+            ("S | Q", '["in", true]', ""), ("S | Q", '["in", 1, 2, 3]', ""),  # two shapes with one name
+            ("S | int", '["in", true]', "; item [1] is true, not int"),  # written at the parameter
+            ("P | none", '[1, 2]', "; item [1] is 2, not true"),  # only one of them is a list
+            ("P | R", '[1, 2]', ""), ("P | R", '[3, true, 5]', ""),  # the name of a shape stands first
+            ("P | R | S", '[true, "x", 1]', '; item [1] is "x", not int'),
+            ("S | T", '["in", true]', ""), ("S | T", '["in", 1, 2]', ""),  # a list without a name fits as well
+            ("S | N", '["in", true]', "; item [1] is true, not int"),  # this one does not
+            ("tuple | R | int", "none", ""), ("int | bool", "[1]", ""),
+        ):
+            with self.subTest(wanted=wanted, given=given):
+                status, _, err = self.run_("f", given, a=head + f"fn f(a: {wanted}) -> int:\n    1\n")
+                self.assertEqual(3, status, err)
+                self.assertTrue(err.endswith(f"and gets {'none' if given == 'none' else 'tuple'}{says} (at f/0.0)\n"), err)
+        # The first item may name a shape, or not.
+        _, _, err = self.run_("--check", a=head + "fn f(c: str) -> S | R:\n    [c, 1]\n")
+        self.assertIn(" and returns tuple\n", err)
+        _, _, err = self.run_("--check", a=head + 'fn f(c: bool | str) -> S | T:\n    ["in", c]\n')
+        self.assertNotIn("inspect", err)  # an int would not be right here, and it cannot be one
+
+    def test_three_lists_inside_each_other(self):
+        head = "record One(n: int)\nrecord Two(a: One)\nrecord Three(a: Two)\nrecord Four(a: Three)\n\n"
+        step = "; item [0] is tuple, not {}"
+        for name, given, says in (
+            ("Three", '[[["x"]]]', step.format("Two") + step.format("One") + '; item [0] is "x", not int'),
+            ("Four", '[[[["x"]]]]', step.format("Three") + step.format("Two") + step.format("One")),
+        ):
+            _, _, err = self.run_("f", given, a=f"{head}fn f(a: {name}):\n    a\n")
+            self.assertEqual(f"f failed: a of f needs {name} and gets tuple{says} (at f/0.0)\n", err)
+
+    def test_what_is_for_people_makes_no_failure_different(self):
+        f = EntityID("f")
+        one = contracts.Failure("requires", f, (f, f), facts.VIOLATED, "caller", item=contracts.WrongItem("; item [0] is missing"))
+        self.assertEqual(one, contracts.Failure("requires", f, (f, f), facts.VIOLATED, "caller"))
+
+    def test_an_item_of_several_kinds(self):
+        head = "record L(a: int, b: int)\nrecord Ls(items: L...)\nrecord Ns(items: int...)\n\n"
+        for line, body, hint in (
+            ("c: int | str) -> L", "L(1, c)", "the item may also be str. Ask before this place: 'if inspect(c)[0] == \"int\":'\n"),
+            ("c: int | none) -> Ls", "[[1, 2], [c, 1]]", "the item may also be none. Ask before this place: 'if c == none:', and"),
+            ("c: int | str) -> L", "let t = [1, c]\n    t",
+             "the item may also be str. Ask before this place: 'if inspect(NAME)[0] == \"int\":'. Give the list and the item names with"
+             " 'let' first\n"),
+            ("c: int | str) -> L", "[1, c if c == 1 else c]", "'if inspect(NAME)[0] == \"int\":'. Give it a name with 'let' first\n"),
+            ("c: int | str, n: int in 0..1) -> Ls", "[[c, 1]][0:n]", "this is not proven"),
+            ("c: int | str) -> Ls", "let t = [[1, 2], [c, 1]]\n    t", "the item may also be str. Ask before this place: 'if inspect(NAME)"),
+            ("t: tuple, c: int) -> Ns", "[c, ...t]", "this is not proven"),  # one test says nothing about the other items
+        ):
+            with self.subTest(body):
+                _, _, err = self.run_("--check", a=f"{head}fn f({line}:\n    {body}\n")
+                self.assertIn("    hint: ", err)
+                self.assertIn(hint, err.partition("    hint: ")[2])
+
+    def test_a_value_of_several_kinds(self):
+        text = "fn g(n: {}) -> int:\n    1\n\nfn h(a: int) -> {}:\n    1\n\nfn f(c: {}) -> int:\n    g({})\n"
+        for wanted, given, says in (
+            ("int", "int | str", "str. Ask before this place: 'if inspect(c)[0] == \"int\":'"),
+            ("int in 0..", "int in 0.. | str | none", "none or str. Ask before this place: 'if inspect(c)[0] == \"int\":'"),
+            ("str", "int | str", "int. Ask before this place: 'if inspect(c)[0] == \"str\":'"),
+            ("int", "int | none", "none. Ask before this place: 'if c == none:', and use it after 'else:'"),
+        ):
+            with self.subTest(given):
+                program = text.format(wanted, given, given, "c")
+                self.assertIn(f"    hint: this value may also be {says}\n", self.run_("--check", a=program)[2])
+                test = says.split("'")[1]  # following the hint is enough
+                one, other = ("1", "g(c)") if "none:" in test else ("g(c)", "1")
+                self.assertEqual((0, ""), self.run_("--check", a=program[:program.rindex("    g(c)")]
+                                                    + f"    {test}\n        {one}\n    else:\n        {other}\n")[::2])
+        quoted = text.replace("c: {}", "`a b`: {}").format("int", "int", "int | none", "`a b`")
+        self.assertIn("'if `a b` == none:'", self.run_("--check", a=quoted)[2])
+        unknown = "fn g(n: int) -> int:\n    1\n\nfn f(a) -> int:\n    if a == none:\n        0\n    else:\n        g(a)\n"
+        self.assertIn("this value may also be something else. Ask", self.run_("--check", a=unknown)[2])
+        err = self.run_("--check", a=text.format("int", "int | str", "int", "h(c)"))[2]
+        self.assertIn("'if inspect(NAME)[0] == \"int\":'. Give it a name with 'let' first\n", err)
+        self.assertIn("returns none | int\n    hint: this value may also be none.", self.run_(
+            "--check", a="fn f(c: int | none) -> int:\n    c\n")[2])
+        for wanted, given in (("int | bool", "int | bool | str"), ("int in 0..", "int")):  # no single test decides it
+            self.assertIn("hint: this is not proven", self.run_("--check", a=text.format(wanted, given, given, "c"))[2])
 
     def test_a_called_function_without_a_result_type(self):
         text = "record R(items: int...)\n\nfn f(a: R) -> R:\n    g(a, [])\n\nfn g(a, b){}:\n    b\n"

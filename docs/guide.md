@@ -237,7 +237,7 @@ $ python3 -m shear shapes.sr area '["circle", [0, 0], 2]'
 $ python3 -m shear shapes.sr area '["dot"]'
 0
 $ python3 -m shear shapes.sr area '["circle", [0, 0], 0]'
-area failed: s of area needs Shape and gets tuple (at area/0.0)
+area failed: s of area needs Shape and gets tuple; item [2] is 0, not int in 1.. (at area/0.0)
 ```
 
 A field with `...` after its type stands for any number of items. So this is a list that holds only

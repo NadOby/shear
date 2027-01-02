@@ -6,15 +6,16 @@ from dataclasses import dataclass
 from typing import Any, Sequence
 
 from .contracts import Failure
-from .facts import UNKNOWN
+from .facts import UNKNOWN, Types, kinds
 from .identity import EntityID
-from .lang import Function, function_at
+from .lang import Function, _decode, function_at
 from .relations import relation_of
 from .runtime import ContractRejected, Runtime
 from .state import State
 from .syntax import hints
 from .syntax.lexer import SourceError, Token
 from .syntax.parser import Source
+from .syntax.printer import _name as name_text
 
 
 @dataclass(frozen=True)
@@ -145,6 +146,45 @@ def _truth(state: State, node: EntityID) -> bool:
     return relation.kind == "lit" and isinstance(relation.payload, bool)
 
 
+def _kind_first(failure: Failure, node: EntityID, state: State) -> str | None:
+    """How to ask for the kind of a value that may be of several, if its type needs one of them."""
+
+    constraint, given = failure.constraint, failure.got
+
+    if failure.item is not None:
+        constraint, given = failure.item.constraint, failure.item.got
+
+        if None in failure.item.path:  # a test of one item says nothing about the others
+            return None
+
+    if constraint is None or given is None:  # a condition is about more than one value
+        return None
+
+    wanted = kinds(Types(state).fact(constraint))
+
+    if len(wanted) != 1 or len(given) < 2 or wanted[0] not in given:
+        return None
+
+    relation = relation_of(state.values[node])
+
+    for at in () if failure.item is None else failure.item.path:
+        if relation is None or relation.kind != "tuple":
+            relation = None  # the list was made elsewhere
+        else:
+            relation = relation_of(state.values[relation.roles["items"][at]])
+
+    named = relation is not None and relation.kind == "arg"
+    name = name_text(_decode(relation.payload)) if named else "NAME"
+    others = [one for one in given if one != wanted[0]]
+    which = " or ".join(others) if len(others) < 4 else "something else"
+    test = (f"if {name} == none:', and use it after 'else:" if others == ["none"]
+            else f"if inspect({name})[0] == \"{wanted[0]}\":")
+    what = "this value" if failure.item is None else "the item"
+    names = "" if named else (
+        f". Give {'it a name' if relation is not None else 'the list and the item names'} with 'let' first")
+    return f"{what} may also be {which}. Ask before this place: '{test}'{names}"
+
+
 def _advice(failure: Failure, state: State) -> str | None:
     """Where to look for what is missing, for a claim that is not proven."""
 
@@ -163,6 +203,9 @@ def _advice(failure: Failure, state: State) -> str | None:
 
     if failure.result is not UNKNOWN:
         return None
+
+    if relation is not None and (first := _kind_first(failure, failure.where[1], state)) is not None:
+        return first
 
     advice = ("this is not proven, but it may still be true. Say what is missing with an 'if' before this place, "
               "a 'requires' of this function or a 'guarantees' of one that it calls")

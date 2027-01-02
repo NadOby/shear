@@ -86,6 +86,19 @@ fn width_of(s: Shape) -> int:
 # width_of(Circle(3)) -> 6
 # Box(4, 5) -> ["box", 4, 5]
 
+# A value may be of several kinds. Ask which one it is before it goes where only one is right. `inspect(v)[0]` is
+# "int", "str", "bool", "tuple" or "none".
+fn steps(command: int | str | none) -> int:
+    if command == none:
+        0
+    elif inspect(command)[0] == "int":
+        distance(command, 0)
+    else:
+        1
+
+# steps(-4) -> 4
+# steps("left") -> 1
+
 # Contracts are proven before anything runs. `requires` is for the caller to ensure, often with an `if`.
 fn first(items: tuple):
     with { requires: 0 < len(items) }

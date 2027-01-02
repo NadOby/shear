@@ -25,7 +25,7 @@ Each step makes the next one possible or cheaper.
 | 2 | Revise the whole documentation ([#339](https://github.com/NadOby/shear/issues/339)) | Some decisions and additions are hardly documented, and some old text misleads. Every later step starts from it |
 | 3 | Share functions and types between files ([#356](https://github.com/NadOby/shear/issues/356)). The loader joins the files, without new syntax | Every new program now copies its types from the last one |
 | 4 | Recursion with a limited depth and nested data in native code, designed together. The Python machine gets rid of its own limit for deep data ([#295](https://github.com/NadOby/shear/issues/295)) | The safe depth usually comes from the depth of the data. All later steps walk trees |
-| 5 | First usability trial: an agent gets only the command, its help and its errors, and writes a program | It finds unclear errors while they are cheap to change. It does not need a native compiler. Small local coding models take part too: if one of them gets by, the help and the errors are good enough, and many runs cost nothing. The runs are started by hand in CI, one job for each model, and never block a merge. Programs that work can enter the [corpus](corpus.md#5-programs-on-disk) |
+| 5 | First usability trial ([#373](https://github.com/NadOby/shear/issues/373), [results](#what-the-first-usability-trial-showed)): an agent gets only the command, its help and its errors, and writes a program | It finds unclear errors while they are cheap to change. It does not need a native compiler. Small local coding models take part too: if one of them gets by, the help and the errors are good enough, and many runs cost nothing. The runs are started by hand in CI, one job for each model, and never block a merge. Programs that work can enter the [corpus](corpus.md#5-programs-on-disk) |
 | 6 | Proof checker in SHEAR. The Python search writes down its steps, the checker confirms them | It is small, and a mistake in the search can no longer make a false claim pass |
 | 7 | The source of the SHEAR compiler in `.sr` files, with the same graph. [#251](https://github.com/NadOby/shear/issues/251) asks for readable views of it, which is a smaller step | It needs step 3. Later steps add more compiler parts beside it |
 | 8 | Collect the claims of a program in SHEAR | With step 6, all that must be trusted about contracts is in SHEAR |
@@ -35,7 +35,10 @@ Each step makes the next one possible or cheaper.
 | 12 | Proof search in SHEAR, then programs that start by themselves | New programs need new proofs, so a compiler without Python needs the search |
 
 Write two or three small programs for each new native feature. After each step, go through the
-[questions to ask](questions.md). The first time is after step 4, and covers steps 1 to 4.
+[questions to ask](questions.md). The first time is before step 6 and covers steps 1 to 5. It was planned after
+step 4, but step 5 tests the same things from outside, and its results belong into the same round.
+
+Steps 1 to 5 are done. Step 6 is next.
 
 There is no C program in between that starts native code. Programs that start by themselves
 wait until SHEAR makes them without Python. Until then the tests load the native code.
@@ -54,9 +57,14 @@ needs a plan that the owner accepts first.
 - Cells, functions as values and functions that replace themselves in native code. The compiler
   may not need them, but programs that change while they run are a goal of SHEAR. Decide after
   step 6 whether they come before step 10.
-- Tools for agents and editors. Agents probably gain most from one command that shows all problems
-  with file and line, the same as data, and answers about callers and contracts. A language server
-  could be a thin layer over the same functions. Decide with the results of step 5.
+- Tools for agents and editors. `--check` shows all problems with file, line and hint, also as data. The stronger
+  model of step 5 called it for each of its programs, 9 times in all. Answers about callers and contracts are
+  still missing. A language server could be a thin layer over the same functions. Decide with a larger interactive
+  trial.
+- A larger interactive trial: several stronger models, several runs each, in a folder that they really cannot leave,
+  with a log of every call. It waits because it needs preparation, and the small trial still found enough to
+  correct. Do it at step 11 at the latest, because the parser in SHEAR fixes the syntax and the messages a second
+  time. Do it earlier if much of them changes before.
 - A compiler that documents itself, as in the language Blood. Pages such as [learn.sr](learn.sr) and the output of
   `python3 -m shear --language` are written by hand today, and tests only check that their examples are right. Later
   they can be made from what the compiler itself knows: its constructs, instructions, contracts and hints. Then
@@ -69,6 +77,36 @@ needs a plan that the owner accepts first.
 - Names for integers of a fixed width, such as `U8` and `U32`, as a layer for calls to and from C. They
   can be ordinary types in a shared file, so that the checker proves that a value fits. Look at it with
   step 12.
+
+### What the first usability trial showed
+
+Two kinds of trial, in January 2027:
+
+- **Three small models** (two for code with 3 and 7 billion parameters, and a general one with 4 billion) wrote 54
+  programs for each version of the help, with up to four attempts for each
+  ([numbers](https://github.com/NadOby/shear/issues/375#issuecomment-8296142203)). With the first version of
+  `--language` and of the messages 16 were right in the end, with a better page and better messages 28, and with
+  worked examples on the page 40.
+- **One stronger model with tools** (Claude Haiku) got a folder with the command and four tasks. All four programs
+  were right, after 91 calls of the command ([#378](https://github.com/NadOby/shear/issues/378)).
+
+What follows from it:
+
+- Worked examples helped the small models to write a program right at once: 35 of 54 at the first attempt, 17 without
+  them. So a new construct gets an example in `--language`.
+- Messages helped some models only. One gained much from the better page and messages (4 to 13 of 18), the other two
+  hardly (6 to 7 and 6 to 8).
+- A message needs the real cause and the code to write. "Say what is missing with an `if`" cost the stronger model
+  three extra programs, because it did not say which `if`.
+- A correct program that the checker cannot prove is the worst case: the model makes the type weaker, and nobody
+  notices. Such a case is a mistake of the checker, not of the program
+  ([#377](https://github.com/NadOby/shear/issues/377)).
+- The workflow `usability.yml` stays. Run it again after larger changes of the syntax or the messages, because nothing
+  else shows whether they help.
+
+The limits: the tasks are small, some examples of the help are close to the tasks, and the results vary by chance.
+Each version changed several things at once, so the share of one change is not known. The page and the messages
+changed again after the last run. The stronger model made one run and was kept to its folder only by instruction.
 
 ## Native execution
 
