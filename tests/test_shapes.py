@@ -738,6 +738,45 @@ class Refusals(unittest.TestCase):
             parts = seen(several), seen(is_now(0)), seen(INT_FROM_0)
             self.assertEqual(answer, self.ask("operation_in", "slice", codes, parts, several, known, (EVERYTHING,), 99), whole)
 
+    def test_what_is_a_place(self) -> None:
+        """A place has the same value each time. A number that is read from a cell, or a length of something else, has not."""
+
+        a, read = name("a"), ("gives", ANYTHING, ())
+
+        for node, answer in (
+                (a, True), (read, False), (value(1), False), (("fails", ()), False),
+                (op("len", a), True), (op("len", read), False), (op("len"), False), (op("len", a, a), False), (op("inspect", a), False),
+                (op("item", a, value(0)), True), (op("item", op("item", a, value(0)), value(1)), True), (op("len", op("item", a, value(0))), True),
+                (op("item", read, value(0)), False), (op("item", a, a), False), (op("item", a), False), (op("item", a, value(0), a), False),
+                (op("item", a, ("gives", INT_FROM_0, ())), False), (op("item", a, ("gives", is_now(0), (read,))), False),
+                (op("concat", a, value(0)), False), (op("eq", a, value(0)), False)):
+            self.assertEqual(answer, self.ask("is_place", node, 99), node)
+
+        for stop, answer in (
+                (op("len", a), True), (op("len", name("b")), False), (op("len"), False), (op("len", a, a), False), (op("inspect", a), False),
+                (op("item", a, value(0)), False), (a, False), (value(3), False), (read, False)):
+            self.assertEqual(answer, self.ask("is_length", stop, a, EMPTY, 99), stop)
+
+        # Names stand for places, but not for other values.
+        for meaning, answer in ((op("len", a), True), (None, False), (op("add", op("len", a), value(0)), False)):
+            self.assertEqual(answer, self.ask("is_length", name("n"), a, bound(EMPTY, n=(INT_FROM_0, meaning)), 99), meaning)
+
+    def test_lists_that_are_joined(self) -> None:
+        number, text, other = is_now(1), (("text", "a"),), (("text", "b"),)
+        longer, closed = (None, number, (number,)), (1, (), (text,))
+        several = number + text
+
+        for answer, a, b, big in (
+                (True, longer, closed, (None, several, (number,))),
+                (False, longer, closed, (None, several, (number, text))),  # the second item can be a number
+                (False, longer, closed, (None, several, (number, several, text))),
+                (False, longer, closed, (None, number, (number,))), (False, longer, closed, (None, number + other, (number,))),
+                (False, longer, closed, (5, several, (number,))),
+                (True, closed, closed, (2, (), (text, text))), (False, closed, closed, (2, (), (text, other))),
+                (False, closed, closed, (3, several, (text, text, text))), (False, closed, closed, (1, (), (text,)))):
+            parts = seen((("list", a),)), seen((("list", b),))
+            self.assertEqual(answer, self.ask("operation_in", "concat", (), parts, (("list", big),), EMPTY, (EVERYTHING,), 99), (a, b, big))
+
     def test_a_length_from_around_a_call(self) -> None:
         """The caller calls `g(x, len(y))`, and the parameters of `g` are `y` and `n`. Then `n` is not the length of `y` in `g`."""
 
@@ -756,6 +795,7 @@ class Refusals(unittest.TestCase):
 
         for answer, name_, *args in (
                 (False, "both_in", (("range", 0, 9),), two, one), (True, "both_in", (("range", 0, 9),), two, two),
+                (False, "both_in", (("range", 0, 9),), (("range", -5, 3), ("range", 5, 6)), (("range", 0, 3),)),
                 (False, "changed", two, two, ("put", (0,), ("text", "a")), 0),
                 (False, "numbers_in", "power", one[0], one[0], ANYTHING),
                 (True, "items_in", (1, text, (number,)), 0, 3, number), (False, "items_in", (2, text, (number,)), 0, 3, number)):
