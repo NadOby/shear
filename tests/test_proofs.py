@@ -5,11 +5,12 @@ from __future__ import annotations
 import itertools
 import random
 import unittest
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from shear import EntityID, Runtime, linear
+from shear import EntityID, Runtime, contracts, linear
 from shear.contracts import check_state
 from shear.lang import LanguageError, load, run
 from shear.proof import confirmed
@@ -239,7 +240,8 @@ class Proofs(unittest.TestCase):
         shared = ROOT / "programs" / "shared" / "graphs.sr"
         programs = [[path] for path in sorted((ROOT / "programs").glob("*.sr"))] + [[ROOT / "shear" / "proof.sr"]]
 
-        with mock.patch.object(linear, "contradiction", seen):
+        # The checker remembers functions that other tests have shown to it, so it starts anew here.
+        with mock.patch.object(linear, "contradiction", seen), mock.patch.object(contracts, "_ANSWERS", OrderedDict()):
             for paths in programs:
                 if paths[0].stem in ("graph", "components"):
                     paths.append(shared)
