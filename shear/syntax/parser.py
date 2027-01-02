@@ -1877,13 +1877,16 @@ def _certain(tokens: list[Token], wrong: list[SourceError], found: list[SourceEr
 
         if token.kind == "wrong":
             doubt = True
-
-            if token.line == edge:
-                hidden.update(f"unknown {what} {name!r}" for name in NAME.findall(token.value) for what in ("name", "type"))
+            names = NAME.findall(token.value)
 
             if before is not None and before.kind == "name" and (before.line, before.column + len(before.value)) == (
                     token.line, token.column):
                 doubtful.add(index - 1)
+                names.append("".join(NAME.findall(before.value + token.value)[:2]))  # "fo$o" may be meant as "foo"
+
+            if token.line == edge:
+                hidden.update(text.format(name) for name in map(repr, names) for text in (
+                    "unknown name {}", "unknown type {}", "cannot assign to {}: it is not a cell"))
 
         here = token.file, token.line, token.column
 

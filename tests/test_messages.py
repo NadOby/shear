@@ -167,6 +167,11 @@ class Hints(unittest.TestCase):
             ("fn g(a):\n    f(a) + b\n\nfn %f(a):\n    a\n", [(4, 4, percent)]),
             ("fn g(a):\n    f(a)\n\n%fn f(a):\n    a\n\nfn h(a):\n    b\n", [(4, 1, percent), (8, 5, "unknown name 'b'")]),
             ("fn g(a: T):\n    a\n\ntype %T =\n    A\n", [(4, 6, percent)]),
+            ("fn g(a):\n    c = a\n\ncell %c: int = 0\n", [(4, 6, percent)]),
+            ("fn g(a):\n    foo(a)\n\nfn fo%o(a):\n    a\n", [(4, 6, percent)]),
+            # What the line closed stays closed, also if it opened as much again.
+            ("fn f(a):\n    f([a,\n       a]) + f([a % 2\n\ndef g(a):\n    a\n",
+             [(3, 19, percent), (5, 1, "expected a 'type', 'record', 'cell' or 'fn' declaration, found 'def'")]),
             # A name that the character touches belongs to it.
             ("fn f(a):\n    f'x'\n", [(2, 6, "unexpected character \"'\"")]),
             ("fn f(a):\n    b % 2\n", [(2, 5, "unknown name 'b'"), (2, 7, percent)]),
@@ -188,8 +193,12 @@ class Hints(unittest.TestCase):
                              [(one.file, one.line) for one in (caught.exception, *caught.exception.others)])
 
     def test_a_wrong_character_and_deep_nesting(self):
-        text = f"fn f(a):\n    a % 2\n\nfn g(a):\n    {'(' * 6000}1{')' * 6000}\n"
-        self.assertEqual([(2, 7, "unexpected character '%'")], [one[:3] for one in refused(text)])
+        percent, deep = "fn f(a):\n    a % 2\n", f"fn g(a):\n    {'(' * 6000}1{')' * 6000}\n"
+        for text, line in ((percent + deep, 2), (deep + percent, 4)):
+            self.assertEqual([(line, 7, "unexpected character '%'")], [one[:3] for one in refused(text)])
+
+    def test_a_bracket_that_is_never_closed(self):
+        self.assertEqual([(2, 6, "'(' is never closed")], [one[:3] for one in refused("fn f(a):\n    f(a,\nfn g(a):\n    a\n")])
 
     def test_many_open_brackets_take_little_time(self):
         began = time.process_time()

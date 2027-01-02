@@ -628,7 +628,7 @@ is no problem. What is not known is `null`.
   small models then corrected nothing ([#375](https://github.com/NadOby/shear/issues/375)). Other errors in
   characters, such as a text without its end, and errors in `type` and `record` lines stop the reading, because what
   the other declarations mean depends on them. A name that may be declared in the part of a line that was left out is
-  not called unknown. A wrong result type is said with the others, but can cause an error where the result is used.
+  not called unknown, and nothing is said about a name that the character touches. A wrong result type is said with the others, but can cause an error where the result is used.
   Contracts are proven once the text has no error.
 - A wrong number of arguments, a list that is written beside `+`, and a `let` with a name that is taken are problems
   even if no function has a type. Every command says them, but only `--check` has a status for them. The program is
