@@ -11,7 +11,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 from experiments import native_functions as translator
-from shear.hosted_bootstrap.seed import compiler_source_state
+from shear.examples.compiler_source import first_compiler_state
 from tests import native_functions_harness as native
 from tests.native_compiler_acceptance import NAMES
 from tests.processes import run
@@ -26,7 +26,7 @@ UNSEEN = ((COMPILER, "tests/native_compiler_unseen.py"), (FUNCTIONS, "tests/nati
 
 def sizing():
     """The form of each compiler function's size routine. No result shows a lost one."""
-    program = native.Program(compiler_source_state(), NAMES)
+    program = native.Program(first_compiler_state(), NAMES)
     forms = translator.translate(program.opaque).sizing
     return {program.names[name].value: form for name, form in forms.items()}
 

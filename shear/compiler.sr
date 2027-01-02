@@ -1,7 +1,16 @@
-# The node compiler's lower_op with types and match (GH-298), and the functions that
-# call it (GH-302), with their conditions (GH-304). Every contract here is proven before the
-# program is activated.
-# tests/types_text_acceptance.py compares it with shear/examples/compiler_source.py.
+# The compiler of SHEAR, written in SHEAR. It turns an expression into instructions, see
+# docs/bytecode.md.
+#
+# lower_op makes every decision. Two functions call it:
+# - lower(e), mode 0: an expression as code(f) gives it, with names of links. Each instruction
+#   that goes on with a child holds the chunk of that child.
+# - compile_node(d), mode 1: one node of a loaded program, described by the host. Children and
+#   targets are entities.
+#
+# quote, unquote, function and invalid have a chunk in mode 1 only. In mode 0 they become an error
+# where they are reached. activate and trial have another form in mode 0, and lower refuses it.
+#
+# The program is pinned: after a change run `python3 -m shear.hosted_bootstrap.seed_cli --write`.
 
 type Expr =
     Lit(value)
@@ -18,14 +27,15 @@ type Expr =
     Slice(of: Child, start: Child, end: Child)
     Concat(left: Child, right: Child)
     Let(name, value: Child, body: Child)
-    Ref(target, problem...)
-    Closure(params: tuple, captures: tuple, body: Child)
+    Ref(target, problem?)
+    # A program can build a closure with wrong names. The machine says so where it is reached.
+    Closure(params, captures, body: Child)
     Apply(function: Child, args: Child...)
     Applyv(function: Child, args: Child)
-    Linksof(target, problem...)
+    Linksof(target, problem?)
     Read(cell)
     Write(cell, value: Child)
-    Code(target, problem...)
+    Code(target, problem?)
     Catch(body: Child, kinds?)
     Raise(kind: Child, detail: Child)
     Label(name, body: Expr)
@@ -89,8 +99,6 @@ type Instruction =
     LT
     POP
     END
-
-record Tail(problem?)
 
 record Instructions(steps: Instruction...)
 
@@ -156,7 +164,7 @@ fn lower_op(e: Expr, mode: Mode) -> Instructions:
                 END,
             ]
         Ref:
-            [["REF", e.target, ...named_tail(e, mode)], END]
+            [REF(e.target) if mode == 0 or len(e) == 2 else REF(e.target, e.problem), END]
         Closure:
             [CLOSURE(child(e.body, mode), e.params, e.captures), END]
         Apply:
@@ -177,13 +185,13 @@ fn lower_op(e: Expr, mode: Mode) -> Instructions:
                 END,
             ]
         Linksof:
-            [["LINKS", e.target, ...named_tail(e, mode)], END]
+            [LINKS(e.target) if mode == 0 or len(e) == 2 else LINKS(e.target, e.problem), END]
         Read:
             [READ(e.cell), END]
         Write:
             [EVAL(child(e.value, mode)), WRITE(e.cell), END]
         Code:
-            [["CODE", e.target, ...named_tail(e, mode)], END]
+            [CODE(e.target) if mode == 0 or len(e) == 2 else CODE(e.target, e.problem), END]
         Catch:
             [CATCH(child(e.body, mode), none if len(e) == 2 else e.kinds), END]
         Raise:
@@ -226,7 +234,7 @@ fn lower_node(e: Expr) -> Instructions:
                     END,
                 ]
             else:
-                evals(e.args, 0, [], 1) ++ failure("trial needs link/value pairs")
+                [...evals(e.args, 0, [], 1), RAISE("trial needs link/value pairs"), END]
         Invalid:
             failure(e.problem)
         else:
@@ -240,13 +248,13 @@ fn arithmetic(
 fn failure(problem) -> Instructions:
     [RAISE(problem), END]
 
-# In mode 0 a child must be a whole expression, and no type says so. So calls that are not
-# proven are checked when they happen.
-fn lower(e: Expr) -> Instructions:
-    with {
-        on_unknown: check,
-    }
-    lower_op(e, 0)
+# The type allows an entity, because the children of a node have this type too. It is no code that
+# can run on its own, so it becomes an error where it is reached.
+fn lower(e: Child) -> Instructions:
+    if inspect(e)[0] == "tuple":
+        lower_op(e, 0)
+    else:
+        failure("an expression is needed here")
 
 fn compile_node(d: Descriptor) -> Instructions:
     lower_op(d.e, 1)
@@ -259,6 +267,7 @@ fn child(x: Child, mode: Mode):
 
 fn evals(e: Children, i: int in 0.., acc: Instructions, mode: Mode) -> Instructions:
     with {
+        requires: len(acc) <= i,
         requires: i <= len(e),
         guarantees: len(result) == len(acc) + len(e) - i,
     }
@@ -270,17 +279,12 @@ fn evals(e: Children, i: int in 0.., acc: Instructions, mode: Mode) -> Instructi
 fn seq_code(e: Children, i: int in 0.., mode: Mode) -> Instructions:
     with {
         requires: i < len(e),
+        guarantees: len(result) == 2 * (len(e) - i) - 1,
     }
     if i == len(e) - 1:
         [GOTO(child(e[i], mode))]
     else:
         [EVAL(child(e[i], mode)), POP, ...seq_code(e, i + 1, mode)]
-
-fn named_tail(e: Expr, mode: Mode) -> Tail:
-    if mode == 0:
-        []
-    else:
-        [e[2]]
 
 fn self_lower():
     apply(ref(lower), [code(lower)[1]])

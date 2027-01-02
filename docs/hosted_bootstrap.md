@@ -9,11 +9,13 @@ it covers and how to measure it.
 
 ## 1. Module map
 
-`shear/examples/compiler_source.py` holds the one SHEAR compiler: a single
-lowering core, `lower_op(e, mode)`, with two entries. `lower(e)` is mode 0
+[compiler.sr](../shear/compiler.sr) is the SHEAR compiler, with types and contracts
+([GH-395](experimental/GH-395.md)). They are proven when the manifest is written or checked, and the hosted
+route runs the code without them. It has a single lowering core, `lower_op(e, mode)`, with two entries. `lower(e)` is mode 0
 (expanded chunks, as before). `compile_node(d)` is mode 1 (a node-aware chunk
-whose children and call targets are entity ids). `self_hosting.py` keeps the
-self-rewriting programs and re-exports the compiler's names.
+whose children and call targets are entity ids). `shear/examples/compiler_source.py` has the names of
+both entries and the lists of operations. It also loads the first compiler, `first_compiler.sr`, which
+`self_hosting.py` and the machine written in SHEAR still use.
 
 `shear/hosted_bootstrap/`:
 
@@ -45,9 +47,10 @@ a program cannot `catch` it.
 In node mode the SHEAR compiler lowers every input-form operation of
 `operations.py`, including `activate`, `function`, `quote`, `trial` and
 `unquote` (task 31), plus `catch`, `raise` and the host's `invalid` node
-(`compiler_source.NODE_LOWERED`). Expanded mode (`lower`) still lowers the
-five to the `RAISE` it emitted before, because its chunks feed only route A,
-whose VM cannot run them. A node whose kind the compiler does not lower
+(`compiler_source.NODE_LOWERED`). Expanded mode (`lower`) lowers
+`function`, `quote` and `unquote` to a `RAISE`, because its chunks feed only route A,
+whose VM cannot run them. With its contracts (`compiler_program()`) the compiler refuses `activate` and `trial` there. A
+session runs it without contracts. A node whose kind the compiler does not lower
 (nothing in the corpus now) is recorded as a `reject` event when the target
 is prepared, and running it fails closed with `AdmissionRejected`; nothing
 falls back to host lowering. The `activate` and `trial` descriptors carry
@@ -205,8 +208,8 @@ targets, except `__init__.py`, `__main__.py`, `errors.py`,
 `tests/mutation_catalog.py`. `shear/instructions.py` is a target: its table
 is checked against the machine's dispatch, the chunks host lowering produces
 and the VM, and admission reads it. The Task 29 spike and its test are removed.
-Because the seed manifest pins the compiler source, any change to
-`compiler_source.py` fails the manifest check at once; behavioural coverage
+The mutation tool changes Python only, so it does not reach `compiler.sr`. The seed manifest pins that
+file, and any change to it fails the manifest check at once; behavioural coverage
 of the compiler is the differential test and the self-hosting suite.
 
 ## 6. Live evolution (task 31)

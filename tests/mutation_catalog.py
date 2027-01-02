@@ -81,10 +81,8 @@ TARGETS = (
     "shear/syntax/types.py",
     "shear/transforms.py",
     "shear/values.py",
-    # The seed manifest pins this file's exact semantic source, so every
-    # mutant is killed by the manifest check before behaviour is exercised.
-    # A kill here is not evidence that a behavioural test caught the change;
-    # that evidence is tests/test_hosted_bootstrap.py's differential test.
+    # The compilers themselves are text (shear/compiler.sr and first_compiler.sr), which
+    # this tool does not change. This file has their names and loads the first one.
     "shear/examples/compiler_source.py",
     "shear/examples/constraint_continuation.py",
     "shear/examples/constraint_evaluator.py",

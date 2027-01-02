@@ -325,10 +325,10 @@ class ConditionTests(unittest.TestCase):
 
 
 class InstructionTests(unittest.TestCase):
-    """The compiler functions in ``experiments/lower_op.sr`` return lists of instructions."""
+    """The compiler functions in ``shear/compiler.sr`` return lists of instructions."""
 
     def test_a_wrong_instruction_is_refused(self):
-        text = (Path(__file__).parents[1] / "experiments/lower_op.sr").read_text()
+        text = (Path(__file__).parents[1] / "shear/compiler.sr").read_text()
         Runtime(load(parse(text)))
         for right, wrong in (("CALL(e.target, len(e.args)), END", '["CALLED", e.target, len(e.args)], END'),
                              ("CALL(e.target, len(e.args)), END", '["CALL", e.target], END'),

@@ -293,7 +293,7 @@ names (syntax.md §2); in backquotes they stay ordinary names.
 
 **Decided for this profile:**
 
-The [compiler written in SHEAR](../shear/examples/compiler_source.py)
+The [compiler written in SHEAR](../shear/compiler.sr)
 lowers `catch` and `raise` in both expanded and node modes. Hosted
 execution runs the admitted instructions on the host machine. The
 interpreter written in SHEAR still uses `vm_trap` (section 13, #115).

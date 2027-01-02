@@ -2,7 +2,8 @@
 
 **Status: implemented** (roadmap.md task 8; extended by task 17).
 `shear/lang.py` and `shear/bytecode.py` implement `code`;
-`shear/examples/compiler_source.py` holds the compiler and
+`shear/examples/first_compiler.sr` holds the compiler, `shear/compiler.sr` the one with types that replaced
+it on the hosted route ([GH-395](experimental/GH-395.md)), and
 `shear/examples/self_hosting.py` the self-rewriting program; `tests/test_self_hosting.py` is the main acceptance suite, with
 closure lowering additionally pinned by `tests/test_closure_self_hosting.py`.
 
@@ -53,7 +54,7 @@ continuity. It lowers to one instruction, `CODE f name`.
 
 The shape of the output and what is covered.
 
-`lower(e)`, in `shear/examples/compiler_source.py`, takes an expression in
+`lower(e)`, in `shear/compiler.sr` and in `shear/examples/first_compiler.sr`, takes an expression in
 input form and returns its chunk. The host's chunk names its children by
 `EntityID` (bytecode.md section 2); a program has no entities for the
 expression it is holding, so the chunk it produces holds each child's chunk
@@ -78,13 +79,14 @@ as in graph form.
 `compile_node(d)`, which compiles one node for the hosted route, covers every
 operation ([hosted_bootstrap.md](hosted_bootstrap.md) section 2).
 
-Anything else lowers to `RAISE "unknown operation"`. The compiler assumes a
+Anything else lowers to `RAISE "unknown operation"` in the first compiler, and in the one with types when it runs without
+its contracts, as in a session. With them (`compiler_program()`) it refuses an unknown operation, `activate` and `trial` before it starts. The compiler assumes a
 well-formed expression: it does not check arities, link names, closure capture
 validity or `let` names that the host's graph construction already validates
 or turns into an `invalid` node. An empty `seq` is the one malformed shape it
 checks directly, as it is the one the host also reports as a node.
 
-The compiler is written in the language it covers: `lower`, `upper`
+Both are written in the language they cover. In the first one `lower`, `upper`
 (opcode names), `evals` and `seq_code` (the variable-length operand lists)
 use only covered operations. `self_lower()` compiles `lower` by reading it
 with `code`, and the test compares that with the host's chunk of `lower`.
@@ -107,10 +109,10 @@ its chunks provide that ([hosted_bootstrap.md](hosted_bootstrap.md)).
 - Closure lowering compared independently against host lowering.
 - Each function of the compiler, lowered by the compiler, against the host.
 - `self_lower`, the program that reads and compiles its own `lower`.
-- Unsupported operations lowering to `RAISE`.
+- Unsupported operations lowering to `RAISE` in the first compiler, and refused by the contract of the one with types.
 - The bytecode interpreter written in SHEAR running compiled closure code
   (roadmap tasks 10 and 17).
-- Mutation testing (`SHEAR_MUTATE`) of the compiler implementation.
+- The compiler with types against the first one, on all nodes and on random expressions (`tests/types_text_acceptance.py`).
 
 The closure-specific comparison is structural, not merely a check that the
 compiler avoided `RAISE`: the self-hosted chunk must equal the expanded host

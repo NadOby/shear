@@ -27,7 +27,7 @@ from shear import EntityID, Runtime, bytecode, machine
 from shear.canonical import canonicalize
 from shear.examples import EXAMPLES
 from shear.examples._support import program
-from shear.examples.compiler_source import compiler_entities
+from shear.examples.compiler_source import compiler_entities, first_compiler_state
 from shear.hosted_bootstrap import AdmissionRejected, HostedSession
 from shear.hosted_bootstrap import command, descriptors, generations, seed
 from shear.hosted_bootstrap.command import _jsonable
@@ -1232,7 +1232,7 @@ class RefusalsAreReachable(unittest.TestCase):
     def test_a_link_to_something_that_is_not_a_function_is_not_followed(self):
         entities = compiler_entities(extra={"data": EntityID("hb_data")})
         entities[EntityID("hb_data")] = 5
-        base = seed.derive(seed.compiler_source_state())
+        base = seed.derive(first_compiler_state())
         derived = seed.derive(load(program(entities)))
 
         self.assertEqual(derived.functions, base.functions)

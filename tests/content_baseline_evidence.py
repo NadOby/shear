@@ -153,10 +153,10 @@ MECHANISMS = (
     ),
     (
         "bootstrap_compiler", "shear/examples/compiler_source.py",
-        "compiler_entities", "Function",
-        "Python-constructed compiler expressions",
+        "compiler_entities", "function_of",
+        "the text of the first compiler, read",
         "loadable compiler Function records",
-        "Python seed construction, not a running compiler conversion.",
+        "Made by the host, not a running compiler conversion.",
     ),
     (
         "vm_compile_source", "shear/examples/vm_bootstrap.py",

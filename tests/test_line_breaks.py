@@ -275,7 +275,7 @@ class GeneratedTests(unittest.TestCase):
                 self.assertEqual(everything(parse(spread(text), base=example.program)), everything(program))
 
     def test_the_compiler_function(self):
-        text = (Path(__file__).parents[1] / "experiments/lower_op.sr").read_text()
+        text = (Path(__file__).parents[1] / "shear/compiler.sr").read_text()
         self.assertLessEqual(max(map(len, text.splitlines())), LIMIT)
         self.assertGreater(self.check(load(parse(text))), 5)
 

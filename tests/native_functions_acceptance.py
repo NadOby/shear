@@ -66,8 +66,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from shear import EntityID as ID
-from shear.examples.compiler_source import CHILD, EVALS, LOWER, UPPER, compiler_entities
-from shear.hosted_bootstrap.seed import compiler_source_state
+from shear.examples.compiler_source import CHILD, EVALS, LOWER, UPPER, compiler_entities, first_compiler_state
 from shear.lang import Function
 from tests import native_functions_harness as native
 from tests.test_lang import make_state
@@ -395,7 +394,7 @@ def main():
         run = Acceptance(translator, Path(directory), options.report)
         built = []
         if not options.unseen:
-            program = native.Program(compiler_source_state(), NAMES)
+            program = native.Program(first_compiler_state(), NAMES)
             run.step("1,8 fixed image, imports, frames, call graph",
                      lambda: built.append(run.build(program)))
             if built:

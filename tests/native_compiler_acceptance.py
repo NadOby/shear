@@ -37,9 +37,9 @@ from tempfile import TemporaryDirectory
 from shear import EntityID as ID, StateID, VersionID, bytecode
 from shear.canonical import CanonicalNode
 from shear.examples.compiler_source import (
-    CHILD, COMPILE_NODE, LOWER_OP, NAMED_TAIL, SEQ_CODE, compiler_entities)
+    CHILD, COMPILE_NODE, LOWER_OP, NAMED_TAIL, SEQ_CODE, compiler_entities, first_compiler_state)
 from shear.hosted_bootstrap.descriptors import SUPPORTED_KINDS, decode_chunk, describe
-from shear.hosted_bootstrap.seed import compiler_source_state, verified_manifest
+from shear.hosted_bootstrap.seed import derive
 from shear.lang import CallDepthExceeded, Function, links
 from tests import native_functions_acceptance as base
 from tests import native_functions_harness as native
@@ -65,9 +65,14 @@ def plain(value):
 # -- cases ---------------------------------------------------------------------
 
 def seed_descriptors(state):
-    """``(node, descriptor, the chunk Python lowering gives)`` for the seed manifest."""
-    return [(node.entity, plain(describe(state, node.entity, node.owner).value),
-             bytecode.lower_value(state.values[node.entity], node.entity, node.owner)) for node in verified_manifest().code_nodes]
+    """``(node, descriptor, the chunk Python lowering gives)`` for each node of a compiler."""
+    return [node_of(state, node.entity, node.owner) for node in derive(state).code_nodes]
+
+
+def node_of(state, entity, owner=None):
+    """``(node, descriptor, chunk)`` of one node. ``owner`` is its function, which only an error would name."""
+    owner = owner or entity
+    return entity, plain(describe(state, entity, owner).value), bytecode.lower_value(state.values[entity], entity, owner)
 
 
 def operand(rng):
@@ -507,7 +512,7 @@ def main():
     with TemporaryDirectory() as directory:
         run, built = Acceptance(translator, Path(directory), options.report), []
         if not options.unseen:
-            state = compiler_source_state()
+            state = first_compiler_state()
             program = native.Program(state, NAMES)
             run.step("1,7 fixed image, imports, frames, call graph",
                      lambda: built.append(run.build(program)))

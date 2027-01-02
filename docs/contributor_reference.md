@@ -70,7 +70,7 @@ push run what the change affects:
 | how contracts are checked | `tests.checked_types_fuzz` and `tests.conditions_fuzz` |
 | the native translator or `programs/` | `tests.native_checks`, `tests.test_programs` |
 | `experiments/contracts.py`, `experiments/shapes.py` | `tests.contracts_acceptance`, and two that CI does not run: `tests.shapes_acceptance`, `tests.contracts_fuzz` |
-| `experiments/lower_op.sr` | `tests.types_text_acceptance` |
+| `shear/compiler.sr` | `python3 -m shear.hosted_bootstrap.seed_cli --write`, then `tests.test_self_hosting`, `tests.test_hosted_pipeline`, `tests.types_text_acceptance`, `tests.native_built_acceptance` |
 | `.agents/`, `shear_dev.py` | `tests.test_development_skills` |
 | `tools/loop/` | `python3 -m unittest discover -s tools/loop -v` |
 | a document | `tests.test_docs` |
@@ -111,8 +111,8 @@ semantic and security gates.
   file in `programs/`.
 
 - After changing the parser, the printer or types in text, also run these two. The
-  first writes the compiler's `lower_op` with types and `match` and compares it with
-  the original on every recorded input. The second prints random typed programs and
+  first compares the compiler, which has types and `match`, with the first compiler, which has
+  neither, on every recorded input and on random ones. The second prints random typed programs and
   takes an optional seed.
 
       python3 -B -m tests.types_text_acceptance

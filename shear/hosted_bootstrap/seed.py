@@ -22,28 +22,23 @@ import json
 from pathlib import Path
 
 from .. import bytecode
-from ..examples._support import program
-from ..examples.compiler_source import (
-    COMPILE_NODE,
-    EVALS,
-    LOWER,
-    SEQ_CODE,
-    UPPER,
-    compiler_entities,
-)
+from ..examples.compiler_source import COMPILE_NODE, EVALS, LOWER, SEQ_CODE
+from ..contracts import check_state
 from ..identity import EntityID, StateID, VersionID
-from ..lang import _definition_of, load
+from ..lang import LINKS_KIND, _definition_of, function_of, load
 from ..relations import relation_of
 from ..state import State
+from ..syntax import parse
 from .descriptors import SUPPORTED_KINDS
 from .errors import AdmissionRejected
 from .trace import DECLARED_SEED, HOST_LOWER, Trace
 
+SOURCE_PATH = Path(__file__).resolve().parents[1] / "compiler.sr"
 MANIFEST_PATH = Path(__file__).with_name("manifest.json")
 SCHEMA_VERSION = 1
 
 ROOTS = tuple(sorted(
-    (LOWER, UPPER, EVALS, SEQ_CODE, COMPILE_NODE),
+    (LOWER, EVALS, SEQ_CODE, COMPILE_NODE),
     key=lambda entity: entity.value,
 ))
 
@@ -79,9 +74,28 @@ class SeedManifest:
 
 @cache
 def compiler_source_state() -> State:
-    """The canonical SHEAR compiler source, loaded; never modified."""
+    """The compiler as the hosted route runs it: without types and contracts, which change no code.
 
-    return load(program(compiler_entities()))
+    They are proven when the manifest is written or checked, and in the tests. Why not for each
+    session: Python would judge constraints then, and a program may bring its own evaluator to
+    replace that (constraint_functions_complete.md).
+    """
+
+    return load(State.create({
+        entity: value for entity, value in _written().values.items()
+        if function_of(value) is not None or getattr(relation_of(value), "kind", None) == LINKS_KIND
+    }))
+
+
+@cache
+def compiler_program() -> State:
+    """The compiler written in SHEAR, loaded with its types and contracts; never modified."""
+
+    return load(_written())
+
+
+def _written() -> State:
+    return parse(SOURCE_PATH.read_text(encoding="utf-8"))
 
 
 def derive(state: State) -> SeedManifest:
@@ -253,6 +267,10 @@ class SeedGate:
 
 
 def main(argv: list[str]) -> int:
+    for failure in check_state(compiler_program()):
+        print(f"the compiler breaks a contract: {failure}")
+        return 1
+
     derived = derive(compiler_source_state())
 
     if argv == ["--write"]:

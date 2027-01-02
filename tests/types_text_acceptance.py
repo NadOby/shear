@@ -1,11 +1,11 @@
-"""GH-298, criterion 5: the compiler's ``lower_op`` written with types and ``match``.
+"""The compiler (GH-395) gives the same instructions as the first one. Before that: GH-298, criterion 5.
 
     python3 -m tests.types_text_acceptance
 
-``experiments/lower_op.sr`` replaces the function in today's compiler. Both versions
-compile every recorded input and plausible inputs of every kind, in both modes. The
-functions that call it have types too, and all are proven when the program loads. In mode
-0 a child must be a whole expression; for other children both must fail.
+``shear/compiler.sr`` has types and ``match``, and ``shear/examples/first_compiler.sr`` has neither. Both
+compile every recorded input and plausible inputs of every kind, in both modes. All functions of the one with
+types are proven when the program loads. In mode 0 a child must be a whole expression. For other children the
+first compiler fails, and the other one gives code that fails when it is reached.
 """
 
 import random
@@ -21,7 +21,8 @@ from shear.syntax import parse, render_program
 from shear.syntax.types import read
 from tests import native_compiler_acceptance as native
 
-SOURCE = Path(__file__).resolve().parent.parent / "experiments" / "lower_op.sr"
+SOURCE = Path(__file__).resolve().parent.parent / "shear" / "compiler.sr"
+FAILS = "an expression is needed here"
 LOWER_OP, EXPR = EntityID("lower_op"), EntityID("Expr")
 
 
@@ -35,6 +36,20 @@ def outcome(runtime, e, mode):
         return canonicalize(run(runtime, LOWER_OP, e, mode))
     except LanguageError as error:
         return "failed", str(error)
+
+
+def given(e, mode):
+    """``e`` as this mode gets it: the host adds to a link what is wrong with it, or None. Mode 0 drops a third part."""
+    if e[0] == "label":
+        return *e[:2], given(e[2], mode)
+    if e[0] not in ("ref", "code", "linksof"):
+        return e
+    return (*e, None)[:3] if mode else e
+
+
+def reaches(value, wanted):
+    """Whether ``wanted`` is somewhere in nested tuples."""
+    return value == wanted or isinstance(value, tuple) and any(reaches(one, wanted) for one in value)
 
 
 def whole(rng, shapes, depth=3):
@@ -53,14 +68,12 @@ def whole(rng, shapes, depth=3):
 
 
 def main():
-    source = native.compiler_source_state()
-    today, typed = functions(render_program(source)), SOURCE.read_text()
-    written = functions(typed)
-    new = load(parse(typed + "\n" + "\n".join(part for name, part in today.items() if name not in written)))
+    source, typed = native.first_compiler_state(), SOURCE.read_text()
+    new = load(parse(typed))
     printed = render_program(new)
     assert render_program(load(parse(printed))) == printed, "the text does not survive printing"
     assert "e[" not in functions(printed)["lower_op"] + functions(printed)["lower_node"], "a part has no name"
-    assert all(line in printed for line in typed.splitlines() if line and not line.startswith("#")), "a line changed"
+    assert all(line in printed for line in typed.splitlines() if line and not line.lstrip().startswith("#")), "a line changed"
     started = time.perf_counter()
     old_runtime = Runtime(source)
     between = time.perf_counter()
@@ -81,9 +94,11 @@ def main():
         fits += fit
         if fit:
             for mode in (0, 1):
-                results = [outcome(runtime, e, mode) for runtime in (old_runtime, new_runtime)]
-                # A child that is no expression fails where the types say so, with another message.
-                assert results[0] == results[1] or {one[0] for one in results} == {"failed"}, (e, mode, results)
+                results = [outcome(runtime, given(e, mode), mode) for runtime in (old_runtime, new_runtime)]
+                if results[0][0] == "failed" and mode == 0:
+                    assert reaches(results[1], FAILS), (e, results)
+                else:
+                    assert results[0] == results[1], (e, mode, results)
                 compared += results[0][0] != "failed"
                 failed += results[0][0] == "failed"
     print(f"GH-298 lower_op: {recorded} recorded and {fits - recorded} other inputs, "
