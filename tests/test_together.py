@@ -10,7 +10,10 @@ from typing import Any
 from shear import EntityID, Runtime
 from shear.bytecode import lower
 from shear.examples._support import program
+from shear.examples import EXAMPLES
 from shear.hosted_bootstrap import AdmissionRejected, HostedSession
+from shear.hosted_bootstrap.descriptors import SUPPORTED_KINDS, decode_chunk, describe
+from shear.hosted_bootstrap.seed import compiler_program
 from shear.hosted_bootstrap.validation import validate_chunk
 from shear.lang import Function, LanguageError, _shown, load, run
 from shear.relations import relation_of
@@ -156,36 +159,67 @@ class UpdatesTogether(unittest.TestCase):
         self.check("counted", (3,), ("failed", 4), 4)
 
 
+def wrong_bodies() -> list[tuple[Any, str]]:
+    """Code with names that are no names, and the kind of its error."""
+
+    deep: Any = ()
+
+    for _ in range(5000):
+        deep = (deep,)
+
+    made = "function", ("lit", ("x",)), ("quote", ("lit", 1))
+    return [
+        (("arg", 7), "unknown_name"),
+        (("arg", ""), "unknown_name"),
+        (("arg", deep), "unknown_name"),
+        (("closure", (7,), (), ("lit", 1)), "malformed"),
+        (("closure", ("a",), None, ("lit", 1)), "malformed"),
+        (("activate", 7, made), "malformed"),
+        (("activate", ("g", 7), made), "malformed"),
+        (("activate", deep, made), "malformed"),
+        (("trial", ("call", "g", ("lit", 1)), (), made), "malformed"),
+        (("trial", ("call", 7, ("lit", 1))), "malformed"),
+    ]
+
+
 class BuiltCode(unittest.TestCase):
     def test_a_wrong_name_in_code_that_a_program_builds(self) -> None:
         """The update is accepted, and the error comes where the code is reached. Both routes say the same."""
 
-        deep: Any = ()
-
-        for _ in range(5000):
-            deep = (deep,)
-
         state = load(parse(
             "fn g(x):\n    x\n\nfn id(x):\n    x\n\nfn f(body):\n"
             "    let done = catch(activate(id = function([\"x\"], body)))\n    [done[0], catch(id(1))]\n"))
-        made = "function", ("lit", ("x",)), ("quote", ("lit", 1))
 
-        for body, kind in (
-            (("arg", 7), "unknown_name"),
-            (("arg", ""), "unknown_name"),
-            (("arg", deep), "unknown_name"),
-            (("closure", (7,), (), ("lit", 1)), "malformed"),
-            (("closure", ("a",), None, ("lit", 1)), "malformed"),
-            (("activate", 7, made), "malformed"),
-            (("activate", ("g", 7), made), "malformed"),
-            (("activate", deep, made), "malformed"),
-            (("trial", ("call", "g", ("lit", 1)), (), made), "malformed"),
-            (("trial", ("call", 7, ("lit", 1))), "malformed"),
-        ):
+        for body, kind in wrong_bodies():
             with self.subTest(body=body[0], kind=kind):
                 (one, _), (other, _) = both(state, "f", body)
                 self.assertEqual(one, other)
                 self.assertEqual(("ok", "failed", "language", kind), (one[0], one[1][0], *one[1][1][:2]))
+
+    def test_the_host_keeps_the_contract_of_the_compiler(self) -> None:
+        """The hosted route runs the compiler without its contracts. Here it has them, so each call is checked."""
+
+        root, runtime, seen = EntityID("f"), Runtime(compiler_program()), set()
+        bodies = [body for body, _ in wrong_bodies()] + [
+            ("seq",), ("catch", ("lit", 1), ("a",)), ("catch", ("lit", 1)), ("closure", EntityID("f"), EntityID("f"), ("lit", 1)),
+            ("activate", "none", ("lit", 1)), ("trial", ("call", "none", ("lit", 1))), ("call", "none"), ("ref", "none"),
+            ("linksof", 7), ("let", "", ("lit", 1), ("lit", 1)), ("nothing", 1), ("len",), ("quote", ("unquote", ("lit", 1))),
+            ("arg", Function(("x",), ("lit", 1))),
+        ]
+        states = [load(program({root: Function(("x",), body)})) for body in bodies]
+
+        for state in (*states, *(load(example.program) for example in EXAMPLES)):
+            for entity, value in state.values.items():
+                node = relation_of(value)
+
+                if node is None or node.kind not in SUPPORTED_KINDS:
+                    continue
+
+                given = describe(state, entity, entity).value
+                seen.add(node.kind)
+                self.assertEqual(lower(node), decode_chunk(run(runtime, EntityID("compile_node"), given)))
+
+        self.assertEqual(SUPPORTED_KINDS, seen)
 
     def test_an_identity_or_a_function_as_a_name(self) -> None:
         """An identity is no name, and no tuple of names. A function can hold what the host cannot print."""

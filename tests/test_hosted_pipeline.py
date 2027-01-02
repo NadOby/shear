@@ -56,7 +56,7 @@ CALLER = EntityID("gh66_caller")
 RAISER = EntityID("gh66_raiser")
 CATCHER = EntityID("gh66_catcher")
 SEED_ROOTS = frozenset({
-    EntityID("lower"), EntityID("upper"), EntityID("evals"),
+    EntityID("lower"), EntityID("evals"),
     EntityID("seq_code"), EntityID("compile_node"),
 })
 

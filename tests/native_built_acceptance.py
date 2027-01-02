@@ -17,7 +17,7 @@ from experiments import native_contracts, native_recursion
 from shear import EntityID
 from shear.contracts import check_state
 from shear.examples.compiler_source import first_compiler_state
-from shear.hosted_bootstrap.seed import SOURCE_PATH
+from shear.hosted_bootstrap.seed import SOURCE_PATH, compiler_source_state
 from shear.lang import load
 from shear.syntax import parse
 from tests import native_contracts_acceptance as contracts
@@ -775,7 +775,7 @@ def compiler(directory):
     # The host's nodes need neither of these two: one asks for the kind of a value, the other reads code.
     names = [name for name in names_of(text) if name not in ("lower", "self_lower")]
     state, made, image = made_of(text, directory, names)
-    rows = [row for one in (state, first_compiler_state()) for row in nodes_of(one)]
+    rows = [row for one in (compiler_source_state(), first_compiler_state()) for row in nodes_of(one)]
     for node, value, chunk in rows:
         assert made.hosted("compile_node", (value,))[0] == ("ok", native.exact(chunk)), node
     tally = compare_calls(made, image, [("compile_node", (value,)) for _, value, _ in rows], None)

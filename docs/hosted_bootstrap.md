@@ -10,7 +10,8 @@ it covers and how to measure it.
 ## 1. Module map
 
 [compiler.sr](../shear/compiler.sr) is the SHEAR compiler, with types and contracts
-([GH-395](experimental/GH-395.md)): a single lowering core, `lower_op(e, mode)`, with two entries. `lower(e)` is mode 0
+([GH-395](experimental/GH-395.md)). They are proven when the manifest is written or checked, and the hosted
+route runs the code without them. It has a single lowering core, `lower_op(e, mode)`, with two entries. `lower(e)` is mode 0
 (expanded chunks, as before). `compile_node(d)` is mode 1 (a node-aware chunk
 whose children and call targets are entity ids). `shear/examples/compiler_source.py` has the names of
 both entries and the lists of operations. It also loads the first compiler, `first_compiler.sr`, which

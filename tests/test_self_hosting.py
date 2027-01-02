@@ -17,7 +17,7 @@ from shear import (
 from shear.bytecode import chunk_of
 from shear.examples import self_hosting
 from shear.examples._support import program
-from shear.hosted_bootstrap.seed import compiler_source_state
+from shear.hosted_bootstrap.seed import compiler_program
 from shear.lang import (
     Function,
     LanguageError,
@@ -257,7 +257,7 @@ class CompilerAgreesWithTheHostTests(unittest.TestCase):
 
 class TypedCompilerAgreesWithTheHostTests(CompilerAgreesWithTheHostTests):
     def runtime(self) -> Runtime:
-        return Runtime(compiler_source_state())
+        return Runtime(compiler_program())
 
     NOT_COVERED = CompilerAgreesWithTheHostTests.NOT_COVERED[:2]
 
@@ -325,7 +325,7 @@ class TypedCompilerCompilesItselfTests(CompilerCompilesItselfTests):
              "compile_node")
 
     def state(self) -> State:
-        return compiler_source_state()
+        return compiler_program()
 
 
 class InstrumentTests(unittest.TestCase):
