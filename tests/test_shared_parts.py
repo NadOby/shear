@@ -197,6 +197,18 @@ class SharedPartsTests(unittest.TestCase):
                 self.assertIsNone(closure_value(node))
 
 
+    def test_a_node_of_a_host_with_other_containers_is_read_as_before(self) -> None:
+        pair = ("y", (1, 2))
+        closure = Closure(EntityID("f"), EntityID("f/0"), ("x",), (pair,))
+        owner, body, params, captures = closure.canonical_node()[2]
+
+        for names in (params, canonicalize(["x"]), canonicalize({"x": 1}), ("x",)):
+            for held in (captures, canonicalize([pair]), canonicalize({pair: 0}), (pair,)):
+                with self.subTest(names=names, held=held):
+                    node = CanonicalNode(("__type__", "closure", (owner, body, names, held)))
+                    self.assertEqual(closure, closure_value(node))
+
+
 def random_value(rng: random.Random, made: list[Any]) -> Any:
     choice = rng.randrange(9)
 
