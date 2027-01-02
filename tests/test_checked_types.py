@@ -570,6 +570,24 @@ class ReviewTests(Case):
         failures = check_state(changed(state, {entity: broken}))
         self.assertEqual([(one.clause, one.where) for one in failures], [("signature", (entity, entity))])
 
+    def test_code_that_belongs_to_another_function(self):
+        """Nobody would see a call in it, or a change of it (GH-404). Only a graph built by hand has such code."""
+        state = program(NEED + "fn g(x: int in 0..) -> int:\n    need(x)\nfn m(x):\n    x\nfn h() -> int:\n    need(2)\n")
+        definition, call = (relation_of(state.values[E(name)]) for name in ("m", "h/0.0"))
+        body = Relation(definition.kind, {**definition.roles, "body": E("g/0.0")}, definition.payload)
+        argument = Relation(call.kind, {**call.roles, "args": (E("m/0.0"),)}, call.payload)
+        for entity, content, function, node in ((E("m"), body, "m", "g/0.0"), (E("h/0.0"), argument, "h", "m/0.0")):
+            wrong = changed(state, {entity: content})
+            for _ in range(2):  # the second answer is remembered
+                failure, = check_state(wrong)
+                self.assertEqual(("signature", E(function), (E(function), E(function)), "function"),
+                                 (failure.clause, failure.contract, failure.where, failure.must_fix))
+                self.assertIn(f"{function} has the code {node}, which it does not own", str(failure))
+            with self.assertRaises(ContractRejected):
+                Runtime(wrong)
+        # A program without contracts is not looked at.
+        self.assertEqual((), check_state(changed(load(parse("fn g(x):\n    x\nfn m(x):\n    x\n")), {E("m"): body})))
+
     def test_a_type_cannot_become_a_function(self):
         state = program("type a = int\nfn main():\n    1\n")
         with self.assertRaisesRegex(ReconcileError, "a is a type"):
