@@ -176,6 +176,17 @@ class Hints(unittest.TestCase):
             # A name that the character touches belongs to it.
             ("fn f(a):\n    f'x'\n", [(2, 6, "unexpected character \"'\"")]),
             ("fn f(a):\n    b % 2\n", [(2, 5, "unknown name 'b'"), (2, 7, percent)]),
+            # A bracket at the left edge may close one that was left out, and nothing else there does.
+            ("fn f(a):\n    f(['x', [\n        1\n]])\n\nfn g(a):\n    b\n", [(2, 8, "unexpected character \"'\""), (7, 5, "unknown name 'b'")]),
+            ("fn f(a):\n    a % {\n        a\n}\n\nfn g(a):\n    b\n", [(2, 7, percent), (7, 5, "unknown name 'b'")]),
+            ("fn f(a):\n    f('x', (\n        1\n))\n", [(2, 7, "unexpected character \"'\"")]),
+            ("fn f(a):\n    a % 2\n(a)\n", [(2, 7, percent), (3, 1, "expected a 'type', 'record', 'cell' or 'fn' declaration, found '('")]),
+            ("fn f(a):\n    a % 2\n\"]\"\n", [(2, 7, percent), (3, 1, "expected a 'type', 'record', 'cell' or 'fn' declaration, found ']'")]),
+            ("fn f(a):\n    a % 2\n\nfn g(a):\n    a\n]\n",
+             [(2, 7, percent), (6, 1, "expected a 'type', 'record', 'cell' or 'fn' declaration, found ']'")]),
+            # A bracket that is open in a later declaration.
+            ("fn f(a):\n    a % 2\n\nfn g(a):\n    f((a\n\nfn h(a):\n    b\n",
+             [(2, 7, percent), (7, 1, "expected ')'"), (8, 5, "unknown name 'b'")]),
             # Another error of a token ends the reading, with what was found before.
             ("fn f(a):\n    a % 2\n\nfn g(a):\n    \"x\n", [(2, 7, percent), (5, 5, "unterminated or invalid string")]),
         ):
@@ -187,7 +198,7 @@ class Hints(unittest.TestCase):
             parse_source([("one.sr", "fn f(a):\n    b\n"), ("two.sr", "fn g(a):\n    a % 2\n"), ("three.sr", "fn h(a):\n    c\n")])
         self.assertEqual([("one.sr", 2), ("two.sr", 2), ("three.sr", 2)],
                          [(one.file, one.line) for one in (caught.exception, *caught.exception.others)])
-        for last, line in (("5\n", 1), ("fn g(a):\n    \"\n", 2)):  # a file begins anew, also after an error that ends the reading
+        for last, line in (("5\n", 1), ("]\n", 1), ("fn g(a):\n    \"\n", 2)):  # a file begins anew, also after an error that ends the reading
             with self.subTest(last), self.assertRaises(SourceError) as caught:
                 parse_source([("one.sr", "fn f(a):\n    a % 2"), ("two.sr", last)])
             self.assertEqual([("one.sr", 2), ("two.sr", line)],

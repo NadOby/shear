@@ -102,14 +102,3 @@ This changes only generated DEDENT position metadata. Parsing structure is
 unchanged, and the syntax specification does not define the exact column of a
 synthetic DEDENT token.
 """
-
-[[survivor]]
-kind = "constant"
-source = "tokens.append(Token(\"newline\", None, number, 1))"
-occurrence = 0
-classification = "equivalent"
-reason = """
-This newline stands in for one in the part of a line that was left out after a
-wrong character. The parser has already stopped in the declaration before it,
-so no error is ever reported at its place, and its column is never read.
-"""

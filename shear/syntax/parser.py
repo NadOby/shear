@@ -1855,15 +1855,16 @@ def _read(tokens: list[Token], wrong: list[SourceError], base: State | None) -> 
 def _certain(tokens: list[Token], wrong: list[SourceError], found: list[SourceError]) -> list[SourceError]:
     """The errors in the order of the text, without those that only follow from a wrong character.
 
-    These are the parser's own error at the character, one at a name that it touches, as in ``f'x'``, and those about
-    names that may be declared in the part of a line that was left out. The parser reads no more of a declaration after
-    its first error, so there are no others.
+    These are the parser's own error at the character, one at a name that it touches, as in ``f'x'``, those about names
+    that may be declared in the part of a line that was left out, and one at a bracket at the left edge that may close
+    one from such a part. The parser goes on after an error at the next line that starts at the left edge.
     """
 
     places: dict[tuple[str | None, int, int], int] = {}
     doubtful: set[int] = set()
     hidden: set[str] = set()  # messages about names in lines that start at the left edge
     edge = None
+    left_out = None  # the file, as a tuple, if a part of this declaration was left out
 
     for index, token in enumerate(tokens):
         here = token.file, token.line, token.column
@@ -1874,9 +1875,15 @@ def _certain(tokens: list[Token], wrong: list[SourceError], found: list[SourceEr
         if token.column == 1:
             edge = token.line
 
+            if token.kind == "name":
+                left_out = None
+            elif left_out == (token.file,) and token.kind == "op" and token.value in (")", "]", "}"):
+                doubtful.add(index)
+
         if token.kind != "wrong":
             continue
 
+        left_out = (token.file,)
         doubtful.add(index)
         names = NAME.findall(token.value)
         before = tokens[index - 1]  # the eof at the end, if the text begins with the character
