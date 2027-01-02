@@ -814,6 +814,35 @@ class Refusals(unittest.TestCase):
             found = self.ask("operation_in", "slice", codes, parts, (("list", out),), names, (EVERYTHING,), 99)
             self.assertEqual(answer, found, (whole, first, last, out))
 
+    def test_parts_of_what_is_no_known_list(self) -> None:
+        """Each shape of the value counts, also one behind the name of a type."""
+
+        number, any_list = (("range", None, None),), ("list", (None, ANYTHING, ()))
+        listed, texts = ("list", (None, number, ())), ("list", (None, (("text", "a"),), ()))
+        types = EVERYTHING, (listed,), (("name", 1), texts)
+
+        for answer, whole, out in (
+                (True, (("name", 1),), (listed,)), (False, (("name", 1),), (texts,)), (False, (("name", 1), texts), (listed,)),
+                (False, (("name", 2),), (listed,)), (True, (("name", 2),), (listed, texts)), (False, (("name", 3),), (listed,)),
+                (False, (("name", 3),), ANYTHING), (False, (listed, texts), (listed,)), (False, (texts, listed), (listed,)),
+                (False, ANYTHING, (any_list,)), (True, ANYTHING, ANYTHING),
+                (True, (("kind", "str"),), (("kind", "str"),)), (False, (("kind", "str"),), (any_list,)),
+                (False, (("text", "ab"),), (("text", "ab"),)), (False, (("kind", "str"), ("kind", "bytes")), (("kind", "str"),)),
+                (False, (("kind", "bytes"), ("kind", "str")), (("kind", "str"),)),
+                (True, (("kind", "map"),), (any_list,)), (False, (("kind", "map"),), (listed,)),
+                (False, (("kind", "map"), ("kind", "str")), (any_list,)), (False, (("kind", "map"), listed), (texts, ("kind", "map"))),
+                (True, (("range", 0, 1),), ()), (False, (("range", 0, 1), listed), ())):
+            parts = seen(whole), seen(is_now(1)), seen(is_now(2))
+            self.assertEqual(answer, self.ask("operation_in", "slice", (value(0),) * 3, parts, out, EMPTY, types, 99), (whole, out))
+
+        one = is_now(1)
+
+        for answer, list_, first, last in (
+                (True, (3, (), (one,) * 3), 1, 3), (False, (3, (), (one,) * 3), 1, 4), (False, (None, one, ()), 2, 1), (True, (None, one, ()), 1, 9),
+                (False, (3, (), (one,) * 3), 4, "end"), (True, (3, (), (one,) * 3), 3, "end"), (True, (3, (), (one,) * 3), None, 9),
+                (True, (3, (), (one,) * 3), 9, None)):
+            self.assertEqual(answer, self.ask("can_cut", list_, first, last), (list_, first, last))
+
     def test_a_length_from_around_a_call(self) -> None:
         """The caller calls `g(x, len(y))`, and the parameters of `g` are `y` and `n`. Then `n` is not the length of `y` in `g`."""
 
