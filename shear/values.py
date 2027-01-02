@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any
 
-from .canonical import canonical_serialize, canonicalize
+from .canonical import canonical_equal, canonical_serialize, canonicalize
 from .identity import EntityID, VersionID
 
 
@@ -40,7 +40,7 @@ class Value:
         if not isinstance(other, Value):
             return NotImplemented
 
-        return self._identity_key() == other._identity_key()
+        return self.entity == other.entity and canonical_equal(self.content, other.content)
 
     def __hash__(self) -> int:
         return hash(self._identity_key())

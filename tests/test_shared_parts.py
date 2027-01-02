@@ -65,20 +65,27 @@ fn refused(n):
     apply(ref(size), [tree(n, Leaf("a"))])
 
 fn nested(n, f, g):
-    0 if n == 0 else nested(n - 1, fn(x): f(g(x)), fn(x): g(f(x)))
+    if n == 0:
+        f
+    else:
+        nested(n - 1, closure(x) captures(f, g): f(g(x)), closure(x) captures(f, g): g(f(x)))
+
+fn identity(n):
+    nested(n, closure(x) captures(): x, closure(x) captures(): x)
 
 fn closures(n):
-    nested(n, fn(x): x, fn(x): x)
+    identity(n) == identity(n)
 
 fn captured(n):
     let a = doubled(n, 1)
-    let f = fn(x): a
-    let g = fn(x): a
-    f == g
+    let f = closure(x) captures(a): a
+    held = [f, a]
+    let g = held[0]
+    [f == g, len(g(1))]
 """
 
 EXPECTED = {
-    "same": True, "two": True, "differ": False, "written": 2, "typed": 1, "closures": 0, "captured": True,
+    "same": True, "two": True, "differ": False, "written": 2, "typed": 1, "closures": True, "captured": (True, 2),
 }
 
 
@@ -122,8 +129,7 @@ class SharedPartsTests(unittest.TestCase):
             with self.subTest(name):
                 runtime = Runtime(load(parse(PROGRAM)))
                 result = self.follows_parts(lambda n: lambda: run(runtime, EntityID(name), n))
-                self.assertIs(type(result), type(expected))
-                self.assertEqual(result, expected)
+                self.assertEqual(canonicalize(expected), canonicalize(result))
 
     def test_a_refused_value(self) -> None:
         runtime = Runtime(load(parse(PROGRAM)))
@@ -153,6 +159,12 @@ class SharedPartsTests(unittest.TestCase):
         self.assertEqual(canonical_digest(one), canonical_digest(other))
         self.follows_parts(lambda n: lambda: canonical_digest(canonicalize(doubled(n, 1))))
         self.follows_parts(lambda n: lambda: facts.value(doubled(n, 1)))
+        self.assertTrue(self.follows_parts(lambda n: lambda: (
+            Value(EntityID("a"), doubled(n, 1)) == Value(EntityID("a"), doubled(n, 1)))))
+        self.assertNotEqual(Value(EntityID("a"), 1), Value(EntityID("b"), 1))
+        self.assertTrue(self.follows_parts(lambda n: lambda: (
+            Closure(EntityID("f"), EntityID("f/0"), (), (("y", doubled(n, 1)),))
+            == Closure(EntityID("f"), EntityID("f/0"), (), (("y", doubled(n, 1)),)))))
         self.assertTrue(self.follows_parts(lambda n: lambda: semantic_equal(
             Value(EntityID("a"), doubled(n, 1)), Value(EntityID("b"), doubled(n, 1)))))
         self.assertIs(
@@ -179,7 +191,7 @@ class SharedPartsTests(unittest.TestCase):
         owner, body, params, captures = Closure(EntityID("f"), EntityID("f/0"), (), ()).canonical_node()[2]
         self.assertIsNotNone(closure_value(CanonicalNode(("__type__", "closure", (owner, body, params, captures)))))
 
-        for wrong in (None, "", (), canonicalize({}), canonicalize(("y",)), canonicalize((("y",),))):
+        for wrong in (None, canonicalize(("y",)), canonicalize((("y",),)), canonicalize([("y", 1), 2])):
             with self.subTest(wrong):
                 node = CanonicalNode(("__type__", "closure", (owner, body, params, wrong)))
                 self.assertIsNone(closure_value(node))
@@ -223,7 +235,7 @@ class ComparisonTests(unittest.TestCase):
         a, b = canonicalize((1, 2)), canonicalize((1, 2))
         c = canonicalize((1, 3))
         self.assertTrue(canonical_equal(canonicalize((a, a, b)), canonicalize((b, a, a))))
-        for left, right in (((a, a), (b, c)), ((a, b, a), (b, a, c)), ((a, c), (c, a))):
+        for left, right in (((a, a), (b, c)), ((a, a), (c, b)), ((a, b, a), (b, a, c)), ((a, c), (c, a))):
             self.assertFalse(canonical_equal(canonicalize(left), canonicalize(right)))
             self.assertFalse(canonical_equal(canonicalize(right), canonicalize(left)))
 
@@ -242,6 +254,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertFalse(canonical_equal(canonicalize((Number(1),)), canonicalize((2,))))
 
     def test_numbers_that_the_host_does_not_print(self) -> None:
+        self.assertFalse(canonical_equal(canonicalize(("\ud800",)), canonicalize(("\ud801",))))
         large = 10**5000
         self.assertTrue(canonical_equal(canonicalize((large,)), canonicalize((10**5000,))))
         self.assertFalse(canonical_equal(canonicalize((large,)), canonicalize((large + 1,))))

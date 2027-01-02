@@ -310,7 +310,7 @@ _PLAIN = frozenset({type(None), bool, int, str})
 
 
 def canonical_digest(content: Any) -> bytes:
-    """A short name for canonical content: equal for equal bytes, and only for them.
+    """A short name for what ``canonicalize`` returns: equal for equal bytes, and only for them.
 
     It is made from the names of the parts, so a shared part is read once. It
     is no semantic identity: those are made from the canonical bytes.

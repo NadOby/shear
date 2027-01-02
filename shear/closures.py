@@ -46,7 +46,7 @@ def _captures(value: Any) -> Any:
     """
 
     if not isinstance(value, CanonicalNode) or value[1] not in ("tuple", "list"):
-        return None
+        return _decode_structure(value)
 
     return [
         pair[2] if isinstance(pair, CanonicalNode) and pair[1] == "tuple" else pair
