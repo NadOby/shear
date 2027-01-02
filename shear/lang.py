@@ -39,7 +39,7 @@ re-exported from ``shear/__init__.py``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, is_dataclass
 from itertools import chain
 from typing import Any, Mapping
 
@@ -50,7 +50,7 @@ from .canonical import (
     canonical_serialize,
     canonicalize,
 )
-from .identity import EntityID
+from .identity import EntityID, StateID, VersionID
 from .matching import match
 from .operations import ARITY, BINARY, INVALID, OPERATIONS
 from .relations import Endpoint, Relation, relation_index, relation_of
@@ -151,7 +151,7 @@ def _shown(value: Any) -> str:
     """A wrong part of code for a message. A program can build one that the host cannot print.
 
     The message becomes part of the program, so what is too large may not depend on the host: not on how much
-    stack is left, and not on how many digits it prints.
+    stack is left, and not on how many digits it prints (Python lets a host allow only 640).
     """
 
     todo, count = [(value, 0)], 0
@@ -160,13 +160,15 @@ def _shown(value: Any) -> str:
         one, depth = todo.pop()
         count += 1
 
-        if count > 1000 or depth > 50 or isinstance(one, int) and one.bit_length() > 10_000:
+        if count > 1000 or depth > 50 or isinstance(one, int) and one.bit_length() > 2000:
             return "a value that is too large to print"
 
         if isinstance(one, (tuple, list)):
             todo += ((item, depth + 1) for item in one)
         elif isinstance(one, dict):
             todo += ((item, depth + 1) for pair in one.items() for item in pair)
+        elif is_dataclass(one):  # a function or a closure can hold such a part
+            todo += ((getattr(one, field.name), depth + 1) for field in fields(one))
 
     return repr(value)
 
@@ -201,6 +203,48 @@ def _decode(node: Any) -> Any:
             opened[-1][2].append(found)
 
         node = opened[-1][1].pop()
+
+
+IDENTITIES = {"entity_id": EntityID, "version_id": VersionID, "state_id": StateID}
+
+
+def plain(value: Any) -> Any:
+    """A canonical value as the plain Python value it encodes. Nested data does not use the host's stack."""
+
+    opened: list[tuple[str, list[Any], list[Any]]] = []  # kind, parts to do (last first), parts done
+
+    while True:
+        parts = None
+
+        if isinstance(value, CanonicalNode):
+            tag, payload = value[1], value[2]
+
+            if tag in IDENTITIES:
+                value = IDENTITIES[tag](payload)
+            elif tag in ("tuple", "list"):
+                parts = tag, payload
+            elif tag == "map":
+                parts = tag, [part for pair in payload for part in pair]
+        elif isinstance(value, tuple):
+            parts = "tuple", value
+
+        if parts is not None:
+            opened.append((parts[0], [*reversed(parts[1])], []))
+        elif opened:
+            opened[-1][2].append(value)
+        else:
+            return value
+
+        while not opened[-1][1]:
+            tag, _, done = opened.pop()
+            value = tuple(done) if tag == "tuple" else done if tag == "list" else dict(zip(done[::2], done[1::2]))
+
+            if not opened:
+                return value
+
+            opened[-1][2].append(value)
+
+        value = opened[-1][1].pop()
 
 
 def _function_from_canonical(content: Any) -> Function | None:

@@ -178,7 +178,7 @@ def _check(
 
     for index in entry.names:
         if not isinstance(operands[index], str) and not (
-            opcode == "ARG" and _as_written(operands[index], node.payload)
+            opcode == "ARG" and node.kind == "arg" and _as_written(operands[index], node.payload)
         ):
             raise reject(f"{opcode} needs a name")
 
@@ -238,7 +238,10 @@ def _as_written(operand: Any, part: Any) -> bool:
     """Whether the compiler passed on what the node says. A program can build code with a name that is no text. The
     node is then wrong and not the compiler, and the machine says so where the code is reached."""
 
-    return canonical_equal(canonicalize(operand), canonicalize(part))
+    try:
+        return canonical_equal(canonicalize(operand), canonicalize(part))
+    except (TypeError, ValueError):  # nothing that a program can hold
+        return False
 
 
 def _check_shapes(opcode: str, operands: tuple, node: Any, reject: Any) -> None:

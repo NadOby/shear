@@ -23,8 +23,9 @@ from typing import Any
 
 from ..canonical import CanonicalNode
 from ..examples.compiler_source import NODE_LOWERED
-from ..identity import EntityID, StateID, VersionID
+from ..identity import EntityID
 from ..lang import INVALID_KIND, NODE_KINDS, _decode
+from ..lang import plain as _plain
 from ..operations import OPERATIONS, Shape
 from ..relations import Relation, relation_of
 from ..state import State
@@ -142,53 +143,11 @@ def _positional(shape: Shape, roles: Any) -> list:
     return operands
 
 
-IDENTITIES = {"entity_id": EntityID, "version_id": VersionID, "state_id": StateID}
-
-
 def _items(value: Any) -> tuple | None:
     if isinstance(value, CanonicalNode):
         return value[2] if value[1] == "tuple" else None
 
     return value if isinstance(value, tuple) else None
-
-
-def _plain(value: Any) -> Any:
-    """A canonical value as the plain Python value it encodes. Nested data does not use the host's stack."""
-
-    opened: list[tuple[str, list[Any], list[Any]]] = []  # kind, parts to do (last first), parts done
-
-    while True:
-        parts = None
-
-        if isinstance(value, CanonicalNode):
-            tag, payload = value[1], value[2]
-
-            if tag in IDENTITIES:
-                value = IDENTITIES[tag](payload)
-            elif tag in ("tuple", "list"):
-                parts = tag, payload
-            elif tag == "map":
-                parts = tag, [part for pair in payload for part in pair]
-        elif isinstance(value, tuple):
-            parts = "tuple", value
-
-        if parts is not None:
-            opened.append((parts[0], [*reversed(parts[1])], []))
-        elif opened:
-            opened[-1][2].append(value)
-        else:
-            return value
-
-        while not opened[-1][1]:
-            tag, _, done = opened.pop()
-            value = tuple(done) if tag == "tuple" else done if tag == "list" else dict(zip(done[::2], done[1::2]))
-
-            if not opened:
-                return value
-
-            opened[-1][2].append(value)
-
-        value = opened[-1][1].pop()
 
 
 def decode_chunk(result: Any) -> tuple:
