@@ -180,8 +180,9 @@ class ContentBaselineTests(unittest.TestCase):
             self.assertIn("host_service", boundary)
 
         self.assertTrue({
-            "shear/examples/self_hosting.py",
+            "shear/examples/compiler_source.py",
             "shear/examples/vm_bootstrap.py",
+            "shear/hosted_bootstrap/seed.py",
         } <= {entry["path"] for entry in boundaries})
 
     def test_survivors_match_the_reviewed_catalog(self) -> None:
