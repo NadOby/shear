@@ -4,6 +4,7 @@ engine_blob = "cf45fbbadb5ea8ab97e6055f3cf7192764b09d70"
 catalog_targets = [
     "shear/canonical.py",
     "shear/cells.py",
+    "shear/claims.py",
     "shear/closures.py",
     "shear/conditions.py",
     "shear/constraints.py",
